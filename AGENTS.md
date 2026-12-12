@@ -15,6 +15,11 @@ agent harness. Auto-Ontology **maintainers** (build, test, schema, frontend conv
 stay on [`CLAUDE.md`](./CLAUDE.md). Do not fold those conventions into these
 skills.
 
+## Local infrastructure
+
+For the local Chinook deployment, see [Local infrastructure](./docs/infrastructure.md)
+for startup, shutdown, and the machine settings kept in the ignored `.env` file.
+
 ## Which skill to read
 
 - [`skills/nvidia-ontology-setup/`](./skills/nvidia-ontology-setup/) — Helm (the official

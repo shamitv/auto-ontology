@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES.
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+
+  pgadmin:
+    container_name: !reset null
+    ports: !reset []
+    profiles: [tools]
+
+  auto-ontology:
+    container_name: !reset null
+    ports: !reset []
+    extra_hosts:
+      - "windows-models:${WINDOWS_MODEL_HOST:?Set WINDOWS_MODEL_HOST to the WSL gateway}"
+
+  ingestion-service:
+    container_name: !reset null
+    ports: !reset []
+    extra_hosts:
+      - "windows-models:${WINDOWS_MODEL_HOST:?Set WINDOWS_MODEL_HOST to the WSL gateway}"
+
+  auto-ontology-migrate:
+    container_name: !reset null
+
+  frontend-migrate:
+    container_name: !reset null
+
+  auto-ontology-frontend:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:3000:3000"
