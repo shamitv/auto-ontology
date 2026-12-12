@@ -64,7 +64,16 @@ def test_result_checks_are_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     assert config.empty_result_check_enabled()
 
 
-def test_search_check_and_submit(ctx: ToolContext) -> None:
+@pytest.mark.parametrize(
+    "assumptions",
+    [
+        "Only customers with active status. Revenue excludes discounts.",
+        ["Only customers with active status.", "Revenue excludes discounts."],
+    ],
+)
+def test_search_check_and_submit(
+    ctx: ToolContext, assumptions: str | list[str]
+) -> None:
     model = ScriptedModel(
         [
             _reply(call("retrieve", "1", query="revenue per active customer")),
@@ -75,6 +84,7 @@ def test_search_check_and_submit(ctx: ToolContext) -> None:
                     "3",
                     sql=FINAL_SQL,
                     response="Revenue of active customers.",
+                    assumptions=assumptions,
                 )
             ),
         ]
@@ -85,6 +95,9 @@ def test_search_check_and_submit(ctx: ToolContext) -> None:
     assert result.reason == "submitted"
     assert result.tool_calls == 3
     assert result.submission.sql == FINAL_SQL
+    assert result.submission.assumptions == (
+        "Only customers with active status. Revenue excludes discounts."
+    )
     assert json.loads(result.submission.db_response.result[0]) == [
         {"SUM(o.amount - o.discount)": 160.0}
     ]

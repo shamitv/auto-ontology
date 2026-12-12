@@ -100,7 +100,7 @@ def submit(
     ctx: ToolContext,
     sql: str = "",
     response: str = "",
-    assumptions: str = "",
+    assumptions: str | list[str] = "",
     resubmit: str = "submit this version",
 ) -> tuple[str, Submission | None]:
     """Check and run a final query; the submission when it ran cleanly.
@@ -111,6 +111,10 @@ def submit(
     The first 0-row result from a filtered query comes back with its filters
     checked against the stored values (:mod:`.empty_result`).
     """
+    if isinstance(assumptions, list):
+        assumptions = " ".join(
+            item.strip() for item in assumptions if isinstance(item, str) and item.strip()
+        )
     sql = (sql or "").strip().rstrip(";")
     if not sql:
         if not prompts.prose_answers_offered(
