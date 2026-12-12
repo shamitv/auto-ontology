@@ -37,6 +37,26 @@ class _Model:
         self.model_name = model_name
 
 
+def test_local_openai_client_uses_the_endpoint_model_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    constructor = MagicMock()
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", constructor)
+    monkeypatch.setenv("LLM_OPENAI_COMPATIBLE", "true")
+
+    client = llm_invoke._build_client(
+        model="local-chat",
+        api_key="local",
+        base_url="http://local-endpoint/v1",
+        temperature=0.0,
+        max_tokens=1024,
+    )
+
+    assert client is constructor.return_value
+    assert constructor.call_args.kwargs["model"] == "local-chat"
+    assert constructor.call_args.kwargs["temperature"] == 0.0
+
+
 def test_claude_uses_function_calling_without_a_tool_choice() -> None:
     """Bedrock behind LiteLLM rejects any explicit tool choice.
 

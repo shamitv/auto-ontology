@@ -14,6 +14,7 @@ description). No new Term is created for the bridge table itself.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -105,11 +106,12 @@ def _pick_owner_term_id(
 
     With a single candidate (self-referential bridge, or only one FK target
     has a Term), that Term wins without calling the reranker. With two or
-    more, rerank by ``sql_attr_description`` and take the highest score.
+    more, rerank by ``sql_attr_description`` and take the highest score. When
+    reranking is disabled, use the first candidate.
     """
     if not terms:
         return None
-    if len(terms) == 1:
+    if len(terms) == 1 or os.getenv("RERANK_ENABLED", "true").lower() == "false":
         return terms[0]["id"]
 
     query = (sql_attr_description or "").strip()

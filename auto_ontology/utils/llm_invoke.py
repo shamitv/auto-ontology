@@ -223,19 +223,18 @@ def _build_client(
 
     OpenAI-family models (``openai/``, ``azure/``, ``aws/`` prefixes) go through
     ``ChatOpenAI``, which supports structured output. Everything else uses
-    ``ChatNVIDIA``.
+    ``ChatNVIDIA`` unless an OpenAI-compatible deployment opts in.
     """
-    if model.startswith(("openai/", "azure/", "aws/")):
+    openai_compatible = os.getenv("LLM_OPENAI_COMPATIBLE", "false").lower() == "true"
+    if openai_compatible or model.startswith(("openai/", "azure/", "aws/")):
         from langchain_openai import ChatOpenAI
 
         return ChatOpenAI(
             model=model,
             api_key=api_key,
             base_url=base_url,
-            # temperature omitted: gpt-5.x/o-series reject any explicit value and
-            # only allow the server default (1). Unset => langchain sends no
-            # temperature field, so the provider default applies.
-            # temperature=temperature,
+            # Hosted gpt-5.x/o-series require the provider's default.
+            temperature=temperature if openai_compatible else None,
             max_tokens=max_tokens,
             timeout=LLM_INVOKE_TIMEOUT_S,
             max_retries=0,

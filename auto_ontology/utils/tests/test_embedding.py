@@ -110,14 +110,17 @@ def test_the_request_carries_the_nvidia_fields(endpoint, input_type: str) -> Non
 
 
 @pytest.mark.parametrize("input_type", ["passage", "query"])
+@pytest.mark.parametrize(
+    "model_name", ["nvidia/nvidia/nemotron-3.5-embed-1b-nvfp4", "nemotron-3-embed-1b"]
+)
 def test_a_model_that_ignores_input_type_gets_it_as_a_text_prefix(
-    endpoint, input_type: str
+    endpoint, input_type: str, model_name: str
 ) -> None:
     seen = endpoint(_ok)
 
     embed_texts(
         ["  orders  "],
-        _params(model_name="nvidia/nvidia/nemotron-3.5-embed-1b-nvfp4"),
+        _params(model_name=model_name),
         input_type,
     )
 

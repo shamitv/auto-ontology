@@ -6,7 +6,27 @@
 
 from unittest.mock import patch
 
-from auto_ontology.semantic.bridge_tables import build_bridge_tables_sql_attributes
+import pytest
+
+from auto_ontology.semantic.bridge_tables import (
+    _pick_owner_term_id,
+    build_bridge_tables_sql_attributes,
+)
+
+
+def test_disabled_reranking_selects_first_term_locally(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RERANK_ENABLED", "false")
+    terms = [
+        {"id": "playlist", "name": "Playlist"},
+        {"id": "track", "name": "Track"},
+    ]
+
+    with patch("auto_ontology.semantic.bridge_tables.rerank_hits") as rerank:
+        assert _pick_owner_term_id(terms, "Tracks on a playlist") == "playlist"
+
+    rerank.assert_not_called()
 
 
 def test_structural_bridge_is_marked_before_downstream_skip() -> None:

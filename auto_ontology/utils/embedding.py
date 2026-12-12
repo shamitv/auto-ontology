@@ -47,10 +47,11 @@ InputType = Literal["passage", "query"]
 # Model ids (matched as substrings) whose endpoint drops ``input_type`` and
 # needs the prefix in the text instead. Without it every vector shares one
 # dominant direction and similarity ranking is close to random; models that do
-# honour ``input_type`` get slightly worse with the prefix added on top. Only
-# the inference-api nvfp4 deployment drops it: the hosted
-# ``nvidia/nemotron-3.5-embed-1b`` on build.nvidia.com honours ``input_type``.
-_TEXT_PREFIXED_MODELS = ("nemotron-3.5-embed-1b-nvfp4",)
+# honour ``input_type`` get slightly worse with the prefix added on top. The
+# inference-api NVFP4 deployment and the local llama.cpp Nemotron 3 model
+# need prefixes. The hosted Nemotron 3.5 model on build.nvidia.com honours
+# ``input_type``.
+_TEXT_PREFIXED_MODELS = ("nemotron-3.5-embed-1b-nvfp4", "nemotron-3-embed-1b")
 
 # Each field falls back to DEFAULT_MODELS_<field>.
 _EMBED_ENDPOINT = resolve("EMBED", "ENDPOINT")
