@@ -4,17 +4,18 @@ All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Full-table profiling design choices
+# Design choices for profiling and business rule discovery
 
 *Proposed design · [Architecture](architecture.md) · [Implementation plan](implementation-plan.md)*
 
 ## Coverage and cost
 
 Start with PostgreSQL base tables and the [local Chinook deployment](../../infrastructure.md).
-An administrator explicitly selects the tables to scan. Default the new
-profiling feature, model summaries and scheduled refreshes to off. When
-profiling is enabled, default new requests to sampled mode. A scan covers
-the rows visible to the configured source role at the time of its snapshot.
+An administrator explicitly selects the tables to scan. Default profiling,
+model summaries, model-assisted discovery and scheduled refreshes to off.
+Default new profile requests to sampled mode. A scan covers the rows visible
+to the configured source role at the time of its snapshot. Discovery requires
+explicit full coverage. A schedule refreshes profiles only.
 
 | Mode | Population | Interpretation |
 | --- | --- | --- |
@@ -28,13 +29,36 @@ the table size from the sample or silently downgrade a timed-out full scan.
 
 Use the [PostgreSQL connector](../../../auto_ontology/connectors/postgres.py)
 and its identifier quoting and timeout support. Add a read-only, repeatable-read
-transaction around all statements for one full table scan. Separate calls to
-the existing `execute` method would otherwise acquire separate transactions.
-Combine basic counts, then run costlier sorts, grouped counts and relationship
-checks within the same snapshot. Limit the first release to one active table
-per connection, 120 seconds per statement and 10 minutes per table. Cap each
-statement at the remaining table budget. On expiry, roll back and report the
-timeout. Release the source connection before publishing results.
+transaction around each full table scan or cross-table comparison. Separate
+calls to the existing `execute` method would acquire separate transactions.
+Combine basic counts before costlier sorts. Reread all source and control
+tables used to decide a comparison within the same transaction, including
+the denominators. Reject comparisons across connections.
+
+Allow one active scan or comparison per connection. Keep the 120-second
+statement cap and ten-minute limit per table or comparison. Default each
+discovery run to 100 SQL statements, including controls and retries. Reserve
+the planned statements for a whole comparison before starting it. Cap each
+statement at the remaining time. Roll back on timeout, cancellation or a
+failed check. Report unfinished comparisons separately and never select a
+winner from partial results. Release the source connection before publication.
+
+## Source metadata and identity
+
+Read primary and foreign key definitions as ordered tuples. The existing
+[column edges](../../../auto_ontology/dal/schema.py) pair columns but do not
+identify which pairs belong to the same constraint. Add a constraint group
+with ordered members alongside those edges. Reingest from the connector
+when grouping is absent. Pairing columns by name or by their shared target
+table can combine distinct relationships.
+
+Record each table's grain (what one row represents), source, unit, currency,
+decimal scale, time zone and relevant dates. Track whether each assertion
+comes from the source schema, approved documentation or an inference. Store
+the document revision and field binding. Keep conflicting assertions visible.
+Distinguish the physical load key, the issuing system's business key and the
+mapping to a shared entity. A later mapping cannot establish a historical
+identity without a validity interval or an explicit retrospective policy.
 
 ## How to count missing and repeated values
 
@@ -66,6 +90,13 @@ undefined results as unavailable with a reason. For fixed-width character
 types, flag padding semantics and withhold the empty/whitespace split if the
 source cannot preserve it.
 
+Keep physical counts stable when meanings change. An explicit sentinel can
+mean that an event did not occur. A NULL end can describe an open interval.
+A missing related row and a missing expected observation require separate
+populations and denominators. For example, measure missing promotion records
+over eligible sale lines and blank codes over retained promotion records.
+Use a left join with a non-null child key to tell the two cases apart.
+
 ## Type-specific statistics
 
 | Type | Measures and interpretation |
@@ -81,6 +112,32 @@ Percentages of negative and zero values use the finite count. Text-pattern
 and temporal percentages use **V**. A histogram bin's share uses the finite
 count. Explicitly label unsupported operations for a type or connector.
 
+## Segments and time
+
+Start with approved source, period, entity, business key, location, channel,
+transaction type, currency and unit dimensions. Compute relevant breakdowns
+individually, then combine dimensions only for a stated question. Keep a
+population count, exclusions and time basis with each result. Never add
+different currencies or units without an approved conversion rule.
+
+- **Historical changes.** Compare competing formulas by source and local
+  trading period within a snapshot. Refine a change in which formula fits
+  from period to day using informative transactions. Record the last and
+  first supporting observations. If intervening dates lack evidence, report
+  a range of possible change dates. Refresh-to-refresh drift answers a
+  separate question.
+- **Effective history.** Join using the full entity key and
+  `start <= event_time AND (end IS NULL OR event_time < end)` for a
+  start-inclusive, end-exclusive contract. Count zero, one and multiple
+  matches per event. Test interval overlaps and uncovered periods. Use
+  source-local trading dates for store policy and UTC instants for events.
+  Keep effective, arrival, transaction and accounting dates distinct.
+- **Missing observations.** Generate expected dates only within documented
+  feed windows for entities expected to report. Compare observed keys with
+  the calendar. Without evidence of cadence and membership, report a gap
+  between observations and leave its cause open. A missing close has no
+  measured quantity. Balances at different closes are not additive.
+
 ## From observations to findings
 
 | Evidence | Proposed finding and limits |
@@ -88,16 +145,94 @@ count. Explicitly label unsupported operations for a type or connector.
 | Full scan, `N > 0`, `D = V = N` and no blanks | Candidate single-column key. Keep declared constraints authoritative. |
 | Between 2 and 25 distinct values and `D / V ≤ 0.1` | Possible category. Show the counts so a reviewer can distinguish a status field from a small test population. |
 | Value below `Q1 - 1.5 × IQR` or above `Q3 + 1.5 × IQR` | Count potential outliers using `IQR = Q3 - Q1`. With fewer than four finite observations or zero IQR, skip this rule and explain why. |
-| Existing declared or suggested single-column relationship | In full mode, count non-NULL child rows with no matching parent using `NOT EXISTS`. Coverage is matched rows divided by non-NULL child rows. Skip when that denominator is zero. |
+| Declared or suggested relationship | Match every column of the ordered key. Coverage is matched child rows divided by children with complete keys. Count partial and entirely NULL tuples separately. Withhold the ratio when the denominator is zero. |
 | Comparable full scans | Report row-count changes, percentage-point changes in missingness and changes in median and P95. Flag a missingness increase of at least five percentage points for review. |
 
 Restrict relationship checks to selected, readable tables on the same
-connection. Check both sides in the child scan's snapshot. Honor
+connection. Check both sides in the comparison's snapshot. Honor
 [`PREVENT_SEMANTIC_FK_DB_QUERIES`](../../../auto_ontology/infra/feature_flags.py).
 Compare runs only when source, table, column, schema fingerprint, coverage
 and metric version agree. Keep individual findings explainable. A negative
 invoice total, for example, warrants investigation before anyone calls it
 a refund or a data error.
+
+## Grain and reconciliation
+
+Test declared keys first. For candidate keys, extend repeated identifiers
+with documented qualifiers such as issuer, site, business date and line
+number. Group by the actual tuple and check missing parts and duplicate
+groups by source and period. Avoid arbitrary combinations of every column.
+Keep the smallest supported tuple and record counterexamples to shorter keys.
+Uniqueness in a finite sample cannot establish a business identity.
+
+For each candidate relationship, count zero, one and multiple matches from
+both directions. Record unmatched complete keys, the maximum multiplicity
+and the distribution of matches. For a parent amount `a` with `k` children,
+an inner join contributes `a × k`. Compare totals at the original grain
+and after joining. Report rows and amounts lost at `k = 0` separately from
+extra copies at `k > 1`. Even complete child-to-parent coverage permits
+inflation. Aggregate independent details before joining to their parent.
+
+For overlapping feeds, group by the issuing event key across sources.
+Compare payloads before counting matching copies once. Conflicting payloads
+require a documented precedence rule or an unresolved finding. Separate
+arrival copies from logical messages and order those messages by the
+source sequence. Do not infer sequence from arrival time alone.
+
+| Process | Independent comparison at a common grain |
+| --- | --- |
+| Merchandise | Compare candidate line totals per receipt with settled tenders after change and tax. |
+| Supplier shipments | Compare logical updates per completed order line with independently received quantities at the destination. |
+| Web fulfillment | Compare ordered quantities with dispatch allocations and confirmed pickups. Keep reservations separate from physical issues. |
+| Inventory | Reconcile opening balance plus signed movements to the next comparable close. Report missing observations separately. |
+| Returns | Trace returned units to the original sale and compare merchandise, taxes and refund amounts under the requested time basis. |
+| Finance | Balance each journal before aggregation. Check actual settlements separately from instructions and postings. |
+
+## Evaluating competing interpretations
+
+1. **Define the comparison.** A predefined rule or an optional LLM proposes
+   alternatives using approved metadata and permitted summaries. Each names
+   a population, grain, unit, validity window, formula, independent evidence
+   and an observation that could disprove it. A copy of the same feed cannot
+   serve as independent evidence.
+2. **Validate before execution.** Accept structured operations over known
+   catalog IDs, such as summing logical events, selecting the latest version
+   or adjusting an amount. Compile with allowlisted expressions and bound
+   parameters. Reject free-form model SQL, unknown references, unauthorized
+   inputs and unsupported operations. Apply the existing
+   [read-query and catalog checks](../../../auto_ontology/retrieval/text_to_sql/react/run_sql.py)
+   to each generated statement as well as the connector's read-only controls.
+3. **Compare like populations.** Include ordinary controls where readings
+   agree, informative cases where predictions diverge and controls outside
+   the proposed scope. Validate completed events first. Keep the target
+   event out of the comparison. Record eligible, matched, excluded and
+   unexplained counts, signed differences, absolute differences and violations
+   per alternative. Compare currency at the agreed decimal scale and exact
+   quantities in matching units. Never allow opposite errors to cancel.
+4. **Decide from evidence.** Support a candidate only when it uniquely fits
+   the informative comparisons and controls in scope and has no unexplained
+   contradictions. Ties remain ambiguous. With no independent observations
+   or inadequate coverage, report insufficient evidence. If all candidates
+   fail, retain their counterexamples and leave the question unresolved.
+   When legitimate accounting policies answer different questions, label
+   the alternatives and request the intended basis.
+
+| State | Meaning |
+| --- | --- |
+| Observed | A measured fact with scope, denominator and snapshot. |
+| Proposed | An interpretation awaiting evaluation. |
+| Supported | One interpretation passes the distinguishing tests in scope. |
+| Contradicted | Evidence conflicts with the proposed interpretation. |
+| Ambiguous | Multiple explanations fit. Show two compatible alternatives when claiming information was lost. |
+| Insufficient evidence | Missing, restricted or incomplete evidence prevents a decision. |
+| Approved | A reviewer accepted this supported version for the specified use. Publication is tracked separately. |
+| Superseded | A verified successor replaced this version for its stated scope. Retain applicable historical periods. |
+
+Record rejection and requests for more evidence as reviewer actions. Keep
+the original observations and verdict. New evidence creates a new version
+for review. A change to scope, units, time basis or formula invalidates
+pending approvals. Show the evidence and limitations instead of assigning
+an uncalibrated confidence score.
 
 ## Privacy and semantic use
 
@@ -107,23 +242,39 @@ a refund or a data error.
 - Apply [PII tags](../../../auto_ontology/dal/pii.py) to all computations,
   including grouped rows and join checks. If a column becomes restricted,
   immediately hide and purge its historical metrics and dependent findings,
-  including whole-row duplicate counts. If tags cannot be read, withhold
+  including whole-row duplicates, segments and comparison evidence. Recheck
+  dependent rules before further use. If tags cannot be read, withhold
   affected profiles. Tagging alone cannot identify every sensitive field.
 - Keep row values, category labels, credentials and raw database errors out
   of profiling logs and model summaries. Restrict catalog reads to authorized
   users. Counts and extrema can still disclose information about small
   populations.
-- Give the compiler only fresh, successful full profiles that pass the
-  current scope checks. Use a 24-hour freshness window. Send coverage, age,
-  missingness, distinct ratio and rule summaries for eligible columns.
-  Withhold model summaries for populations below ten non-NULL observations.
-  Keep numeric extrema, raw examples and histograms out of this new prompt.
+- Give the proposal model and compiler only successful full summaries less
+  than 24 hours old that pass current scope checks. Send coverage, age,
+  missingness, distinct ratio and eligible observations. Withhold model
+  summaries for populations below ten non-NULL observations, including
+  segments and controls. Prevent disclosure by subtraction across groups.
+  Run permitted small-group comparisons in the source and route restricted
+  findings to authorized review. Keep numeric extrema, examples and
+  histograms out of these prompts. Test model assistance separately from
+  deterministic checks that can work with restricted evidence.
+- Bind every reusable rule to source, grain, unit, time basis, applicability,
+  permitted joins, evidence version and review decision. Only approved,
+  published and verified rules can guide reusable calculations. Retest
+  dependent rules when drift or new counterexamples challenge their scope.
 - Preserve the existing [semantic workflow](../../architecture.md#generate-an-ontology)
   when there is no eligible summary. Never promote a suggested key to a
   constraint, overwrite certified content or treat past counts as live
   answers. Re-query the source for current business questions.
 
 ## Portability
+
+Use PostgreSQL for application development and SQLTerrain acceptance.
+Use SQLite only for independent benchmark verification. Follow SQLTerrain's
+[versioned type guide](https://github.com/shamitv/SQLTerrain/blob/13ba4446c352c5caf54ef79e0ca3438047f1347d/contract/v1.2/database-types.md)
+to compare integer cents with exact decimal currency, and local dates with
+the corresponding date fields. Normalize instants to UTC. Preserve the
+existing SQLite connector behavior.
 
 Declare supported metrics, snapshot guarantees, read-only execution, query
 limits and cost controls per [connector](../../../auto_ontology/connectors/registry.py).

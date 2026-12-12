@@ -4,20 +4,27 @@ All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Implement full-table data profiling
+# Implement full-table profiling and business rule discovery
 
 *Proposed implementation · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
-statistics for numeric and other columns. Let ontology reviewers see the
-evidence behind a proposed key, relationship or description. Start with
-PostgreSQL and Chinook. Full scans require an explicit choice because counting
-distinct values, grouping rows and calculating percentiles can be expensive.
+statistics for numeric and other columns. Then test what the records mean.
+Can a join duplicate revenue? Did an amount change definition? Can two
+explanations fit the same records? Show reviewers the supporting evidence,
+counterexamples and limits before a rule can influence future answers.
 
 Deliver the phases in order. Each phase builds on the preceding acceptance
-tests. Phases 1–4 produce a working profiler that can run without a model.
-Phase 5 adds optional semantic enrichment. Phases 6–7 expose the feature to
-users and expand its operational coverage.
+tests. Phases 1–3 measure data. Phases 4A–4G test business interpretations.
+Deterministic checks work without an LLM. Phase 4F adds optional model
+proposals. Phases 5–7 cover semantic reuse, review and evaluation.
+
+Use PostgreSQL for the application, Chinook for fast regression checks and
+SQLTerrain 1.2.0 for semantic discovery. Use SQLite only to verify benchmark
+results independently. Start with the SQLTerrain
+[analyst guide](https://github.com/shamitv/SQLTerrain/blob/13ba4446c352c5caf54ef79e0ca3438047f1347d/contract/v1.2/analyst/README.md)
+and [logical catalog](https://github.com/shamitv/SQLTerrain/blob/13ba4446c352c5caf54ef79e0ca3438047f1347d/contract/v1.2/analyst/catalog.json).
+Keep benchmark solutions and scoring inputs outside the application.
 
 ## Phase 1. Build the profiling worker and catalog
 
@@ -32,13 +39,20 @@ users and expand its operational coverage.
    Implement [read-only execution and limits](design-choices.md#coverage-and-cost)
    in the PostgreSQL adapter. Start with row counts. Persist each successful
    table atomically and record skipped, failed and cancelled work separately.
+4. Preserve [ordered constraints and provenance](design-choices.md#source-metadata-and-identity)
+   alongside existing column edges. Capture approved source descriptions,
+   units, time zones and key roles. Provide a shared snapshot for all tables
+   in one comparison, including its controls.
 
 **Acceptance.** Migrate both an empty catalog and a populated one. Run a
 full scan of all 11 Chinook tables as the read-only source role. Verify
 3,503 tracks and 412 invoices. Repeat the scan with semantic compilation
 disabled and with existing terms present. Both runs should complete without
 changing terms, sample fields or source rows. A sampled track scan must label
-its 1,000 rows as a sample.
+its 1,000 rows as a sample. Load the SQLTerrain catalog and verify 201
+relations, 895 columns, 51 composite primary keys and 53 composite foreign
+keys among 269 declared foreign keys. Compare the ordered members against
+the catalog. Test two different constraints between the same pair of tables.
 
 ## Phase 2. Measure completeness and cardinality
 
@@ -50,12 +64,19 @@ its 1,000 rows as a sample.
    table. Return a reason when exclusions or unsupported types prevent a
    complete-row comparison. Never infer exact uniqueness from the existing
    95% sample heuristic.
+3. Separate observed counts from proposed meanings. Distinguish explicit
+   sentinels and open intervals from unknown fields. Provide separate
+   denominators for absent related rows and missing expected events when
+   Phase 4 establishes the relationship and calendar.
 
 **Acceptance.** Confirm the six-value example gives 50% missing and 80%
 distinct among non-NULL values. Test empty tables, all-NULL columns, tabs,
 line breaks, padded text and identical rows containing NULLs. Check that
 one three-row duplicate group contributes two extra rows. Compare every
-count against independent SQL over the same fixture.
+count against independent SQL over the same fixture. In SQLTerrain, locate
+unknown discounts and unresolved imports. Count blank promotion fields and
+explicit reports of no promotion separately. Verify that open interval ends
+do not become automatic defects.
 
 ## Phase 3. Add distributions and type-specific statistics
 
@@ -65,29 +86,119 @@ count against independent SQL over the same fixture.
 2. Preserve decimal totals and distinguish unavailable results from zero.
    Bound the size of stored distributions. Validate counts for every bin
    and keep category labels out of the profiling catalog.
+3. Add [segmented profiles](design-choices.md#segments-and-time) by source,
+   period, entity, location, channel, transaction type and business key.
+   Separate currencies and units. Store population size and exclusions for
+   every breakdown. Compare historical segments within one load.
 
 **Acceptance.** Chinook invoice totals sum to **2,328.60**. For the values
 `-2, 0, 2, 4, NULL`, expect four finite values, sum 4, mean and median 1,
 population variance 5 and standard deviation √5. Compare floating-point
 results within a relative or absolute tolerance of `1e-9`. Exercise constant
 columns, non-finite numbers, mixed case, tied categories and dates across a
-month boundary. Histogram counts must sum to the finite count.
+month boundary. Histogram counts must sum to the finite count. Include a
+fixture where two sources change in opposite directions while the combined
+average stays constant. The segmented results must expose both changes.
 
-## Phase 4. Detect patterns and anomalies
+## Phase 4. Discover and test business rules
 
-1. Implement [versioned rules](design-choices.md#from-observations-to-findings)
-   for candidate keys, categorical fields and outliers. Store each finding's
-   supporting profile, measured values, threshold and explanation.
-2. Check declared and suggested relationships within the selected tables.
-   Count orphan rows with a read-only anti-join. Respect connection scope,
-   PII tags and the setting that disables foreign key probes.
+Start with [versioned checks](design-choices.md#from-observations-to-findings)
+for categories, outliers and orphan records. Preserve thresholds and
+denominators. Require full coverage for cross-table discovery. Respect
+scope, PII exclusions and the switch that disables foreign key probes.
+Run each subphase against controlled examples before using SQLTerrain.
 
-**Acceptance.** Test a unique key, a key with one repeated value and a key
-with one NULL. Only the first qualifies. For child keys `1, 1, 2, 3, NULL`
-and parent keys `1, 2`, expect one orphan and 75% coverage. Use the integers
-1 through 1,000 plus 1,000,000 as a numeric fixture. The full scan finds
-one outlier. A test double that selects only the first 1,000 integers misses
-it. This keeps the test independent of physical row order.
+### 4A. Identify composite business keys
+
+Test complete keys, minimal qualifying tuples and simpler alternatives by
+issuer and period. Distinguish identifiers for load records, local accounts,
+business events and mapped entities. Retain evidence of collisions.
+
+**Verify** that a duplicate or NULL invalidates a proposed unique key.
+Detect the SQLTerrain customer-number collision and show that qualifying
+the account by issuer prevents the join from merging unrelated histories.
+
+### 4B. Measure join effects and overlapping feeds
+
+Apply [grain and reconciliation checks](design-choices.md#grain-and-reconciliation)
+in both directions. Measure one-to-one, one-to-many and many-to-many
+matches, missing keys, lost amounts and amounts repeated by joins. Compare
+raw joins with pre-aggregation at the parent grain. For overlapping feeds,
+match issuing keys and check that business payloads agree before deduplication.
+
+**Verify** split web shipments and regional feed overlap. Detect inflated
+totals even when child coverage is complete. Test a conflicting payload and
+refuse automatic deduplication. For synthetic child keys `1, 1, 2, 3, NULL`
+and parent keys `1, 2`, expect one orphan and 75% coverage.
+
+### 4C. Discover historical changes in meaning
+
+Use Phase 3 segments and the Phase 4B aggregation primitives to compare
+candidate formulas with independent measurements by source and period.
+Find changes in which reading fits. Narrow candidate boundaries only when
+distinguishing observations exist. Preserve intervals without evidence.
+
+**Verify** the original till transition using independent settlement records
+without providing a cutover date. Test the acquired source separately.
+Include undiscounted controls where the competing formulas agree. Do not
+assign a rule to another source solely because column names match.
+
+### 4D. Check temporal relationships and missing events
+
+Evaluate versions at the event instant. Check gaps, interval overlaps,
+feed start dates and expected observations per active entity. Distinguish
+local trading dates from UTC timestamps and posting periods. Identify
+message replays using logical IDs and compare source order with arrival order.
+
+**Verify** the loyalty boundary, late product mapping, missed nightly feed
+and message replay. Test an exact interval boundary and an inactive feed.
+An absent observation must remain distinct from a measured zero.
+
+### 4E. Reconcile independent business processes
+
+Generalize the preceding checks into reusable comparisons for merchandise,
+supplier shipments, web fulfillment, inventory, returns and finance. Evaluate
+each side at the same grain and in the same unit. Keep signed and absolute
+errors and inspect unmatched populations before concluding that totals agree.
+
+**Verify** the legacy promotion conventions by comparing observed discounts
+across blank fields, explicit negatives, named promotions and absent child
+rows. Check partial collections, stock issues, cross-channel returns, late
+refunds and ledger postings. Show the effect of alternative reporting
+periods. Test opposite journal errors that cancel in aggregate. Require
+independent payment evidence before describing a posted refund as settled.
+
+### 4F. Generate and test competing hypotheses
+
+Accept predefined comparisons and opt-in LLM proposals using the same
+[evaluation procedure](design-choices.md#evaluating-competing-interpretations).
+Validate the proposed scope, formula, evidence and disproof test. Compile
+bounded SQL from permitted operations. Keep the model outside the transaction.
+Use informative completed events, agreement controls and out-of-scope
+controls before applying a rule to an unresolved event.
+
+**Verify** the paired shipment question in fresh catalogs with identical
+analyst materials. Each interpretation must follow from its own receiving
+history. Reject unsafe operations, unknown IDs and unauthorized inputs.
+Test a timeout between alternatives. Incomplete tests cannot support a
+winner. With model proposals disabled, predefined checks must still run.
+
+### 4G. Preserve uncertainty and review history
+
+Store observations, hypotheses, verdicts and reviewer decisions separately.
+Retain competing readings and counterexamples. Distinguish questions with
+multiple legitimate policies from questions where the source lost evidence.
+Route unresolved cases to review with a statement of what can still be known.
+
+**Verify** that the lost-allocation case yields a supported basket total
+and two compatible allocations without claiming either as fact. Test
+insufficient evidence, contradictory evidence, rejection, supersession and
+a request for more evidence. Verify that old findings remain attributable.
+
+**Acceptance.** Pass all seven checks above. Preserve the statistical
+regression where a full scan of the integers 1 through 1,000 plus 1,000,000
+finds one outlier and a fixed sample of the first 1,000 integers misses it.
+No discovery run writes a source record or edits the ontology.
 
 ## Phase 5. Use profile evidence during semantic compilation
 
@@ -96,10 +207,15 @@ it. This keeps the test independent of physical row order.
    Apply the [freshness and privacy rules](design-choices.md#privacy-and-semantic-use).
    Label evidence with coverage and time. Keep the existing sample-based
    path available for tables without a usable profile.
-2. Separate observations from proposed business meaning. For example, a
-   negative amount can prompt a reviewer to check for refunds. Its sign
-   alone cannot establish the refund policy. For existing terms, show new
-   findings for review without resetting compilation or editing the glossary.
+2. Attach source, population, expression, grain, units, aggregation limits,
+   effective dates, allowed joins, evidence version and unresolved alternatives
+   to each proposed definition. Present existing terms for review without a
+   reset. A sign or correlation alone cannot establish a business policy.
+3. Accept only a supported version for approval. Follow the separate
+   [publication and readback steps](architecture.md#from-a-finding-to-a-reviewed-rule)
+   before reusable calculations can consume a rule. Check its source,
+   period and intended question at retrieval time. When the evidence
+   cannot distinguish policies, label them or ask for the reporting basis.
 
 **Acceptance.** Capture model inputs with a deterministic test double. Verify
 a qualifying profile contributes its missingness and distinct ratio. Repeat
@@ -107,7 +223,10 @@ with missing, stale, sampled, restricted and incompatible profiles. Each
 must leave the prior compilation path usable. Extend the [PII canary
 tests](../../../auto_ontology/semantic/tests/test_pii_canaries.py) to cover
 profile writes, findings, prompts, responses and logs. Confirm certified
-descriptions and manually edited terms survive a refresh unchanged.
+descriptions and manually edited terms survive a refresh unchanged. Verify
+that approval without publication, failed readback, changed scope and
+supersession cannot promote a rule. Check positive and negative questions
+against [SQL, rows and answer text](../../../skills/nvidia-ontology-query/references/query-validation.md).
 
 ## Phase 6. Expose the dashboard and authenticated APIs
 
@@ -115,20 +234,75 @@ descriptions and manually edited terms survive a refresh unchanged.
    in FastAPI and the Next.js gateway. Validate permissions and source scope
    for every read and action. Regenerate the [OpenAPI specifications](../../openapi/README.md#regenerating)
    in backend-first order.
-2. Add **Data Profiling** to table details. Show last attempt, last successful
-   snapshot, coverage, missingness, distributions and findings. Let readers
-   inspect a column and compare compatible runs. Give administrators table
-   selection, a full-scan cost warning, progress and cancellation controls.
-   Let them enable profiling and model summaries independently in settings.
+2. Deliver the six [discovery dashboard views](architecture.md#discovery-dashboard).
+   Show impact on rows and money, timelines, competing formulas, independent
+   controls and limitations. Let authorized reviewers record version-specific
+   decisions and inspect permitted evidence. Give administrators table
+   selection, cost warnings, budgets, progress and cancellation controls.
+   Configure profiling, summaries and model proposals independently.
 
 **Acceptance.** An administrator can start and cancel a run and inspect
 per-table status. A viewer can read permitted results and receives HTTP 403
 when attempting a scan or cancellation. Verify that an interrupted refresh
 leaves the earlier result visible with its original timestamp. Test empty,
 partial, failed and unsupported states, including keyboard access to the
-underlying counts for each chart.
+underlying counts for each chart. Deny viewer review writes and stale
+approval requests. Check that permissions apply to every contributing table
+and that withheld information cannot be reconstructed from related views.
 
-## Phase 7. Schedule, monitor and expand
+## Phase 7. Benchmark, monitor and expand
+
+### Independent evaluation
+
+Use isolated PostgreSQL catalogs for each configuration and dataset.
+Run all 100 example questions, ten per level, with the same model version,
+settings, source grants and budgets in fresh sessions. Keep each question
+fixed across both variants. Start with small profiles and repeat on full profiles
+before release. Use SQLite as an independent reference following the
+[type and unit conventions](design-choices.md#portability).
+
+| Configuration | Enabled capabilities |
+| --- | --- |
+| Baseline | Current Auto-Ontology ingestion, sampling and answering, with all new features disabled |
+| Statistical profiling | Baseline plus Phases 1–3 and eligible factual summaries, without business rule discovery |
+| Business discovery | Statistical profiling plus Phase 4 checks, model proposals and reviewed, verified definitions |
+
+Record the unreviewed findings before human intervention. Log the scope
+of review and report reviewed results separately. For restricted evidence,
+score deterministic detection and appropriate withholding separately from
+model behavior. Never remove suppression to improve a benchmark score.
+
+| Suite | Required evidence |
+| --- | --- |
+| Chinook and controlled fixtures | Repeat the regression counts, known statistics, null handling, snapshot, permissions and failure tests. |
+| SQLTerrain levels 1–6 | Check lookup, filtering, grouped summaries, joins, unmatched records and staged measures. |
+| Levels 7–8 | Verify sequences, windows, effective histories and as-of populations. |
+| Levels 9–10 | Verify aggregation grain, conflicting records, independent reconciliation and appropriate uncertainty. |
+| Maintainer discovery cases | Cover all 12 historical cases and both expansion cases across 4A–4G, including the paired supplier test and irrecoverable detail. |
+
+Use a separate evaluator to supply questions and score results. Only the
+analyst database and ordinary documentation enter the system under test.
+Isolate example SQL, evaluator queries, scenario keys, variant labels,
+worked answers, tutorial solutions and reconciliation reports from the
+catalog, prompts, embeddings and prior conversations. Check metadata and
+connection display names for leaks. Report tutorial regressions separately
+from blind discovery. Never tune against the held-out answers.
+
+Score value, SQL correctness, population, grain, units, time basis, evidence
+and appropriate uncertainty per question. Inspect generated SQL and returned
+rows independently. Record unsupported claims, skipped questions, truncation,
+elapsed time, statement counts and source query cost. Compare paired outcomes
+for all three configurations. Publish denominators and regressions for each
+suite, including unsuccessful attempts.
+
+**Release gate.** Pass the deterministic checks and all maintained case
+expectations for each profile against the private reference. Require correct
+paired conclusions with supporting evidence and an explicit limit on
+unrecoverable detail. Require more fully correct answers on levels 7–10
+than baseline without increasing unsupported claims. Record ties or failures
+as open gaps. Do not claim improvement from successful SQL execution alone.
+
+### Operations and connector rollout
 
 1. Reuse the [ingestion scheduler](../../../auto_ontology/ingestion_service/scheduler.py)
    with an opt-in daily schedule per connection and explicitly selected
@@ -138,14 +312,15 @@ underlying counts for each chart.
 2. Compare compatible full scans for drift. Track elapsed time, tables
    completed, timeouts, cancellations, failures and profile age. Log IDs
    and safe error categories. Keep the latest successful profile per mode
-   and prune older history after 30 days, subject to earlier privacy removal.
+   and prune ordinary history after 30 days. Retain evidence referenced by
+   reviewed versions for audit, subject to earlier privacy removal.
 3. Add DuckDB and MySQL adapters behind the [connector capability checks](design-choices.md#portability).
    Run the same fixture suite against each engine before enabling it.
    Document supported metrics, cost limits and any differences in semantics.
 
-**Acceptance.** Verify a restart does not duplicate work, a disabled
-schedule starts no scans and cancellation releases resources. A missing
-share change from 2% to 7% triggers a review finding. A schema change or a
+**Acceptance.** Meet the release gate. Verify a restart does not duplicate
+work, a disabled schedule starts no scans and cancellation releases resources.
+A rise from 2% to 7% missing triggers review. A schema change or a
 sampled run prevents that comparison. Exercise a slow query, revoked access,
 worker termination, a PII tag added after a scan and a large table under
 concurrent chat traffic. Confirm limits hold and chat remains available.
@@ -173,14 +348,16 @@ The expected row is **3,503 tracks, 412 invoices and 2,328.60 in sales**.
 | --- | --- |
 | Upgrade with profiling disabled | No additional source scans. Existing ingestion, sampling and question answering still work. |
 | Compare the same table in both modes | Coverage and collection time are visible. A sampled result cannot replace a full result. |
-| Change data during a multi-query scan | All metrics for one table reflect one snapshot. A subsequent run sees the change. |
+| Change data during a multi-query scan or comparison | All participating measurements use one snapshot. A subsequent run sees the change. |
 | Remove a table from scope or tag a column as PII | No subsequent read, prompt or scheduled job exposes restricted metrics. |
 | Fail one table in a multi-table run | Other tables complete. The run reports a partial result and identifies the failure. |
-| Disable the feature after rollout | Schedules stop, outstanding work drains or cancels and the compiler resumes its existing behavior. |
+| Disable the feature after rollout | Schedules and discovery stop, outstanding work drains or cancels and the compiler resumes its existing behavior. |
 
-Roll out first to the Chinook POC, then to selected PostgreSQL tables with
-manual scans. Enable schedules only after measuring cost and latency on
-representative tables. To roll back, disable profiling and summary consumption,
+Roll out first to Chinook, then validate SQLTerrain before enabling manual
+scans on selected PostgreSQL tables. Enable schedules only after measuring
+cost and latency. To roll back, disable profiling, summaries and discovery,
 stop new dispatches and cancel outstanding work. Leave the additive catalog
-tables in place for review. No semantic reset or source database change is
-required.
+tables in place. Disabling discovery does not revert published definitions.
+Restore affected definitions from their verified prior versions through the
+governed publication workflow and check readback. No semantic reset or
+source database change is required.

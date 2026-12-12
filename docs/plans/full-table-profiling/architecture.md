@@ -4,14 +4,20 @@ All rights reserved.
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Full-table profiling architecture
+# Architecture for full-table profiling and business rule discovery
 
 *Proposed architecture · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
 
-An analyst should be able to open a catalog table and answer three questions.
-How many rows contain missing or blank values? How are numeric values distributed?
-Which observations support the ontology's interpretation of the table? Every
-answer should identify the source, the rows examined and the time of the scan.
+An analyst investigating a shipment quantity needs to know what one row
+represents. Adding updates makes sense for individual dispatches. A running
+total calls for the latest update. Both readings can fit an open order.
+The system should test them against independently received goods on completed
+orders and show where each reading holds or the evidence runs out.
+
+Use three distinct operations. **Profile** measures data. **Discover** tests
+proposed interpretations. **Review** decides which supported rules can enter
+the existing publication workflow. A profile refresh never changes an
+approved definition.
 
 ## Where profiling fits
 
@@ -32,17 +38,18 @@ flowchart TD
     source[("Source database")]
     ingest["Catalog ingestion"]
     catalog[("PostgreSQL catalog")]
-    ui["Data Profiling view"]
+    ui["Discovery dashboard"]
     web["Next.js authorization gateway"]
     api["FastAPI backend"]
     schedule["Optional refresh schedule"]
-    worker["Profiling job in the ingestion service"]
-    checks["Pattern and anomaly checks"]
+    worker["Profiling and discovery jobs in the ingestion service"]
+    checks["Key, time and reconciliation checks"]
+    review["Human review and governed publication"]
     compiler["Semantic compilation"]
     ontology["Ontology and question answering"]
 
     source -->|schema and keys| ingest
-    ingest -->|tables, columns and tags| catalog
+    ingest -->|ordered keys, tags and source documentation| catalog
     ui -->|select tables and coverage| web
     web -->|authorized request| api
     api -->|queue a run| catalog
@@ -51,11 +58,13 @@ flowchart TD
     worker -->|read-only aggregate SQL| source
     source -->|aggregate results| worker
     worker --> checks
-    checks -->|publish profiles and findings| catalog
+    checks -->|profiles, findings and evidence| catalog
     catalog -->|profiles and history| api
     api -->|results through gateway| web
     web --> ui
-    catalog -->|eligible summaries| compiler
+    catalog -->|eligible observations| compiler
+    catalog -->|supported proposals| review
+    review -->|verified definitions| compiler
     compiler --> ontology
 ```
 
@@ -72,16 +81,60 @@ flowchart TD
    queries against one consistent snapshot per table. Group compatible
    aggregates to reduce repeated reads. Keep raw rows in the source. Record
    the actual number of rows examined and the requested coverage.
-4. **Interpret.** Deterministic rules produce findings linked to their metrics
-   and thresholds. Relationship checks run only for eligible pairs in scope.
-   A proposed key or an unusual distribution remains a hypothesis for review.
+4. **Segment.** Compute distributions by eligible source, period and unit.
+   Link each finding to its denominator, coverage and threshold. Record
+   physical blanks separately from proposed meanings such as an open interval.
 5. **Publish.** Recheck scope and tags. Write the complete table profile,
    column profiles and findings in one catalog transaction. Make successful
    tables available immediately. A failed table keeps its previous successful
    profile and shows the failed attempt separately.
-6. **Consume.** The dashboard reads the stored profile. The next compilation
-   of an eligible table can use a short summary. A profile refresh alone
-   never invokes the model, rewrites a term or changes certification.
+6. **Consume.** The dashboard reads the stored profile. When summary use is
+   enabled, the next compilation of an eligible table can use a short factual
+   summary. Profiling runs without a model. Discovery is a separate request.
+
+## From a finding to a reviewed rule
+
+```mermaid
+flowchart TD
+    input["Approved metadata and eligible profiles"] --> checks["Check identity, grain, time and coverage"]
+    checks --> predefined["Predefined comparisons"]
+    checks -->|opt in| model["LLM proposes competing interpretations"]
+    predefined --> validate["Resolve catalog IDs and validate bounded SQL"]
+    model --> validate
+    validate -->|eligible| run["Compare alternatives and controls in one read-only snapshot"]
+    validate -->|blocked| gap["Record the limitation"]
+    run --> assess["Evaluate independent evidence"]
+    assess -->|one reading supported| proposal["Propose a scoped rule"]
+    assess -->|conflict, tie or missing evidence| gap
+    gap --> queue["Review queue"]
+    proposal --> queue
+    queue -->|approve supported version| publish["Stage, verify and publish"]
+    queue -->|reject or request more evidence| history["Record decision and retain alternatives"]
+    publish -->|readback succeeds| reuse["Eligible for semantic reuse"]
+```
+
+1. **Identify the population.** Use source metadata to distinguish an event
+   from a reporting copy. Preserve the complete ordered key, business role,
+   unit and time basis. Use only selected, authorized tables on one connection.
+2. **Propose alternatives.** Run deterministic checks independently. The
+   optional model may nominate competing formulas, applicable populations
+   and a separate source of evidence. It has no database credentials.
+3. **Test against the source.** Generate read-only comparisons from validated
+   proposals. Remeasure all sides and controls in one bounded PostgreSQL
+   transaction per comparison. Earlier profiles help select candidates.
+   Their aggregates may come from different snapshots and cannot establish
+   agreement. End the transaction before model calls or human review.
+4. **Explain the result.** Show which observations distinguish the alternatives,
+   where they agree, counterexamples and what remains unknown. Follow the
+   [evidence rules](design-choices.md#evaluating-competing-interpretations).
+   A reviewer can ask for more evidence or reject a version. Only a supported
+   version can be approved for a particular population and effective period.
+5. **Publish separately.** Stage approved definitions using the
+   [governed publication workflow](../../../skills/nvidia-ontology-management/references/publication.md).
+   Validate derived SQL, compare persisted definitions with the reviewed
+   version and check fresh answers before enabling reuse. If a rule cannot
+   be represented or verified, keep it out of use and record the gap.
+   Approval alone neither certifies a term nor applies a catalog mutation.
 
 ## Catalog and job lifecycle
 
@@ -92,12 +145,19 @@ sample estimates and full counts can coexist.
 
 | Proposed record | Contents |
 | --- | --- |
-| Profiling run | Requester or schedule, connection, selected tables, mode, status, timestamps and cancellation request |
+| Profiling or discovery run | Requester or schedule, connection, selected tables, coverage, model opt-in, budgets, status, timestamps and cancellation request |
 | Table profile | Run and catalog table IDs, source and schema fingerprint, coverage, row count, snapshot time, completion state and safe failure category |
 | Column profile | Table profile and column IDs, data type, metric version, counts, distributions and reasons for unavailable metrics |
 | Finding | Source profiles and columns, measured evidence, rule version, threshold and explanation |
+| Relationship profile | Constraint identity, ordered column pairs, direction, business role, key scope, match counts and before/after totals |
+| Historical segment | Source, grouping, unit, time basis, observed interval, supporting population and candidate boundary |
+| Hypothesis version | Proposed expression, population, grain, validity, independent comparison, alternatives and origin |
+| Reconciliation and evidence | Snapshot, participating IDs, check version, query fingerprint, units, controls, signed and absolute discrepancies, counterexamples and limitations |
+| Review decision | Exact hypothesis version, evidence references, reviewer, rationale, action, time, prior version and publication readback reference |
 
-Use the run and table IDs to prevent duplicate publication on retry. Workers
+Use the run and table IDs for profile writes and the run and comparison IDs
+for discovery writes. Publish one comparison and all its alternatives
+atomically. Never publish the winning alternative alone. Workers
 claim queued work with an expiring lease. Mark abandoned attempts failed after
 lease expiry and require a fresh scan for a new snapshot. Never combine counts
 from different attempts.
@@ -107,9 +167,9 @@ stateDiagram-v2
     [*] --> Queued
     Queued --> Running : worker claims run
     Queued --> Cancelled : cancelled before start
-    Running --> Succeeded : all tables published
-    Running --> Partial : some tables published before failure
-    Running --> Failed : no table published
+    Running --> Succeeded : all requested work completed
+    Running --> Partial : some work completed before failure
+    Running --> Failed : no work completed
     Running --> Cancelled : stop requested
 ```
 
@@ -117,7 +177,8 @@ On cancellation, stop dispatching work, cancel the current statement where
 supported and discard unpublished results. Completed table profiles remain
 available. A timeout, permission error or unsupported type must never turn
 into a zero count. Profiling failures do not block catalog ingest, compilation
-or chat.
+or chat. A completed comparison can legitimately conclude that evidence
+is insufficient. Keep the execution status separate from that conclusion.
 
 ## Proposed web interface
 
@@ -133,15 +194,32 @@ the worker private and MCP read-only.
 | `POST /api/profiling/runs/{run_id}/cancel` | `semanticCompilation:manage` | Request cancellation and return the current state. |
 | `GET /api/profiling/tables/{table_id}` | `catalog:read` | Return an authorized profile, columns and findings. Allow selection by run ID. |
 | `GET /api/profiling/tables/{table_id}/history` | `catalog:read` | List dated profiles, coverage and changes between comparable runs. |
-| `GET` and `PUT /api/profiling/settings` | `semanticCompilation:manage` | Read and change profiling, summary use and per-connection schedules. |
+| `GET` and `PUT /api/profiling/settings` | `semanticCompilation:manage` | Configure profiling, summaries, model-assisted discovery, budgets and schedules independently. |
+| `POST /api/profiling/discovery_runs` | `semanticCompilation:manage` | Select full profiles and checks. Optionally request model proposals. Return HTTP 202 and a run ID. Reuse run status and cancellation. |
+| `GET /api/profiling/tables/{table_id}/relationships` | `catalog:read` | Show authorized key groups, cardinalities and the impact of joins. |
+| `GET /api/profiling/hypotheses` | `catalog:read` | List visible alternatives and states by run, source, scope or table. |
+| `GET /api/profiling/hypotheses/{hypothesis_id}/evidence` | `catalog:read` | Return permitted aggregate comparisons and limitations for the requested version. |
+| `POST /api/profiling/hypotheses/{hypothesis_id}/reviews` | `catalog:edit` | Record a version-specific approval, rejection or request for evidence. Reject stale decisions. |
 
-Open **Data Profiling** from the table detail view. Show coverage, collection
-time, row count and latest attempt first. Let readers inspect missingness,
-distributions and findings by column, then compare two runs. A sampled result
-always displays its sample size. The UI distinguishes a measured zero from
-an unavailable metric and marks older results when a refresh fails. Display
-the latest successful full and sampled results separately. Default to full
-when both exist.
+## Discovery dashboard
+
+Open the dashboard from table details. Recheck access to all contributing
+sources on each read. Catalog permissions alone do not authorize disclosure
+of restricted evidence. A hidden input must not be recoverable from a total,
+comparison or review comment.
+
+| View | Question answered |
+| --- | --- |
+| Data Profile | How many rows were examined, when, and how are values distributed? |
+| Data Quality | Is this an observed zero, a missing field, an absent record or an unavailable measurement? |
+| Relationships | Which columns identify an event, and how many records or monetary units does a join drop or repeat? |
+| Historical Analysis | When did coverage, mappings or a candidate rule change within a source? |
+| Business Rules | What supports each interpretation, where does it apply and what contradicts it? |
+| Review Queue | What needs a decision, more evidence or a separate publication check? |
+
+Display full and sampled results separately, defaulting to full when both
+exist. Show sample size, last successful snapshot and latest attempt,
+including failed refreshes. Permit comparisons only between compatible runs.
 
 Use the [metric definitions and safeguards](design-choices.md) for both the UI
 and model summaries. The [seven phases](implementation-plan.md) introduce
