@@ -240,8 +240,43 @@ def test_business_processes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert refund["eligible"] > 0 and ledger["eligible"] > 0
 
 
+def _independent_errors(path: str) -> dict[str, int]:
+    """Cross-check final scores in SQLite without feeding answers to the worker."""
+    from contextlib import closing
+    from pathlib import Path
+    import sqlite3
+
+    with closing(
+        sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    ) as conn:
+        rows = conn.execute("""
+            WITH messages AS (
+                SELECT *,row_number() OVER (
+                    PARTITION BY order_id,order_line_no ORDER BY update_no DESC
+                ) AS reverse_position FROM supplier_shipment_update
+            ), predictions AS (
+                SELECT order_id,order_line_no,source_id,substr(min(reported_at),1,7) AS period,
+                    sum(reported_qty) AS total,
+                    max(CASE WHEN reverse_position=1 THEN reported_qty END) AS latest
+                FROM messages GROUP BY order_id,order_line_no,source_id
+            ), actual AS (
+                SELECT order_id,order_line_no,sum(received_qty) AS received
+                FROM goods_receipt_line GROUP BY order_id,order_line_no
+            ), cases AS (
+                SELECT source_id,period,total,latest,received,line_status
+                FROM predictions p LEFT JOIN actual USING(order_id,order_line_no)
+                JOIN purchase_order_line l ON p.order_id=l.order_id AND p.order_line_no=l.line_no
+            ) SELECT sum(total<>received),sum(latest<>received)
+            FROM cases WHERE line_status='closed' AND (source_id,period) IN (
+                SELECT source_id,period FROM cases WHERE line_status='open'
+            )
+        """).fetchone()
+    return dict(zip(("sum", "latest"), rows, strict=True))
+
+
 def test_paired_receiving_history(monkeypatch: pytest.MonkeyPatch) -> None:
     import os
+    from auto_ontology.ingestion_service.discovery import read_hypotheses
     from auto_ontology.ingestion_service.discovery.checks import Experiment
 
     outcomes = set()
@@ -273,4 +308,9 @@ def test_paired_receiving_history(monkeypatch: pytest.MonkeyPatch) -> None:
             (data,) = f.discover(experiment)
             assert data["state"] == "supported" and data["prediction"] is not None, data
             outcomes.add(data["operation"])
+            if path := os.environ.get(key.removesuffix("_DSN") + "_SQLITE"):
+                assert {
+                    h["formula"]["operation"]: h["evidence"]["violations"]
+                    for h in read_hypotheses(f.run)
+                } == _independent_errors(path)
     assert outcomes == {"sum", "latest"}

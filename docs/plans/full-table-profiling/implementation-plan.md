@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Phases 1–3 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–4 implemented internally · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -256,6 +256,112 @@ period, identified by `previous_period_start`. The worker leaves gaps
 unfilled. Phase 4 tests possible business explanations.
 
 ## Phase 4. Discover and test business rules
+
+**Available internally on PostgreSQL.** Upgrade the catalog to
+`ab4a5bbd7d92`. The [discovery worker](../../../auto_ontology/ingestion_service/discovery/worker.py)
+uses successful, full version 3 table profiles from one run. A profile refresh
+does not start discovery. New numeric profiles include a versioned outlier
+count. Older profiles show `rescan_required` if that count is missing.
+
+### Running discovery
+
+Use the internal Python interface in the ingestion environment. Here
+`profile_id` is the completed full profiling run ID.
+
+```python
+from auto_ontology.ingestion_service.discovery import (
+    execute_discovery, read_findings, read_hypotheses, submit_discovery,
+)
+
+run_id = submit_discovery(profile_id, requester="analyst")
+status = execute_discovery(run_id)
+findings = read_findings(run_id)
+hypotheses = read_hypotheses(run_id)
+```
+
+Omitting `checks` selects column quality, declared primary and foreign
+keys within the selection, and candidate keys from documented roles.
+Supply [typed checks](../../../auto_ontology/ingestion_service/discovery/checks.py)
+to test a specific business question. Each table and column binding uses
+its catalog ID. For example, given the corresponding IDs, test whether
+the same customer number appears under different issuers.
+
+```python
+from auto_ontology.ingestion_service.discovery.checks import Key
+
+account = Key(
+    table=account_table_id,
+    columns=[customer_number_id],
+    qualifiers=[issuer_id],
+    segments=[issuer_id],
+    role="local_account",
+)
+run_id = submit_discovery(profile_id, requester="analyst", checks=[account])
+execute_discovery(run_id)
+evidence = read_findings(run_id)[0]["observations"]
+```
+
+| Check | Bindings and interpretation |
+| --- | --- |
+| `Quality`, `Key` | Classify measured columns and test nominated tuples, qualifiers and smaller controls. A candidate never changes the source constraint. |
+| `Relationship`, `Overlap` | Pair ordered keys, child first. Supply a measure and unit for amount effects. Match payload columns in the same order to test feed overlap. |
+| `History` | Include issuer and trading day in the shared grain. Compare original and adjusted amounts to an independent total after deductions. Read the last and first supporting dates as bounds. |
+| `Effective`, `Calendar`, `Replay` | Bind an event and a version interval, documented active daily feed windows, or logical messages and arrival copies. |
+| `Reconcile`, `Promotion`, `Inventory` | Compare independently aggregated measures, missing promotion populations or consecutive closes and signed movements. Bind the reporting dates to measure month shifts. |
+| `Experiment` | Test ordered logical updates against independent receiving evidence. Identify completed and unresolved populations separately. Choose all eligible history or the target update month in UTC. |
+| `Allocation` | Test two missing line discounts against a basket settlement and line capacities. Return distinct feasible allocations only when one qualifying basket has two solutions. |
+
+The default experiment compares `sum` and `latest`. Set
+`model_proposals=True` on submission to allow additional interpretations
+from `sum`, `latest`, `first` and `maximum`. For a model-only experiment,
+also specify `alternatives=[]`. The model receives eligible field summaries
+and fixed bindings outside the source transaction. An unavailable model
+leaves predefined checks usable. The application compiles the operations
+and runs each alternative and its controls in the same read-only snapshot.
+Inspect `outside_violations` before extending any rule to another issuer or
+period. An ambiguous result can mean either missing evidence or a choice
+of reporting policy. The limitation records which question remains open.
+
+Discovery shares the profiling lease and cancellation mechanism. Call
+`cancel_discovery(run_id)` to stop a run. The worker reserves up to 100
+source statements per run including database identification, table checks
+and all alternatives. A comparison has ten minutes and each statement has
+at most 120 seconds. Inspect per-comparison status and failure categories
+on a partial run. Submit a smaller selection for skipped work. The worker
+stores every alternative and its verdict together or discards them all.
+
+Use `review_hypothesis(hypothesis_id, reviewer=..., rationale=..., action=...)`
+with `approve`, `reject` or `request_evidence`. Only a supported, current
+version can be approved. Use `supersede` with the newer approved
+`successor_id` for the same request. Earlier observations and decisions
+remain attributable. A PII restriction removes affected comparisons and
+their dependent hypotheses and decisions. Approval leaves the ontology
+unchanged. Semantic reuse, the dashboard and scheduling remain in Phases 5–7.
+
+### Verification
+
+Run the [controlled PostgreSQL tests](../../../auto_ontology/ingestion_service/tests/test_discovery.py)
+with the migrated test catalog. For the [warehouse tests](../../../auto_ontology/ingestion_service/tests/verify_discovery_references.py),
+use the Phase 1 reference setup plus `PROFILE_TEST_PAIRED_DSN` pointing
+to the other SQLTerrain 1.2 small PostgreSQL warehouse. Use a separate
+catalog without either reference registered. For an independent check of
+the final violation counts, set `PROFILE_TEST_SQLTERRAIN_SQLITE` and
+`PROFILE_TEST_PAIRED_SQLITE` to the corresponding SQLite files. Only
+the test evaluator opens those files, in read-only mode.
+
+```sh
+pytest -q auto_ontology/ingestion_service/tests/test_discovery.py
+pytest -q auto_ontology/ingestion_service/tests/verify_discovery_references.py
+```
+
+The paired test uses the same request and fresh catalog entries. In the
+two small warehouses, eight completed events in the target issuer and
+month included four distinguishing observations. One warehouse supported
+summing updates and the other supported taking the latest update.
+Independent SQLite queries verified the two residual counts. The tests
+use a structured model double. No external model service is required.
+
+### Acceptance criteria
 
 Start with [versioned checks](design-choices.md#from-observations-to-findings)
 for categories, outliers and orphan records. Preserve thresholds and
