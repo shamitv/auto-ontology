@@ -1,0 +1,223 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES.
+# All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise production worker boundaries on isolated PostgreSQL fixtures."""
+
+from __future__ import annotations
+
+from typing import Any
+import os
+import psycopg
+import pytest
+from sqlalchemy import select
+
+from auto_ontology.catalog.ingest import ingest_catalog
+from auto_ontology.catalog.store.schemas import _column_ids_by_name, _table_ids_by_name
+from auto_ontology.connectors.postgres import PostgresDatabase, ProfileSnapshot
+from auto_ontology.dal import schema as s, profiling as jobs
+from auto_ontology.dal.session import store
+from auto_ontology.ingestion_service import profiling
+from auto_ontology.ingestion_service.discovery import (
+    execute_discovery,
+    read_findings,
+    submit_discovery,
+    cancel_discovery,
+)
+from auto_ontology.ingestion_service.discovery.checks import (
+    Key,
+    Side,
+    Relationship,
+    Overlap,
+    Quality,
+    Check,
+)
+
+
+class Fixture:
+    def __init__(
+        self,
+        source: PostgresDatabase,
+        ddl: str = "",
+        schema: str = "public",
+        only: list[str] | None = None,
+    ):
+        if ddl:
+            with psycopg.connect(os.environ["CONNECTION_STRINGS"]) as db:
+                db.execute(ddl)
+            ingest_catalog(source)
+        self.tables = {
+            n: i
+            for (ns, n), i in _table_ids_by_name(source.database_name).items()
+            if ns == schema and n != "excluded" and (not only or n in only)
+        }
+        self.columns = {
+            (t, c): v
+            for (ns, t, c), v in _column_ids_by_name(source.database_name).items()
+            if ns == schema
+        }
+        self.profile = profiling.submit_profile(
+            list(self.tables.values()), requester="test", mode="full"
+        )
+        assert profiling.execute_profile(self.profile) == "succeeded"
+
+    def side(
+        self,
+        table: str,
+        keys: str,
+        amount: str | None = None,
+        unit: str = "USD",
+        **extra: Any,
+    ) -> Side:
+        return Side(
+            table=self.tables[table],
+            keys=self.cols(table, keys),
+            amount=self.columns[table, amount] if amount else None,
+            unit=unit if amount else None,
+            **extra,
+        )
+
+    def cols(self, table: str, names: str) -> list[str]:
+        return [self.columns[table, c] for c in names.split()]
+
+    def discover(
+        self, *checks: Check, expected: str = "succeeded", **kwargs: Any
+    ) -> list[dict[str, Any]]:
+        self.run = submit_discovery(
+            self.profile, requester="test", checks=list(checks) or None, **kwargs
+        )
+        status = execute_discovery(self.run)
+        items = read_findings(self.run)
+        assert status == expected, [
+            (r.get("request", {}).get("kind"), r.get("failure_category")) for r in items
+        ]
+        return [r["observations"] for r in items]
+
+
+def test_declarations_and_budget(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = Fixture(source)
+    fixture.discover()
+    items = read_findings(fixture.run)
+    assert sum(r["request"]["kind"] == "relationship" for r in items) == 2
+    assert all(
+        r["observations"]["left"]["coverage"] == 1
+        for r in items
+        if r["request"]["kind"] == "relationship"
+    )
+    key = Key(table=fixture.tables["child"], columns=fixture.cols("child", "x"))
+    fixture.discover(*[key] * 34, expected="partial")
+    items = read_findings(fixture.run)
+    assert sum(r["statements"] for r in items) == 99
+    assert items[-1]["failure_category"] == "statement_budget"
+    monkeypatch.setenv("PREVENT_SEMANTIC_FK_DB_QUERIES", "1")
+    fixture.discover(key, expected="failed")
+    assert read_findings(fixture.run)[0]["failure_category"] == "probes_disabled"
+
+
+def test_keys_and_coverage(source: PostgresDatabase) -> None:
+    f = Fixture(
+        source,
+        """
+      CREATE TABLE accounts(issuer int, local_id int, label text);
+      INSERT INTO accounts SELECT i%2,i/2,CASE WHEN i%2=0 THEN 'A' ELSE 'B' END FROM generate_series(0,39)i;
+      CREATE TABLE events(id int);
+      INSERT INTO events VALUES(1),(1),(2),(3),(NULL);
+      CREATE TABLE headers(id int, amount numeric);
+      INSERT INTO headers VALUES(1,10.25),(2,20);
+    """,
+    )
+    k = Key(
+        table=f.tables["accounts"],
+        columns=f.cols("accounts", "local_id"),
+        qualifiers=f.cols("accounts", "issuer"),
+        segments=f.cols("accounts", "issuer"),
+        role="local_account",
+    )
+    events = f.side("events", "id")
+    quality, keys, bad, join = f.discover(
+        Quality(table=k.table),
+        k,
+        Key(table=events.table, columns=events.keys),
+        Relationship(left=events, right=f.side("headers", "id", "amount")),
+    )
+    assert any(c["possible_category"] for c in quality["columns"])
+    assert keys["minimal"] == [k.columns + k.qualifiers]
+    assert keys["candidates"][0]["collisions"] == 20
+    assert keys["candidates"][1]["failed_segments"] == 0
+    assert not bad["minimal"]
+    assert (
+        join["left"]["coverage"] == 0.75
+        and join["left"]["orphan"] == 1
+        and join["left"]["all_null"] == 1
+    )
+    assert join["right"]["amounts"]["repeated"] == "10.25"
+    assert join["right"]["amounts"]["preaggregated"] == "30.25"
+    assert join["right"]["amounts"]["joined"] == "40.50"
+
+
+def test_overlap_and_partial_keys(source: PostgresDatabase) -> None:
+    f = Fixture(
+        source,
+        """
+      CREATE TABLE copies(x int,y int,p numeric);
+      INSERT INTO copies VALUES(1,1,10),(1,2,20);
+      CREATE TABLE feed AS TABLE copies;
+      INSERT INTO feed VALUES(1,1,10);
+    """,
+    )
+    a = f.side("copies", "x y")
+    b = f.side("feed", "x y")
+    check = Overlap(
+        left=a,
+        right=b,
+        left_payload=f.cols("copies", "p"),
+        right_payload=f.cols("feed", "p"),
+    )
+    (clean,) = f.discover(check)
+    assert clean["agreeing_keys"] == clean["distinct_events"] == 2
+    source.execute("INSERT INTO feed VALUES (1,2,21)")
+    (conflict,) = f.discover(check)
+    assert conflict["distinct_events"] is None and conflict["conflicts"] == 1
+    source.execute("UPDATE copies SET x=NULL")
+    (empty,) = f.discover(Relationship(left=a, right=b))
+    assert empty["left"]["partial"] == 2 and empty["left"]["coverage"] is None
+
+
+def test_worker_safety(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = Fixture(source)
+    key = Key(table=f.tables["parent"], columns=f.cols("parent", "a b"))
+    with pytest.raises(ValueError):
+        submit_discovery(
+            f.profile,
+            requester="test",
+            checks=[Key(table=key.table, columns=["not_id"])],
+        )
+    sample = profiling.submit_profile([key.table], requester="sample")
+    profiling.execute_profile(sample)
+    with pytest.raises(ValueError):
+        submit_discovery(sample, requester="test")
+    rid = submit_discovery(f.profile, requester="test", checks=[key])
+    with pytest.raises(ValueError):
+        profiling.execute_profile(rid)
+    assert cancel_discovery(rid) and jobs.run_status(rid) == "cancelled"
+    assert read_findings(rid)[0]["status"] == "cancelled"
+    f.discover(key)
+    with monkeypatch.context() as m:
+        m.setattr(profiling, "pii_tagged_column_ids", lambda _: set(key.columns))
+        assert read_findings(f.run)[0]["status"] == "withheld"
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(ProfileSnapshot, "_one", fail)
+    assert f.discover(key, expected="failed") == [None]
+    assert read_findings(f.run)[0]["failure_category"] == "timeout"
+    assert not store().query_read(
+        select(s.discovery_hypothesis)
+        .join(s.discovery_comparison)
+        .where(s.discovery_comparison.c.run_id == f.run)
+    )
