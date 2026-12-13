@@ -8,6 +8,7 @@ from typing import Generator
 
 from langchain_core.messages import HumanMessage
 
+from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.pipeline import create_steps, run_steps
 from auto_ontology.retrieval.text_to_sql.connector_routing import (
     resolve_target_database_name,
@@ -223,7 +224,8 @@ def stream_agent_response(
     On error yields ``{"type": "error", "message": ...}``."""
     t0 = time.perf_counter()
 
-    logger.info("Text-to-SQL agent started for question: %s", payload["question"])
+    if not governed.enabled():
+        logger.info("Text-to-SQL agent started for question: %s", payload["question"])
 
     state = _build_state(payload)
     final_state = dict(state)
@@ -274,7 +276,8 @@ def stream_agent_response(
         if isinstance(answer, dict) and thoughts_summary:
             answer["thoughts"] = thoughts_summary
         elapsed = time.perf_counter() - t0
-        logger.debug("Final answer (%.2fs):\n%s", elapsed, answer)
+        if not governed.enabled():
+            logger.debug("Final answer (%.2fs):\n%s", elapsed, answer)
         yield {"type": "result", "answer": answer}
 
     except Exception as exc:

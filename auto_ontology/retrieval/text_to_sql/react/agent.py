@@ -15,6 +15,7 @@ from typing import Any, Dict
 
 from langchain_core.messages import AIMessage
 
+from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.base import BaseAgent, record_thought
 from auto_ontology.retrieval.text_to_sql.models import SQLGenerationModel
 from auto_ontology.retrieval.text_to_sql.react.answer_synthesis import (
@@ -91,6 +92,11 @@ class ReactSQLAgent(BaseAgent):
         )
 
     def execute(self, state: AgentState) -> Dict[str, Any]:
+        if governed.enabled():
+            governed_result = governed.answer_question(state, STEP_NAME)
+            if governed_result is not None:
+                return governed_result
+
         path_state = dict(state.get("path_state") or {})
         sources = resolve_sources(state)
         ctx = ToolContext(

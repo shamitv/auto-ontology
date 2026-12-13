@@ -4258,6 +4258,239 @@
         "x-auto-ontology-proxied": true
       }
     },
+    "/api/governed_definitions/publications": {
+      "post": {
+        "description": "Stage the exact reviewed definition privately for verification.",
+        "operationId": "post_api_governed_definitions_publications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stage",
+        "tags": ["governed_definitions"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/governed_definitions/publications/route.ts",
+        "x-auto-ontology-permissions": {
+          "analysis": ["manage"]
+        },
+        "x-auto-ontology-proxied": true
+      }
+    },
+    "/api/governed_definitions/publications/{publication_id}": {
+      "delete": {
+        "description": "Withdraw this version from reuse and keep its review history.",
+        "operationId": "delete_api_governed_definitions_publications_publication_id_",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publication_id",
+            "required": true,
+            "schema": {
+              "title": "Publication Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw",
+        "tags": ["governed_definitions"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/governed_definitions/publications/[publication_id]/route.ts",
+        "x-auto-ontology-permissions": {
+          "analysis": ["manage"]
+        },
+        "x-auto-ontology-proxied": true
+      },
+      "get": {
+        "description": "Read a publication receipt without returning source values.",
+        "operationId": "get_api_governed_definitions_publications_publication_id_",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publication_id",
+            "required": true,
+            "schema": {
+              "title": "Publication Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read",
+        "tags": ["governed_definitions"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/governed_definitions/publications/[publication_id]/route.ts",
+        "x-auto-ontology-permissions": {
+          "analysis": ["manage"]
+        },
+        "x-auto-ontology-proxied": true
+      },
+      "post": {
+        "description": "Verify the staged calculation or activate a previously verified version.",
+        "operationId": "post_api_governed_definitions_publications_publication_id_",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publication_id",
+            "required": true,
+            "schema": {
+              "title": "Publication Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transition",
+        "tags": ["governed_definitions"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/governed_definitions/publications/[publication_id]/route.ts",
+        "x-auto-ontology-permissions": {
+          "analysis": ["manage"]
+        },
+        "x-auto-ontology-proxied": true
+      }
+    },
     "/api/groups": {
       "get": {
         "description": "groupsApi.getAll — list groups. Admin only: each group names its members.",
@@ -11290,6 +11523,114 @@
         "title": "PqlAnalysisCreate",
         "type": "object"
       },
+      "PublicationAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": ["verify", "activate"],
+            "title": "Action",
+            "type": "string"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          }
+        },
+        "required": ["action"],
+        "title": "PublicationAction",
+        "type": "object"
+      },
+      "PublicationReceipt": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_hash": {
+            "title": "Definition Hash",
+            "type": "string"
+          },
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "failure_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "sql_hash": {
+            "title": "Sql Hash",
+            "type": "string"
+          },
+          "status": {
+            "enum": ["staged", "verified", "failed", "revoked"],
+            "title": "Status",
+            "type": "string"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "required": [
+          "id",
+          "definition_id",
+          "review_id",
+          "definition_hash",
+          "sql_hash",
+          "status",
+          "receipt",
+          "failure_category",
+          "created_at",
+          "verified_at"
+        ],
+        "title": "PublicationReceipt",
+        "type": "object"
+      },
       "PublicConnection": {
         "additionalProperties": true,
         "description": "A UI-managed connection with its credentials stripped.\n\n``connection`` is absent from the delete response, which echoes only the\ndatabase name it tore down; the list and create reads carry the full\ncredential-free config.",
@@ -12527,6 +12868,24 @@
         },
         "required": ["database_name", "sso_federation"],
         "title": "SsoFederationState",
+        "type": "object"
+      },
+      "StageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "definition_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Definition Hash",
+            "type": "string"
+          },
+          "definition_id": {
+            "minLength": 1,
+            "title": "Definition Id",
+            "type": "string"
+          }
+        },
+        "required": ["definition_id", "definition_hash"],
+        "title": "StageRequest",
         "type": "object"
       },
       "StatusResponse": {

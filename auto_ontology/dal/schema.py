@@ -559,6 +559,53 @@ discovery_hypothesis = Table(
     ),
 )
 
+# Keep a definition separate from visible glossary and analysis content. An
+# existing term can be removed without losing its historical review. Reuse
+# always resolves the stored ID and verifies the current term and its links.
+discovery_definition = Table(
+    "discovery_definition",
+    METADATA,
+    _id(),
+    Column(
+        "hypothesis_id",
+        Text,
+        ForeignKey(discovery_hypothesis.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("term_id", Text, nullable=False),
+    Column("question", Text, nullable=False),
+    Column("contract", JSONB, nullable=False),
+    Column("definition_hash", Text, nullable=False, unique=True),
+    Column(
+        "created_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    ),
+)
+
+# A privacy purge removes source evidence, definitions and SQL. Keep only
+# the normalized question digests until the database itself is removed so
+# those requests cannot silently fall through to model-generated SQL.
+discovery_intent = Table(
+    "discovery_intent",
+    METADATA,
+    _id(),
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "definition_id",
+        Text,
+        ForeignKey(discovery_definition.c.id, ondelete="SET NULL"),
+        index=True,
+    ),
+    Column("intent_hash", Text, nullable=False, index=True),
+    UniqueConstraint("definition_id", "intent_hash"),
+)
+
 discovery_review = Table(
     "discovery_review",
     METADATA,
@@ -573,6 +620,12 @@ discovery_review = Table(
     Column("reviewer", Text, nullable=False),
     Column("rationale", Text, nullable=False),
     Column("action", Text, nullable=False),
+    # Earlier decisions reviewed only a hypothesis. They cannot authorize
+    # publication of a subsequently proposed definition.
+    Column(
+        "definition_id", Text, ForeignKey(discovery_definition.c.id, ondelete="CASCADE")
+    ),
+    Column("definition_hash", Text),
     Column(
         "successor_id", Text, ForeignKey(discovery_hypothesis.c.id, ondelete="SET NULL")
     ),
@@ -584,6 +637,46 @@ discovery_review = Table(
     ),
     CheckConstraint(
         "action IN ('approve','reject','request_evidence','supersede')", name="action"
+    ),
+)
+
+
+discovery_publication = Table(
+    "discovery_publication",
+    METADATA,
+    _id(),
+    Column(
+        "definition_id",
+        Text,
+        ForeignKey(discovery_definition.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "review_id",
+        Text,
+        ForeignKey(discovery_review.c.id, ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("publisher", Text, nullable=False),
+    Column("definition_hash", Text, nullable=False),
+    Column("sql", Text, nullable=False),
+    Column("sql_hash", Text, nullable=False),
+    Column("status", Text, nullable=False, server_default="staged"),
+    Column("receipt", JSONB),
+    Column("failure_category", Text),
+    Column(
+        "created_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    ),
+    Column("verified_at", DateTime(timezone=True)),
+    CheckConstraint(
+        "status IN ('staged','verified','failed','revoked')", name="status"
+    ),
+    Index(
+        "uq_discovery_verified_definition",
+        "definition_id",
+        unique=True,
+        postgresql_where=text("status = 'verified'"),
     ),
 )
 
@@ -2058,6 +2151,12 @@ __all__ = [
     "profiling_run",
     "table_profile",
     "column_profile",
+    "discovery_comparison",
+    "discovery_hypothesis",
+    "discovery_definition",
+    "discovery_intent",
+    "discovery_review",
+    "discovery_publication",
     "custom_analysis",
     "custom_analysis__sql",
     "pql_analysis",

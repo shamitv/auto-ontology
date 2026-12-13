@@ -6,18 +6,26 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 import json
 from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import Field
 
-from auto_ontology.dal import profiling as jobs
+from auto_ontology.ingestion_service.profile_summary import project_summary
 from auto_ontology.utils.llm_invoke import get_llm_client, invoke_with_structured_output
 from .checks import Experiment, Operation, Request
 from .compiler import Query, complete, measure
 from .reconcile import aggregate, project, key_names
+
+
+READINGS = {
+    "sum": "sum(v)",
+    "latest": "(array_agg(v ORDER BY seq DESC))[1]",
+    "first": "(array_agg(v ORDER BY seq))[1]",
+    "maximum": "max(v)",
+}
 
 
 class Proposal(Request):
@@ -48,32 +56,15 @@ def propose(
         (check.right, [*check.right.keys, check.right.amount]),
         (check.population, [*check.population.keys, check.status]),
     ):
-        profile = profiles[side.table]
-        age = now - profile["snapshot_at"]
-        if not timedelta(0) <= age < timedelta(hours=24):
+        summary = project_summary(profiles[side.table], q.scopes[side.table], now)
+        if summary is None:
             return [], "stale_profile"
-        counts = {
-            r["column_id"]: r for r in jobs.column_counts(profile["run_id"], side.table)
-        }
         for cid in dict.fromkeys(fields):
-            col = counts.get(cid)
-            if col is None or profile["row_count"] - col["null_count"] < 10:
+            if cid not in summary.columns:
                 return [], "restricted_population"
             q.col(side.table, cid)
-            n = profile["row_count"]
-            v = n - col["null_count"]
             inputs.append(
-                dict(
-                    id=cid,
-                    name=col["name"],
-                    coverage="full",
-                    age_seconds=int(age.total_seconds()),
-                    missing_fraction=(col["null_count"] + col["blank_count"]) / n,
-                    non_null=v,
-                    distinct_ratio=col["distinct_count"] / v
-                    if col["distinct_count"] is not None
-                    else None,
-                )
+                dict(id=cid, name=summary.columns[cid].name, **summary.evidence(cid))
             )
     prompt = dict(
         fields=inputs,
@@ -140,14 +131,8 @@ def compile_experiment(
             if check.valid_until:
                 window += f" AND {day}<{q.bind(check.valid_until)}::date"
         k = ",".join(key_names(events))
-        readings = {
-            "sum": "sum(v)",
-            "latest": "(array_agg(v ORDER BY seq DESC))[1]",
-            "first": "(array_agg(v ORDER BY seq))[1]",
-            "maximum": "max(v)",
-        }
         expressions = ",".join(
-            f"{readings[name]} AS p{i}" for i, name in enumerate(operations)
+            f"{READINGS[name]} AS p{i}" for i, name in enumerate(operations)
         )
         comparisons = " AND ".join(f"p{i}=p0" for i in range(1, len(operations)))
         value = "p" + str(operations.index(op))
@@ -181,6 +166,7 @@ def compile_experiment(
         ), controls AS (
             SELECT *,issuer=owner AND in_window AND {in_period} AS in_scope FROM cases CROSS JOIN target_scope
         ) SELECT jsonb_build_object(
+            'issuer_hash',encode(sha256(convert_to(min(owner)::text,'UTF8')),'hex'),
             'period_start',min(target_period),'targets',count(*) FILTER(WHERE target AND in_scope),
             'population',count(*) FILTER(WHERE completed AND in_scope),
             'eligible',count(*) FILTER(WHERE completed AND in_scope AND eligible),
@@ -218,7 +204,10 @@ def decide(
     else:
         state = "supported"
     observations = dict(
-        state=state, model=model_status, disproof="nonzero_completed_residual"
+        state=state,
+        model=model_status,
+        disproof="nonzero_completed_residual",
+        operations=operations,
     )
     hypotheses = []
     for op, score in zip(operations, answers, strict=True):

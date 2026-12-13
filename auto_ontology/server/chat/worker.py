@@ -81,6 +81,7 @@ def _worker_loop(
             stream_agent_response,
         )
         from auto_ontology.retrieval.text_to_sql.follow_up import resolve_follow_up
+        from auto_ontology.retrieval.text_to_sql import governed
 
         from auto_ontology.connectors import get_connectors
         from auto_ontology.utils.llm_invoke import (
@@ -180,7 +181,7 @@ def _worker_loop(
             logger.info(
                 "Conversation context resolution: follow_up=%s processing_question=%s",
                 is_follow_up,
-                processing_question,
+                "[withheld]" if governed.enabled() else processing_question,
             )
             custom_prompts = fetch_custom_prompts()
 

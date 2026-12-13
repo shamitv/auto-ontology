@@ -5,6 +5,7 @@
 """Explicit internal discovery. No automatic scans or ontology writes."""
 
 from .worker import execute_discovery, read_findings, submit_discovery
+from .definitions import propose_definition, read_definition
 from .review import read_hypotheses, review_hypothesis
 from ..profiling import cancel_profile as cancel_discovery
 
@@ -15,4 +16,6 @@ __all__ = [
     "cancel_discovery",
     "read_hypotheses",
     "review_hypothesis",
+    "propose_definition",
+    "read_definition",
 ]

@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store, write_transaction
+from .definitions import has_newer_evidence, read_definition
 from .worker import _resolve, _profiles, read_findings, Row
 
 comparison = s.discovery_comparison
@@ -56,6 +57,7 @@ def review_hypothesis(
     rationale: str,
     action: Literal["approve", "reject", "request_evidence", "supersede"],
     successor_id: str | None = None,
+    definition_id: str | None = None,
 ) -> str:
     if (
         not reviewer.strip()
@@ -67,6 +69,19 @@ def review_hypothesis(
         raise ValueError("Invalid successor")
     ids = [hypothesis_id] + ([successor_id] if successor_id else [])
     with write_transaction():
+        definition_hash = None
+        if definition_id is not None:
+            candidate = read_definition(definition_id, lock=True)
+            if candidate["hypothesis_id"] != hypothesis_id or action == "supersede":
+                raise ValueError("Definition does not match the review")
+            if (
+                action == "approve"
+                and candidate["contract"]["aggregation_limit"] == "review_only"
+            ):
+                raise ValueError(
+                    "Only a supported, scope-bound definition can be approved"
+                )
+            definition_hash = candidate["definition_hash"]
         run = s.profiling_run
         rows = store().query_write(
             select(
@@ -104,15 +119,7 @@ def review_hypothesis(
         if action == "approve":
             if current["verdict"] != "supported":
                 raise ValueError("Only a supported version can be approved")
-            if store().query_read(
-                select(comparison.c.id)
-                .where(
-                    comparison.c.request == current["request"],
-                    comparison.c.status == "succeeded",
-                    comparison.c.snapshot_at > current["snapshot_at"],
-                )
-                .limit(1)
-            ):
+            if has_newer_evidence(current["request"], current["snapshot_at"]):
                 raise ValueError("Newer evidence exists")
         return store().query_write(
             review.insert()
@@ -122,6 +129,8 @@ def review_hypothesis(
                 rationale=rationale.strip(),
                 action=action,
                 successor_id=successor_id,
+                definition_id=definition_id,
+                definition_hash=definition_hash,
             )
             .returning(review.c.id)
         )[0]["id"]

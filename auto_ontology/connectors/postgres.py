@@ -16,6 +16,7 @@ from typing import Any, Optional
 import pandas as pd
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 
@@ -229,6 +230,10 @@ class PostgresDatabase(SQLDatabase):
     # Execution
     # ------------------------------------------------------------------
 
+    def matches_connection(self, dsn: str) -> bool:
+        """Compare a reviewed binding without exposing the connector's credentials."""
+        return conninfo_to_dict(self._connection_string) == conninfo_to_dict(dsn)
+
     @contextmanager
     def profiling_snapshot(
         self, *, timeout_s: float = 600, statements: int = 100
@@ -244,6 +249,9 @@ class PostgresDatabase(SQLDatabase):
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             conn.execute("SET LOCAL search_path = pg_catalog")
             conn.execute("SET LOCAL TIME ZONE 'UTC'")
+            # Discovery comparisons must not enter catalog query history as
+            # example SQL, even when another ingestion is running concurrently.
+            conn.execute("SET LOCAL application_name = 'auto_ontology_profiling'")
             snapshot = ProfileSnapshot(conn, deadline, statements)
             try:
                 yield snapshot
@@ -416,6 +424,8 @@ class PostgresDatabase(SQLDatabase):
                     query        AS query_text
                 FROM pg_stat_activity
                 WHERE pid != pg_backend_pid()
+                  AND datname = current_database()
+                  AND application_name IS DISTINCT FROM 'auto_ontology_profiling'
                   AND query IS NOT NULL
                   AND query <> ''
                   AND state_change >= now() - make_interval(hours => %s)

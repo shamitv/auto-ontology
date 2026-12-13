@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 
+from auto_ontology.retrieval.text_to_sql.governed import is_governed_answer
 from auto_ontology.retrieval.text_to_sql.models import FollowUpResolutionModel
 from auto_ontology.retrieval.text_to_sql.prompts import (
     create_follow_up_resolution_prompt,
@@ -24,6 +25,10 @@ logger = logging.getLogger(__name__)
 def _format_history(history: Sequence[Mapping[str, str | None]]) -> str:
     blocks: list[str] = []
     for index, turn in enumerate(history, start=1):
+        # Follow-ups must reselect a current rule and obtain fresh rows.
+        if is_governed_answer(turn.get("response")):
+            blocks.append(f"Turn {index}\nUser: {(turn.get('question') or '').strip()}")
+            continue
         sql = (turn.get("sql_code") or "").strip()
         block = (
             f"Turn {index}\n"

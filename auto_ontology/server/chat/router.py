@@ -86,6 +86,7 @@ from fastapi.responses import StreamingResponse
 
 from auto_ontology.dal import datasources as datasources_dal
 from auto_ontology.dal.terms import semantic_layer_calculated
+from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.visualization import analyze_and_visualize
 from auto_ontology.server.chat.helpers import (
     NODE_LABELS,
@@ -345,7 +346,8 @@ def _build_charts_event(slot: _Slot, answer: dict[str, Any]) -> dict[str, Any] |
 
     charts: list[dict[str, Any]] | None = None
     llm = _non_reasoning_llm or _reasoning_llm
-    if llm is not None:
+    # Render governed rows as the result table without sending them to a model.
+    if llm is not None and not governed.is_governed_answer(answer.get("response")):
         try:
             if is_visualization_enabled():
                 charts = analyze_and_visualize(
@@ -562,7 +564,8 @@ async def chat_completions(
     runs the question statelessly: no history, no persisted turn, and no chart
     step (``_build_charts_event`` needs a conversation to save into).
     """
-    logger.info("Chat completions request: %s", request.model_dump())
+    if not governed.enabled():
+        logger.info("Chat completions request: %s", request.model_dump())
 
     # Block chat when the semantic layer hasn't been built — no connectors/graph
     # run happens. The chat page gates on the status API; this is the backstop.

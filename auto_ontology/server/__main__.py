@@ -30,6 +30,7 @@ from auto_ontology.dal.schema_version import require_current_schema  # noqa: E40
 from auto_ontology.server.chat.router import router as chat_router  # noqa: E402
 from auto_ontology.server.chat.worker import get_pool, shutdown_pool  # noqa: E402
 from auto_ontology.server.connections.router import router as connections_router  # noqa: E402
+from auto_ontology.server.custom_analyses.governed import router as publication_router  # noqa: E402
 from auto_ontology.server.datasources.router import router as datasources_router  # noqa: E402
 from auto_ontology.server.exploration.router import router as exploration_router  # noqa: E402
 from auto_ontology.server.health.router import router as health_router  # noqa: E402
@@ -96,6 +97,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(exploration_router, prefix="/api", tags=["exploration"])
     app.include_router(connections_router, prefix="/api", tags=["connections"])
+    app.include_router(publication_router, prefix="/api", tags=["governed_definitions"])
     app.include_router(chat_router, prefix="/api", tags=["chat"])
     app.include_router(metadata_router, prefix="/api", tags=["metadata"])
     app.include_router(health_router, prefix="/api", tags=["health"])
