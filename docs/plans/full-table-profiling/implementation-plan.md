@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Phases 1 and 2 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–3 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -100,7 +100,7 @@ PostgreSQL URLs for Chinook and a static SQLTerrain 1.2 small warehouse. Set
 
 ## Phase 2. Measure completeness and cardinality
 
-**Available internally.** New requests use metric version 2. The
+**Available internally.** Metric versions 2 and 3 include column counts. The
 [PostgreSQL aggregates](../../../auto_ontology/connectors/postgres_profiling.py)
 share one bounded sample or a full repeatable-read snapshot. Version 1
 requests and history retain row counts only. Run a new profile for column
@@ -163,6 +163,12 @@ records.
 
 ## Phase 3. Add distributions and type-specific statistics
 
+**Available internally on PostgreSQL.** Apply the catalog migration with
+`alembic upgrade head` and submit a new profile. Metric version 3 adds
+[column statistics](../../../auto_ontology/connectors/postgres_statistics.py)
+to both sampled and full scans. [Segments](../../../auto_ontology/connectors/postgres_segments.py)
+are optional. Version 2 requests and results retain their original counts.
+
 1. Implement the [per-type measures](design-choices.md#type-specific-statistics).
    Calculate the numeric aggregates and percentiles in SQL. Add histogram
    bins, text patterns, category frequencies and temporal coverage.
@@ -182,6 +188,72 @@ columns, non-finite numbers, mixed case, tied categories and dates across a
 month boundary. Histogram counts must sum to the finite count. Include a
 fixture where two sources change in opposite directions while the combined
 average stays constant. The segmented results must expose both changes.
+
+### Reading distributions
+
+After `execute_profile` succeeds, inspect each column's `statistics` in
+`read_profiles(run_id)`. Check `statistics.unavailable` and the numeric
+summary's `unavailable_reason` before using an absent value.
+
+- `numeric` includes finite and non-finite counts, sign counts, totals,
+  population variance and standard deviation, continuous percentiles and a
+  histogram. Parse decimal strings with `Decimal` to preserve precision.
+  Each bin includes its lower bound. Only the last includes its upper bound.
+- `text` measures character lengths and fixed patterns over non-NULL values.
+  For fixed-width fields, PostgreSQL strips trailing spaces before analysis.
+- `category` ranks up to 25 distinct non-NULL categories by count without
+  storing labels. `largest_share` is a fraction. `percentages` uses 0–100.
+  Above the limit the worker returns `category_limit`.
+- `temporal` reports UTC instants or source-local dates and timestamps.
+  It counts future values as of the scan and reports up to 25 gaps alongside
+  the full gap count and number of unobserved days.
+
+### Comparing segments within a scan
+
+Use the [source assertion writer](../../../auto_ontology/catalog/store/provenance.py)
+with `origin="approved_document"`, the column ID, source and revision.
+For example, bind `SourceProperties(dimension_role="source")` to the source
+column and `SourceProperties(dimension_role="period", date_role="trading")`
+to the trading date. Bind any currency and unit columns explicitly, including
+those with application-specific names. Inferred roles cannot authorize a
+breakdown.
+
+This example asks how the mean amount changed by source and trading month.
+Use catalog IDs from the same table and a non-sensitive question reference.
+
+```python
+from auto_ontology.ingestion_service.profiling import (
+    SegmentRequest, execute_profile, read_profiles, submit_profile,
+)
+
+request = SegmentRequest(
+    table_id=table_id,
+    measure_id=amount_id,
+    dimension_ids=[source_id, trading_date_id],
+    period_grain="month",
+    question_ref="monthly-amount-by-source",
+)
+run_id = submit_profile(
+    [table_id], requester=operator_id, mode="full", segments=[request]
+)
+if execute_profile(run_id) == "succeeded":
+    segments = read_profiles(run_id)[0]["segments"]
+```
+
+Supply up to four `SegmentRequest` objects per table, each with one numeric
+measure and up to nine dimensions. Each dimension gets a separate result.
+Supplying `question_ref` adds the combined result. Approved currency and
+unit columns partition every breakdown. Mixed or missing units suppress
+overall numeric totals. No currency or unit conversion runs.
+
+Each result records its time basis, population, included and excluded rows.
+Missing, blank or non-finite dimension keys exclude a row. A NULL measure
+still contributes to group size. Above 100 groups the worker reports
+`group_limit` and omits the group list. Non-time group keys are anonymous
+ranks within that breakdown. For daily, monthly or yearly periods,
+`mean_change` is the current mean minus the mean for the preceding observed
+period, identified by `previous_period_start`. The worker leaves gaps
+unfilled. Phase 4 tests possible business explanations.
 
 ## Phase 4. Discover and test business rules
 
