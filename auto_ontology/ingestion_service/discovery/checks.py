@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
+from datetime import date
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 Columns = Annotated[list[str], Field(min_length=1, max_length=12)]
@@ -93,8 +94,45 @@ class History(Reconcile):
     day: str
 
 
+class Effective(Pair):
+    kind: Literal["effective"] = "effective"
+    event_time: str
+    start: str
+    end: str
+    time_basis: Literal["instant", "utc_day", "local_day"] = "instant"
+    observed: str | None = None
+    expected: str | None = None
+
+
+class Calendar(Pair):
+    """Left supplies the active intervals for a documented daily feed."""
+
+    kind: Literal["calendar"] = "calendar"
+    feed_start: str
+    feed_end: str | None = None
+    day: str
+    since: date
+    through: date
+    cadence_ref: str
+
+
+class Replay(Pair):
+    kind: Literal["replay"] = "replay"
+    stream: Columns
+    sequence: str
+    arrived_at: str
+
+
 Check = Annotated[
-    Quality | Key | Relationship | Overlap | History | Reconcile,
+    Quality
+    | Key
+    | Relationship
+    | Overlap
+    | History
+    | Reconcile
+    | Effective
+    | Calendar
+    | Replay,
     Field(discriminator="kind"),
 ]
 validate_check = TypeAdapter(Check).validate_python

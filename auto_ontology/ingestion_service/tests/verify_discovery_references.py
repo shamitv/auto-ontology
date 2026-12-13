@@ -70,3 +70,63 @@ def test_original_and_acquired_tills(monkeypatch: pytest.MonkeyPatch) -> None:
         assert spans and len({s["segment"] for s in spans}) == 2, data
         assert any(s["previous_support"] for s in spans)
         assert {s["reading"] for s in spans} >= {"original", "subtract"}
+
+
+def test_temporal_sqlterrain(monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.ingestion_service.discovery.checks import (
+        Effective,
+        Calendar,
+        Replay,
+    )
+
+    with _reference("PROFILE_TEST_SQLTERRAIN_DSN", monkeypatch) as db:
+        a, b = "loyalty_tier_assessment", "customer_tier_history"
+        imp, mapping = "source_item_import", "product_mapping"
+        msg, arrival = "supplier_shipment_update", "supplier_shipment_update_arrival"
+        loc, stock = "location", "store_inventory_daily"
+        f = Fixture(
+            db, schema="warehouse", only=[a, b, imp, mapping, msg, arrival, loc, stock]
+        )
+        c = f.columns
+        loyalty, imports, replay, feed = f.discover(
+            Effective(
+                left=f.side(a, "source_id customer_no"),
+                right=f.side(b, "source_id customer_no"),
+                event_time=c[a, "assessed_at"],
+                start=c[b, "valid_from"],
+                end=c[b, "valid_to"],
+                observed=c[a, "observed_tier"],
+                expected=c[b, "tier_name"],
+            ),
+            Effective(
+                left=f.side(imp, "source_id local_item_code"),
+                right=f.side(mapping, "source_id local_item_code"),
+                event_time=c[imp, "imported_at"],
+                start=c[mapping, "valid_from"],
+                end=c[mapping, "valid_to"],
+                observed=c[imp, "sku"],
+                expected=c[mapping, "sku"],
+                time_basis="utc_day",
+            ),
+            Replay(
+                left=f.side(msg, "source_id message_id"),
+                right=f.side(arrival, "source_id message_id"),
+                stream=f.cols(msg, "source_id order_id order_line_no"),
+                sequence=c[msg, "update_no"],
+                arrived_at=c[arrival, "arrived_at"],
+            ),
+            Calendar(
+                left=f.side(loc, "location_id"),
+                right=f.side(stock, "store_id"),
+                feed_start=c[loc, "stock_feed_from"],
+                feed_end=c[loc, "closed_on"],
+                day=c[stock, "trading_date"],
+                since="2016-01-01",
+                through="2025-12-31",
+                cadence_ref="analyst guide v1.2",
+            ),
+        )
+        assert loyalty["single"] > 0 and not loyalty["multiple"], loyalty
+        assert imports["uncovered"] > 0, imports
+        assert replay["replays"] > 0, replay
+        assert feed["missing"] > 0, feed

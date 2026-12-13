@@ -20,7 +20,7 @@ from auto_ontology.dal import profiling as jobs, schema as s
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra.feature_flags import is_semantic_fk_db_query_prevented
 from ..profiling import _active_snapshot, _scope, _Scope, _Skip
-from . import compiler, reconcile
+from . import compiler, reconcile, temporal
 from .checks import (
     Check,
     Key,
@@ -30,6 +30,9 @@ from .checks import (
     Side,
     validate_check,
     Reconcile,
+    Effective,
+    Calendar,
+    Replay,
 )
 
 run = s.profiling_run
@@ -124,6 +127,12 @@ def _compile(check: Check, scopes: dict[str, _Scope]) -> compiler.Query:
         compiler.relationship(q, check)
     elif isinstance(check, Reconcile):
         reconcile.compare(q, check)
+    elif isinstance(check, Effective):
+        temporal.effective(q, check)
+    elif isinstance(check, Calendar):
+        temporal.calendar(q, check)
+    elif isinstance(check, Replay):
+        temporal.replay(q, check)
     else:
         raise ValueError("Unsupported check")
     return q

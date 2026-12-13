@@ -261,3 +261,71 @@ def test_history_and_independent_totals(source: PostgresDatabase) -> None:
         and errors["absolute_error"] == "20"
         and not errors["agrees"]
     )
+
+
+def test_temporal_boundaries_and_replays(source: PostgresDatabase) -> None:
+    from auto_ontology.ingestion_service.discovery.checks import (
+        Effective,
+        Calendar,
+        Replay,
+    )
+
+    f = Fixture(
+        source,
+        """
+        CREATE TABLE versions(id int,lo date,hi date,tier text);
+        INSERT INTO versions VALUES (1,'2020-01-01','2020-01-02','a'),(1,'2020-01-02',NULL,'b'),
+          (2,'2020-01-02','2020-01-05','a'),(2,'2020-01-04','2020-01-06','b');
+        CREATE TABLE events(id int,d date,tier text,qty int);
+        INSERT INTO events VALUES (1,'2020-01-02','b',0),(2,'2020-01-01',NULL,1),(2,'2020-01-04','b',1);
+        CREATE TABLE feeds(id int,starts date,ends date);
+        INSERT INTO feeds VALUES (1,'2020-01-02','2020-01-03'),(2,'2019-01-01','2019-03-01'),(3,NULL,NULL);
+        CREATE TABLE messages(id int,issuer int,seq int);
+        INSERT INTO messages VALUES (1,9,1),(2,9,2);
+        CREATE TABLE intake(id int,arrival timestamp);
+        INSERT INTO intake VALUES (1,'2020-01-03'),(1,'2020-01-04'),(2,'2020-01-01');
+    """,
+    )
+    c = f.columns
+    match, daily, messages = f.discover(
+        Effective(
+            left=f.side("events", "id"),
+            right=f.side("versions", "id"),
+            event_time=c["events", "d"],
+            start=c["versions", "lo"],
+            end=c["versions", "hi"],
+            observed=c["events", "tier"],
+            expected=c["versions", "tier"],
+            time_basis="local_day",
+        ),
+        Calendar(
+            left=f.side("feeds", "id"),
+            right=f.side("events", "id", "qty", "pieces"),
+            feed_start=c["feeds", "starts"],
+            feed_end=c["feeds", "ends"],
+            day=c["events", "d"],
+            since="2020-01-01",
+            through="2020-01-04",
+            cadence_ref="daily v1",
+        ),
+        Replay(
+            left=f.side("messages", "id"),
+            right=f.side("intake", "id"),
+            stream=f.cols("messages", "issuer"),
+            sequence=c["messages", "seq"],
+            arrived_at=c["intake", "arrival"],
+        ),
+    )
+    assert (
+        match["overlaps"]
+        == match["multiple"]
+        == match["single"]
+        == match["uncovered"]
+        == 1
+    )
+    assert not match["disagreements"]
+    assert daily["expected"] == 2 and daily["missing"] == daily["measured_zero"] == 1
+    assert (
+        messages["logical"] == 2
+        and messages["replays"] == messages["out_of_order"] == 1
+    )
