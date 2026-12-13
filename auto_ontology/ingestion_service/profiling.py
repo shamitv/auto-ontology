@@ -217,9 +217,9 @@ _lock = Lock()
 
 @contextmanager
 def _active_snapshot(
-    run_id: str, source: PostgresDatabase
+    run_id: str, source: PostgresDatabase, *, statements: int = 100
 ) -> Iterator[ProfileSnapshot]:
-    with source.profiling_snapshot() as snapshot:
+    with source.profiling_snapshot(statements=statements) as snapshot:
         with _lock:
             _active[run_id] = snapshot
         try:

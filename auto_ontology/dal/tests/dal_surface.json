@@ -155,10 +155,11 @@
     "upsert_pql_analysis_node": "(analysis_id: 'str', name: 'str', description: 'str', pql: 'str') -> 'None'"
   },
   "profiling": {
+    "begin_comparison": "(run_id: 'str', comparison_id: 'str', statements: 'int') -> 'bool'",
     "begin_table": "(run_id: 'str', table_id: 'str') -> 'bool'",
     "can_dispatch": "(run_id: 'str') -> 'bool'",
     "cancel_run": "(run_id: 'str') -> 'bool'",
-    "claim_run": "(run_id: 'str') -> 'dict[str, Any] | None'",
+    "claim_run": "(run_id: 'str', *, discovery: 'bool' = False) -> 'dict[str, Any] | None'",
     "column_counts": "(run_id: 'str', table_id: 'str') -> 'list[dict[str, Any]]'",
     "finish_run": "(run_id: 'str') -> 'None'",
     "publish_table": "(run_id: 'str', table_id: 'str', *, columns: 'list[dict[str, Any]] | None' = None, **result: 'Any') -> 'None'",

@@ -19,6 +19,7 @@ from auto_ontology.dal.schema import (
     catalog_schema,
     catalog_table,
     column_profile,
+    discovery_comparison as comparison,
     profiling_run as run,
     table_profile as profile,
 )
@@ -72,6 +73,14 @@ def submit_profile(
 def _finish(run_id: str, status: str, reason: str | None = None) -> None:
     if reason:
         store().query_write(
+            comparison.update()
+            .where(
+                comparison.c.run_id == run_id,
+                comparison.c.status.in_(("queued", "running")),
+            )
+            .values(status=status, failure_category=reason)
+        )
+        store().query_write(
             profile.update()
             .where(
                 profile.c.run_id == run_id, profile.c.status.in_(("queued", "running"))
@@ -105,7 +114,7 @@ def _locked(run_id: str) -> dict[str, Any]:
     return row
 
 
-def claim_run(run_id: str) -> dict[str, Any] | None:
+def claim_run(run_id: str, *, discovery: bool = False) -> dict[str, Any] | None:
     """Serialize claims on the database row, including recovery after worker loss."""
     with write_transaction():
         databases = store().query_write(
@@ -124,7 +133,10 @@ def claim_run(run_id: str) -> dict[str, Any] | None:
         )
         if active and _locked(active[0]["id"])["status"] == "running":
             return None
-        if _locked(run_id)["status"] != "queued":
+        pending = _locked(run_id)
+        if bool(pending["discovery_profile_id"]) != discovery:
+            raise ValueError("Wrong worker for this run")
+        if pending["status"] != "queued":
             return None
         return store().query_write(
             run.update()
@@ -240,6 +252,29 @@ def column_counts(run_id: str, table_id: str) -> list[dict[str, Any]]:
     )
 
 
+def begin_comparison(run_id: str, comparison_id: str, statements: int) -> bool:
+    with write_transaction():
+        if not can_dispatch(run_id):
+            return False
+        store().query_write(
+            run.update()
+            .where(run.c.id == run_id)
+            .values(lease_until=func.clock_timestamp() + _LEASE)
+        )
+        return bool(
+            store().query_write(
+                comparison.update()
+                .where(
+                    comparison.c.id == comparison_id,
+                    comparison.c.run_id == run_id,
+                    comparison.c.status == "queued",
+                )
+                .values(status="running", statements=statements)
+                .returning(comparison.c.id)
+            )
+        )
+
+
 def finish_run(run_id: str) -> None:
     with write_transaction():
         job = _locked(run_id)
@@ -247,6 +282,18 @@ def finish_run(run_id: str) -> None:
             return
         if job["cancel_requested"]:
             _finish(run_id, "cancelled", "cancelled")
+            return
+        if job["discovery_profile_id"]:
+            rows = store().query_read(
+                select(comparison.c.status).where(comparison.c.run_id == run_id)
+            )
+            count = sum(r["status"] == "succeeded" for r in rows)
+            _finish(
+                run_id,
+                ("succeeded" if count == len(rows) else "partial")
+                if count
+                else "failed",
+            )
             return
         completed = store().query_read(
             select(profile.c.table_id).where(

@@ -779,6 +779,20 @@ def _insert_targets(kind: str, statement: Insert) -> int:
             restricted = [r["column_id"] for r in inserted if r["tag_id"] == pii["id"]]
             for start in range(0, len(restricted), IN_QUERY_BATCH):
                 ids = restricted[start : start + IN_QUERY_BATCH]
+                # Comparisons can depend on exclusions and controls from any
+                # participating table. Cascade through verdicts and reviews.
+                comparison = s.discovery_comparison
+                store().query_write(
+                    comparison.delete().where(
+                        select(s.catalog_column.c.id)
+                        .where(
+                            s.catalog_column.c.id.in_(ids),
+                            s.catalog_column.c.table_id
+                            == func.any(comparison.c.table_ids),
+                        )
+                        .exists()
+                    )
+                )
                 store().query_write(
                     s.column_profile.delete().where(
                         s.column_profile.c.column_id.in_(ids)

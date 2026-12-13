@@ -404,6 +404,10 @@ profiling_run = Table(
     Column("table_ids", ARRAY(Text), nullable=False),
     # Explicit catalog bindings only. Existing runs never request segments.
     Column("segment_requests", JSONB),
+    # Discovery shares the lease and the unique active-source index. The
+    # origin ID remains for attribution after an old profile is retired.
+    Column("discovery_profile_id", Text),
+    Column("model_proposals", Boolean, nullable=False, server_default="false"),
     Column("requester", Text, nullable=False),
     Column("mode", Text, nullable=False),
     Column("metric_version", Integer, nullable=False),
@@ -502,6 +506,84 @@ column_profile = Table(
         "empty_count >= 0 AND whitespace_count >= 0 AND "
         "blank_count = empty_count + whitespace_count",
         name="counts_consistent",
+    ),
+)
+
+
+discovery_comparison = Table(
+    "discovery_comparison",
+    METADATA,
+    _id(),
+    Column(
+        "run_id",
+        Text,
+        ForeignKey(profiling_run.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("position", Integer, nullable=False),
+    Column("request", JSONB, nullable=False),
+    Column("table_ids", ARRAY(Text), nullable=False),
+    Column("status", Text, nullable=False, server_default="queued"),
+    Column("failure_category", Text),
+    Column("rule_version", Integer, nullable=False),
+    Column("statements", Integer, nullable=False, server_default="0"),
+    Column("snapshot_at", DateTime(timezone=True)),
+    Column("query_hash", Text),
+    Column("observations", JSONB),
+    UniqueConstraint("run_id", "position"),
+    CheckConstraint(
+        "status IN ('queued','running','succeeded','failed','skipped','cancelled')",
+        name="status",
+    ),
+)
+
+discovery_hypothesis = Table(
+    "discovery_hypothesis",
+    METADATA,
+    _id(),
+    Column(
+        "comparison_id",
+        Text,
+        ForeignKey(discovery_comparison.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("origin", Text, nullable=False),
+    Column("formula", JSONB, nullable=False),
+    Column("verdict", Text, nullable=False),
+    Column("evidence", JSONB, nullable=False),
+    CheckConstraint(
+        "verdict IN ('supported','contradicted','ambiguous','insufficient_evidence')",
+        name="verdict",
+    ),
+)
+
+discovery_review = Table(
+    "discovery_review",
+    METADATA,
+    _id(),
+    Column(
+        "hypothesis_id",
+        Text,
+        ForeignKey(discovery_hypothesis.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("reviewer", Text, nullable=False),
+    Column("rationale", Text, nullable=False),
+    Column("action", Text, nullable=False),
+    Column(
+        "successor_id", Text, ForeignKey(discovery_hypothesis.c.id, ondelete="SET NULL")
+    ),
+    Column(
+        "reviewed_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.clock_timestamp(),
+    ),
+    CheckConstraint(
+        "action IN ('approve','reject','request_evidence','supersede')", name="action"
     ),
 )
 
