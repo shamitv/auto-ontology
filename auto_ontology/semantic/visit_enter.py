@@ -32,6 +32,7 @@ from auto_ontology.dal.datasources import (
     store_column_uniqueness,
 )
 from auto_ontology.dal.pii import pii_tagged_column_ids
+from auto_ontology.ingestion_service.profile_summary import read_profile_summary
 from auto_ontology.semantic.constants import SQL_ATTR_SOURCE_TABLE
 from auto_ontology.semantic.date_format import infer_date_format, is_date_type
 from auto_ontology.dal.terms import (
@@ -588,7 +589,7 @@ def calculate_columns_profiling(
     except Exception as exc:
         _sampling_breaker.record_failure(connector, exc)
         logger.warning(
-            "[%s] column profiling query failed — skipping", table_name, exc_info=True
+            "[%s] Column profiling query failed (%s)", table_name, type(exc).__name__
         )
         return {}
     _sampling_breaker.record_success(connector)
@@ -626,12 +627,12 @@ def calculate_columns_profiling(
                 first_by_key[key]
                 for key, _ in Counter(keys).most_common(_PROFILING_TOP_N)
             ]
-        except Exception:
+        except Exception as exc:
             logger.warning(
-                "[%s] profiling failed for column %r — skipping column",
+                "[%s] Profiling failed for column %r (%s)",
                 table_name,
                 col_name,
-                exc_info=True,
+                type(exc).__name__,
             )
             continue
 
@@ -926,7 +927,7 @@ def process_table(
     try:
         pii_columns = pii_column_names(ctx.get("columns", []))
     except Exception:
-        logger.debug("PII tag lookup failed", exc_info=True)
+        logger.debug("PII tag lookup failed")
         pii_columns = None
     for col in ctx.get("columns", []):
         if pii_columns is None or col.get("name") in pii_columns:
@@ -960,11 +961,9 @@ def process_table(
                     probe_distinct_values=probe_distinct_values,
                     pii_columns=pii_columns,
                 )
-        except Exception:
+        except Exception as exc:
             logger.warning(
-                "[%s] column profiling failed — continuing without it",
-                table_name,
-                exc_info=True,
+                "[%s] Column profiling failed (%s)", table_name, type(exc).__name__
             )
     else:
         logger.info(
@@ -975,10 +974,16 @@ def process_table(
 
     # --- FK detection (LLM + declared); results not written to the store ---
     declared_fks = ctx.get("fks", [])
+    summary = read_profile_summary(table_id) if pii_columns is not None else None
     with _step(table_name, "Detecting foreign keys"):
         fk_suggestions = suggest_potential_foreign_keys(
-            table, ctx, columns_profiling_samples
+            table, ctx, columns_profiling_samples, summary=summary
         )
+    if summary and read_profile_summary(table_id) != summary:
+        # The scope, tags or snapshot changed during inference. The table
+        # remains available for the next incremental compilation pass.
+        logger.info("[%s] Discarding outdated profile suggestions", table_name)
+        return ProcessTableResult()
     suggested_fk_names = {s.column_name for s in fk_suggestions.suggestions}
     declared_fk_names = {
         fk["source_column"] for fk in declared_fks if fk.get("source_column")
@@ -1011,11 +1016,7 @@ def process_table(
         and len(all_fk_names) >= 2
     ):
         mark_table_as_junction(table_id)
-        logger.info(
-            "[%s] marked as a junction table: %s",
-            table_name,
-            fk_suggestions.junction_table_rationale or "LLM table-grain decision",
-        )
+        logger.info("[%s] Marked as a junction table", table_name)
 
     non_fk_columns = [
         col for col in ctx.get("columns", []) if col.get("name") not in all_fk_names
@@ -1024,7 +1025,7 @@ def process_table(
     if undocumented:
         with _step(table_name, f"Describing {undocumented} undocumented column(s)"):
             fill_missing_column_descriptions(
-                table_id, non_fk_columns, columns_profiling_samples
+                table_id, non_fk_columns, columns_profiling_samples, summary=summary
             )
 
     # --- Build attribute specs for non-FK columns ---

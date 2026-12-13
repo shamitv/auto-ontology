@@ -18,13 +18,23 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
 
-from auto_ontology.semantic.models import PotentialFkResult, TableTermsResult
+from auto_ontology.ingestion_service.profile_summary import (
+    ColumnSummary,
+    ProfileSummary,
+)
+from auto_ontology.semantic.models import (
+    ColumnDescriptionResult,
+    FkAndPkResult,
+    PotentialFkResult,
+    TableTermsResult,
+)
 from auto_ontology.semantic.visit_enter import process_table, reset_sampling_breaker
 from auto_ontology.utils.sql_identifiers import qualified_name
 
@@ -169,7 +179,11 @@ def test_pii_canaries_never_leave_the_warehouse() -> None:
 def test_pii_canaries_stay_put_when_the_tags_cannot_be_read() -> None:
     warehouse = _SqliteWarehouse()
 
-    recorded = _compile(warehouse, MagicMock(side_effect=RuntimeError("store down")))
+    with patch(f"{_MODULE}.read_profile_summary") as read:
+        recorded = _compile(
+            warehouse, MagicMock(side_effect=RuntimeError("store down"))
+        )
+        read.assert_not_called()
 
     assert warehouse.statements == []
     assert _leaks(warehouse, recorded, CANARY) == []
@@ -191,3 +205,105 @@ def test_canaries_do_move_without_a_pii_tag() -> None:
     assert "store_column_distinct_values" in leaks
     assert "suggest_potential_foreign_keys" in leaks
     assert "suggest_potential_foreign_keys" in _leaks(warehouse, recorded, STALE_CANARY)
+
+
+@pytest.mark.parametrize("use_summary", [False, True])
+def test_real_compiler_prompts_with_and_without_profile_evidence(
+    use_summary: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Exercise the actual prompt formatters, including stale catalog samples."""
+    warehouse = _SqliteWarehouse()
+    ctx = _ctx()
+    ctx["columns"][-1]["sample_values"] = '["stored-category"]'
+    summary = (
+        ProfileSummary(
+            "run",
+            TABLE["id"],
+            datetime.now(timezone.utc),
+            {"c-status": ColumnSummary("status", 0.125, 0.25)},
+        )
+        if use_summary
+        else None
+    )
+    fk = MagicMock(return_value=FkAndPkResult(pk_column_names=["status"]))
+    descriptions = MagicMock(
+        return_value=ColumnDescriptionResult(
+            descriptions=[
+                {
+                    "column_name": "status",
+                    "description": "Current state of the account.",
+                }
+            ]
+        )
+    )
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch(f"{_MODULE}._resolve_connector", return_value=warehouse)
+        )
+        stack.enter_context(
+            patch(
+                f"{_MODULE}.pii_tagged_column_ids", return_value={"c-email", "c-phone"}
+            )
+        )
+        stack.enter_context(
+            patch(f"{_MODULE}.read_profile_summary", return_value=summary)
+        )
+        stack.enter_context(
+            patch(
+                "auto_ontology.semantic.deterministic.read_profile_summary",
+                return_value=summary,
+            )
+        )
+        stack.enter_context(
+            patch(f"{_MODULE}.extract_term", return_value=TableTermsResult(terms=[]))
+        )
+        for name in _SINKS:
+            if name != "fill_missing_column_descriptions":
+                stack.enter_context(patch(f"{_MODULE}.{name}"))
+        for mod, invoke in (("fk_suggester", fk), ("deterministic", descriptions)):
+            stack.enter_context(patch(f"auto_ontology.semantic.{mod}.get_llm_client"))
+            stack.enter_context(
+                patch(
+                    f"auto_ontology.semantic.{mod}.invoke_with_structured_output",
+                    invoke,
+                )
+            )
+        write = stack.enter_context(
+            patch(
+                "auto_ontology.semantic.deterministic.store_column_descriptions",
+                return_value=[],
+            )
+        )
+        result = process_table(
+            TABLE,
+            ctx,
+            domain_summary=None,
+            database_name=warehouse.database_name,
+            probe_distinct_values=False,
+            probe_key_values=False,
+        )
+    assert len(warehouse.statements) == 1
+    for model in (fk, descriptions):
+        model.assert_called_once()
+        prompt = model.call_args.args[1][1].content
+        if use_summary:
+            assert (
+                '"coverage":"full"' in prompt
+                and summary.snapshot_at.isoformat() in prompt
+            )
+            assert (
+                '"missing_fraction":0.125' in prompt
+                and '"distinct_ratio":0.25' in prompt
+            )
+            assert "samples:" not in prompt and "stored-category" not in prompt
+            assert "open" not in prompt and "closed" not in prompt
+        else:
+            assert "Profile evidence" not in prompt
+            assert ("stored-category" if model is fk else "open") in prompt
+        for canary in [CANARY, STALE_CANARY]:
+            assert canary not in repr(
+                (prompt, model.return_value, result, write.call_args, caplog.text)
+            )
+    write.assert_called_once_with(
+        TABLE["id"], {"status": "Current state of the account."}
+    )

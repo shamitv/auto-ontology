@@ -26,6 +26,7 @@ from auto_ontology.dal.attributes import (
 )
 from auto_ontology.dal.datasources import fetch_table_by_id, fetch_table_context
 from auto_ontology.dal.terms import fetch_terms_and_attributes_for_table
+from auto_ontology.ingestion_service.profile_summary import read_profile_summary
 from auto_ontology.semantic.cancellation import is_cancelled
 from auto_ontology.semantic.deterministic import (
     column_attribute_specs,
@@ -40,6 +41,7 @@ from auto_ontology.semantic.term_extractor import (
 )
 from auto_ontology.semantic.visit_enter import (
     commit_terms,
+    pii_column_names,
     term_commit_lock,
     terms_with_assignments,
 )
@@ -97,11 +99,19 @@ def _attach_table(
         return 0
     ctx = fetch_table_context(table_id)
     columns = [col for col in ctx["columns"] if col.get("name") in column_names]
+    # This pass runs after FK resolution. A tag may have changed since the
+    # per-table sample, including on an already compiled table.
+    try:
+        withheld = pii_column_names(columns)
+    except Exception:
+        withheld = column_names
     profiling = {
         col["name"]: {"sample_values": parse_sample_values(col.get("sample_values"))}
         for col in columns
+        if col["name"] not in withheld
     }
-    fill_missing_column_descriptions(table_id, columns, profiling)
+    summary = read_profile_summary(table_id) if column_names - withheld else None
+    fill_missing_column_descriptions(table_id, columns, profiling, summary=summary)
     specs = column_attribute_specs(columns, [])
     if not specs:
         return 0

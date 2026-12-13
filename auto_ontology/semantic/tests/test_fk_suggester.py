@@ -6,13 +6,38 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
+from auto_ontology.ingestion_service.profile_summary import (
+    ColumnSummary,
+    ProfileSummary,
+)
 from auto_ontology.semantic.fk_suggester import (
     _format_sample_values,
     suggest_potential_foreign_keys,
 )
 from auto_ontology.semantic.models import FkAndPkResult
+
+
+def test_full_scan_can_disprove_a_sampled_key_without_changing_the_sample() -> None:
+    table = {"id": "t", "name": "events"}
+    ctx = {"columns": [{"id": "c", "name": "event_id", "data_type": "integer"}]}
+    sampled = {"event_id": {"is_unique": True}}
+    summary = ProfileSummary(
+        "r", "t", datetime.now(timezone.utc), {"c": ColumnSummary("event_id", 0, 0.99)}
+    )
+    with (
+        patch("auto_ontology.semantic.fk_suggester.get_llm_client"),
+        patch(
+            "auto_ontology.semantic.fk_suggester.invoke_with_structured_output",
+            return_value=FkAndPkResult(pk_column_names=["event_id"]),
+        ),
+    ):
+        result = suggest_potential_foreign_keys(table, ctx, sampled, summary=summary)
+    assert not result.pk_column_names and not result.suggestions
+    assert sampled == {"event_id": {"is_unique": True}}
+    assert "pk" not in table
 
 
 @patch(

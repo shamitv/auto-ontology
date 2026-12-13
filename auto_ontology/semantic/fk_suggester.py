@@ -11,7 +11,12 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from auto_ontology.semantic.deterministic import fk_source_columns
+from auto_ontology.ingestion_service.profile_summary import ProfileSummary
+from auto_ontology.semantic.deterministic import (
+    PROFILE_INSTRUCTIONS,
+    fk_source_columns,
+    profile_context,
+)
 from auto_ontology.utils.llm_invoke import (
     get_llm_client,
     invoke_with_structured_output,
@@ -103,10 +108,14 @@ def _format_sample_values(raw: Any) -> str:
     return "samples: " + ", ".join(values)
 
 
-def _format_column_line(col: dict[str, Any], is_unique: bool | None = None) -> str:
+def _format_column_line(
+    col: dict[str, Any], is_unique: bool | None = None, *, include_samples: bool = True
+) -> str:
     desc = col.get("description") or ""
     suffix = f" — {desc}" if desc else ""
-    sample_str = _format_sample_values(col.get("sample_values"))
+    sample_str = (
+        _format_sample_values(col.get("sample_values")) if include_samples else ""
+    )
     if sample_str:
         suffix += f" [{sample_str}]"
     if is_unique is not None:
@@ -118,6 +127,8 @@ def suggest_potential_foreign_keys(
     table: dict[str, Any],
     ctx: dict[str, Any],
     columns_profiling_samples: dict[str, dict[str, Any]] | None = None,
+    *,
+    summary: ProfileSummary | None = None,
 ) -> PotentialFkResult:
     """Ask the LLM which non-PK, non-declared-FK columns may be foreign keys.
 
@@ -144,20 +155,17 @@ def suggest_potential_foreign_keys(
     known_fk_block = ", ".join(sorted(known_fk_names)) if known_fk_names else "(none)"
     pk_block = ", ".join(sorted(pk_names)) if pk_names else "(none)"
     profiling = columns_profiling_samples or {}
-    all_column_lines = "\n".join(
-        _format_column_line(col, (profiling.get(col["name"]) or {}).get("is_unique"))
-        for col in columns
-        if col.get("name")
-    )
-    candidate_lines = (
-        "\n".join(
-            _format_column_line(
-                col, (profiling.get(col["name"]) or {}).get("is_unique")
-            )
-            for col in candidates
+    evidence = profile_context(summary, columns)
+
+    def line(col: dict[str, Any]) -> str:
+        if summary is not None:
+            return _format_column_line(col, include_samples=False)
+        return _format_column_line(
+            col, (profiling.get(col["name"]) or {}).get("is_unique")
         )
-        or "  (none)"
-    )
+
+    all_column_lines = "\n".join(line(col) for col in columns if col.get("name"))
+    candidate_lines = "\n".join(line(col) for col in candidates) or "  (none)"
     known_fk_lines = (
         "\n".join(
             (
@@ -178,20 +186,31 @@ def suggest_potential_foreign_keys(
         f"Known foreign key roles:\n{known_fk_lines}\n"
         f"All table columns:\n{all_column_lines}\n"
         f"Candidate columns:\n{candidate_lines}\n"
+        f"{evidence}"
     )
 
+    system = _SYSTEM + (PROFILE_INSTRUCTIONS if evidence else "")
     result = invoke_with_structured_output(
         get_llm_client(temperature=0.0),
-        [SystemMessage(content=_SYSTEM), HumanMessage(content=prompt)],
+        [SystemMessage(content=system), HumanMessage(content=prompt)],
         FkAndPkResult,
     )
     if result is None:
         return PotentialFkResult()
 
+    # A full observation can disprove an individual candidate even when
+    # the bounded sample happened to contain no duplicates.
+    disproved = {
+        field.name
+        for field in (summary.columns.values() if summary else ())
+        if field.missing_fraction
+        or (field.distinct_ratio is not None and field.distinct_ratio < 1)
+    }
     llm_pk_names = {
         name
         for raw_name in result.pk_column_names
         if (name := raw_name.strip())
+        and name not in disproved
         and (profiling.get(name) or {}).get("is_unique") is not False
     }
     allowed = {col["name"] for col in candidates}
