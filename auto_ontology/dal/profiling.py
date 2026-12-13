@@ -72,20 +72,21 @@ def submit_profile(
 
 def _finish(run_id: str, status: str, reason: str | None = None) -> None:
     if reason:
+        item_status = "cancelled" if status == "cancelled" else "failed"
         store().query_write(
             comparison.update()
             .where(
                 comparison.c.run_id == run_id,
                 comparison.c.status.in_(("queued", "running")),
             )
-            .values(status=status, failure_category=reason)
+            .values(status=item_status, failure_category=reason)
         )
         store().query_write(
             profile.update()
             .where(
                 profile.c.run_id == run_id, profile.c.status.in_(("queued", "running"))
             )
-            .values(status=status, failure_category=reason)
+            .values(status=item_status, failure_category=reason)
         )
     store().query_write(
         run.update()
@@ -275,7 +276,8 @@ def begin_comparison(run_id: str, comparison_id: str, statements: int) -> bool:
         )
 
 
-def finish_run(run_id: str) -> None:
+def finish_run(run_id: str, *, failure_category: str = "worker_error") -> None:
+    """Close any unfinished items on worker failure, preserving completed ones."""
     with write_transaction():
         job = _locked(run_id)
         if job["status"] != "running":
@@ -288,22 +290,19 @@ def finish_run(run_id: str) -> None:
                 select(comparison.c.status).where(comparison.c.run_id == run_id)
             )
             count = sum(r["status"] == "succeeded" for r in rows)
-            _finish(
-                run_id,
-                ("succeeded" if count == len(rows) else "partial")
-                if count
-                else "failed",
+            total = len(rows)
+        else:
+            completed = store().query_read(
+                select(profile.c.table_id).where(
+                    profile.c.run_id == run_id, profile.c.status == "succeeded"
+                )
             )
-            return
-        completed = store().query_read(
-            select(profile.c.table_id).where(
-                profile.c.run_id == run_id, profile.c.status == "succeeded"
-            )
-        )
-        if len(completed) == len(job["table_ids"]):
+            count = len(completed)
+            total = len(job["table_ids"])
+        if count and count == total:
             _finish(run_id, "succeeded")
         else:
-            _finish(run_id, "partial" if completed else "failed")
+            _finish(run_id, "partial" if count else "failed", failure_category)
 
 
 def run_status(run_id: str) -> str:

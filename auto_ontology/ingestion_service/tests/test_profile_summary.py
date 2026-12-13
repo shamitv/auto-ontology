@@ -79,12 +79,18 @@ def test_compiler_is_opt_in_and_errors_are_sanitized(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.delenv("ENABLE_PROFILE_SUMMARIES", raising=False)
-    with patch.object(
-        summaries, "store", side_effect=RuntimeError("private-canary")
-    ) as read:
+    with (
+        patch("auto_ontology.ingestion_service.profiling_jobs.store") as config,
+        patch.object(
+            summaries, "store", side_effect=RuntimeError("private-canary")
+        ) as read,
+    ):
+        config.return_value.query_read.return_value = []
         assert summaries.read_profile_summary("t") is None
         read.assert_not_called()
         monkeypatch.setenv("ENABLE_PROFILE_SUMMARIES", "true")
+        assert summaries.read_profile_summary("t") is None
+        config.side_effect = RuntimeError("private-canary")
         assert summaries.read_profile_summary("t") is None
         read.assert_called_once()
         assert "private-canary" not in caplog.text

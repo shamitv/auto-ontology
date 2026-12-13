@@ -17,6 +17,7 @@ background schedulers via the app lifespan:
 Each runs once at startup, then every 24h measured from the previous run —
 independent of how long each run takes. Connections are reloaded from the
 catalog on every pass so newly added ones are picked up without restarting.
+The profiling dispatcher independently consumes explicit catalog jobs.
 
 Usage::
 
@@ -41,6 +42,7 @@ from auto_ontology.ingestion_service.config import (  # noqa: E402
     is_semantic_compilation_enabled,
 )
 from auto_ontology.ingestion_service.data_scheduler import DataScheduler  # noqa: E402
+from auto_ontology.ingestion_service.profiling_jobs import ProfilingDispatcher  # noqa: E402
 from auto_ontology.ingestion_service.router import router  # noqa: E402
 from auto_ontology.ingestion_service.semantic_scheduler import SemanticScheduler  # noqa: E402
 from auto_ontology.version import get_app_version  # noqa: E402
@@ -68,8 +70,10 @@ async def lifespan(app: FastAPI):
     semantic_scheduler = SemanticScheduler(depends_on=data_scheduler)
     app.state.data_scheduler = data_scheduler
     app.state.semantic_scheduler = semantic_scheduler
+    dispatcher = ProfilingDispatcher()
 
     data_scheduler.start()
+    dispatcher.start()
     # Only start semantic compilation if it's enabled in settings. When a user
     # enables it later, the POST /semantic/compile trigger starts the scheduler
     # on demand, so no restart is needed.
@@ -84,6 +88,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        await dispatcher.stop()
         await data_scheduler.stop()
         await semantic_scheduler.stop()
         logger.info("ingestion_service: shutting down")

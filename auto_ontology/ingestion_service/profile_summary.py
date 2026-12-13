@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
-import os
 from typing import Any
 
 from sqlalchemy import select
@@ -92,10 +91,13 @@ def project_summary(
 
 def read_profile_summary(table_id: str) -> ProfileSummary | None:
     """Optional compiler evidence. Never initiate a scan or block compilation."""
-    if os.getenv("ENABLE_PROFILE_SUMMARIES", "").strip().lower() != "true":
-        return None
+    # Discovery also consumes project_summary during model proposals.
+    from .profiling_jobs import settings
+
     p, r = s.table_profile, s.profiling_run
     try:
+        if not settings()["summaries_enabled"]:
+            return None
         rows = store().query_read(
             select(
                 p.c.run_id,

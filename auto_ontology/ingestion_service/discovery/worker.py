@@ -187,12 +187,13 @@ def submit_discovery(
     profile_id: str,
     *,
     requester: str,
+    table_ids: list[str] | None = None,
     checks: list[Check] | None = None,
     model_proposals: bool = False,
 ) -> str:
     if not requester.strip():
         raise ValueError("Requester required")
-    profiles = _profiles(profile_id)
+    profiles = _profiles(profile_id, table_ids)
     scopes = _resolve(profiles)
     if checks is None:
         checks = _defaults(scopes)
@@ -284,7 +285,7 @@ def _evaluate(
     answers = []
     with (
         closing(PostgresDatabase(next(iter(scopes.values())).dsn)) as source,
-        _active_snapshot(job["id"], source, statements=item["statements"] - 1) as snap,
+        _active_snapshot(job, source, statements=item["statements"] - 1) as snap,
     ):
         for tid, scope in scopes.items():
             if source.database_name != scope.database:
@@ -393,7 +394,13 @@ def execute_discovery(run_id: str) -> str:
     job = jobs.claim_run(run_id, discovery=True)
     if not job:
         return jobs.run_status(run_id)
-    remaining = 100
+    return _run_discovery(job)
+
+
+def _run_discovery(job: Row) -> str:
+    """Execute a job already claimed by this worker."""
+    run_id = job["id"]
+    remaining = (job["execution_options"] or {}).get("statement_budget", 100)
     try:
         for item in _items(run_id):
             if not jobs.can_dispatch(run_id):

@@ -64,6 +64,7 @@ class _Skip(Exception):
 class _Scope:
     database: str
     schema: str
+    schema_id: str
     table: str
     columns: list[str]
     eligible: dict[str, str]
@@ -129,6 +130,7 @@ def _scope(database_id: str, table_id: str, version: int) -> _Scope:
             db.c.dialect,
             db.c.connection,
             schema.c.name.label("schema"),
+            schema.c.id.label("schema_id"),
             table.c.name.label("relation"),
             table.c.table_type,
         )
@@ -199,6 +201,7 @@ def _scope(database_id: str, table_id: str, version: int) -> _Scope:
     return _Scope(
         database,
         namespace,
+        row["schema_id"],
         relation,
         [c["name"] for c in fields],
         eligible,
@@ -217,9 +220,15 @@ _lock = Lock()
 
 @contextmanager
 def _active_snapshot(
-    run_id: str, source: PostgresDatabase, *, statements: int = 100
+    job: dict[str, Any], source: PostgresDatabase, *, statements: int = 100
 ) -> Iterator[ProfileSnapshot]:
-    with source.profiling_snapshot(statements=statements) as snapshot:
+    run_id = job["id"]
+    options = job["execution_options"] or {}
+    with source.profiling_snapshot(
+        statements=statements,
+        timeout_s=options.get("item_timeout_s", 600),
+        statement_timeout_s=options.get("statement_timeout_s", 120),
+    ) as snapshot:
         with _lock:
             _active[run_id] = snapshot
         try:
@@ -231,12 +240,17 @@ def _active_snapshot(
                 del _active[run_id]
 
 
-def cancel_profile(run_id: str) -> bool:
-    if not jobs.cancel_run(run_id):
-        return False
+def _interrupt(run_id: str) -> None:
+    """Interrupt an owned snapshot after the catalog has fenced its writes."""
     with _lock:
         if snapshot := _active.get(run_id):
             snapshot.cancel()
+
+
+def cancel_profile(run_id: str) -> bool:
+    if not jobs.cancel_run(run_id):
+        return False
+    _interrupt(run_id)
     return True
 
 
@@ -245,6 +259,12 @@ def execute_profile(run_id: str) -> str:
     job = jobs.claim_run(run_id)
     if not job:
         return jobs.run_status(run_id)
+    return _run_profile(job)
+
+
+def _run_profile(job: dict[str, Any]) -> str:
+    """Execute a job already claimed by this worker."""
+    run_id = job["id"]
     source = None
     dsn = None
     try:
@@ -255,6 +275,12 @@ def execute_profile(run_id: str) -> str:
                 continue  # A selected table was dropped while queued.
             try:
                 scope = _scope(job["database_id"], table_id, job["metric_version"])
+                if (
+                    job["execution_options"] is not None
+                    and job["execution_options"]["fingerprints"].get(table_id)
+                    != scope.fingerprint
+                ):
+                    raise _Skip("scope_changed")
                 requests = [
                     SegmentRequest.model_validate(r)
                     for r in job["segment_requests"] or []
@@ -283,7 +309,7 @@ def execute_profile(run_id: str) -> str:
                     source = PostgresDatabase(dsn)
                 if scope.dsn != dsn or source.database_name != scope.database:
                     raise _Skip("connection_changed")
-                with _active_snapshot(run_id, source) as snapshot:
+                with _active_snapshot(job, source) as snapshot:
                     if job["metric_version"] == 1:
                         at, count = snapshot.count_rows(
                             scope.schema,

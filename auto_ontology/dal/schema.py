@@ -391,6 +391,26 @@ catalog_source_assertion = Table(
     ),
 )
 
+# No row means that this installation has not yet overridden deployment
+# defaults. The operator who last changed these controls is accountable.
+profiling_settings = Table(
+    "profiling_settings",
+    METADATA,
+    Column("id", Text, primary_key=True),
+    Column("profiling_enabled", Boolean, nullable=False),
+    Column("summaries_enabled", Boolean, nullable=False),
+    Column("model_proposals_enabled", Boolean, nullable=False),
+    Column("statement_timeout_s", Integer, nullable=False),
+    Column("item_timeout_s", Integer, nullable=False),
+    Column("statement_budget", Integer, nullable=False),
+    Column("updated_by", Text, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint("id = 'global'", name="singleton"),
+    CheckConstraint("statement_timeout_s BETWEEN 1 AND 120", name="statement_timeout"),
+    CheckConstraint("item_timeout_s BETWEEN 1 AND 600", name="item_timeout"),
+    CheckConstraint("statement_budget BETWEEN 1 AND 100", name="statement_budget"),
+)
+
 profiling_run = Table(
     "profiling_run",
     METADATA,
@@ -408,6 +428,9 @@ profiling_run = Table(
     # origin ID remains for attribution after an old profile is retired.
     Column("discovery_profile_id", Text),
     Column("model_proposals", Boolean, nullable=False, server_default="false"),
+    # Only jobs submitted through the gateway are dispatched by the ingestion
+    # service. Direct callers retain ownership of jobs with no budget snapshot.
+    Column("execution_options", JSONB),
     Column("requester", Text, nullable=False),
     Column("mode", Text, nullable=False),
     Column("metric_version", Integer, nullable=False),
@@ -432,6 +455,12 @@ profiling_run = Table(
         "database_id",
         unique=True,
         postgresql_where=text("status = 'running'"),
+    ),
+    Index(
+        "ix_profiling_pending",
+        "requested_at",
+        "id",
+        postgresql_where=text("status = 'queued' AND execution_options IS NOT NULL"),
     ),
 )
 
@@ -2148,6 +2177,7 @@ __all__ = [
     "column__foreign_key",
     "catalog_key_member",
     "catalog_source_assertion",
+    "profiling_settings",
     "profiling_run",
     "table_profile",
     "column_profile",

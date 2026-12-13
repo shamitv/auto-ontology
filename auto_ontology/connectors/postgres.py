@@ -46,11 +46,16 @@ class ProfileSnapshot:
     """Bounded aggregate reads on one connection, including comparison controls."""
 
     def __init__(
-        self, conn: psycopg.Connection, deadline: float, statements: int
+        self,
+        conn: psycopg.Connection,
+        deadline: float,
+        statements: int,
+        statement_timeout_s: int = 120,
     ) -> None:
         self._conn = conn
         self._deadline = deadline
         self._remaining = statements
+        self._statement_timeout_s = statement_timeout_s
         self._cancelled = False
         self._closed = False
 
@@ -68,7 +73,7 @@ class ProfileSnapshot:
         if remaining <= 0 or self._remaining <= 0:
             raise TimeoutError("Profiling budget exhausted")
         self._remaining -= 1
-        cap = min(120, remaining)
+        cap = min(self._statement_timeout_s, remaining)
         self._conn.execute(
             sql.SQL("SET LOCAL statement_timeout = {}").format(
                 sql.Literal(max(1, int(cap * 1000)))
@@ -236,10 +241,18 @@ class PostgresDatabase(SQLDatabase):
 
     @contextmanager
     def profiling_snapshot(
-        self, *, timeout_s: float = 600, statements: int = 100
+        self,
+        *,
+        timeout_s: float = 600,
+        statements: int = 100,
+        statement_timeout_s: int = 120,
     ) -> Iterator[ProfileSnapshot]:
         """Use one read-only MVCC snapshot for a table or an entire comparison."""
-        if not 0 < timeout_s <= 600 or not 0 < statements <= 100:
+        if (
+            not 0 < timeout_s <= 600
+            or not 0 < statements <= 100
+            or not 0 < statement_timeout_s <= 120
+        ):
             raise ValueError("Invalid profiling budget")
         deadline = time.monotonic() + timeout_s
         with (
@@ -252,7 +265,7 @@ class PostgresDatabase(SQLDatabase):
             # Discovery comparisons must not enter catalog query history as
             # example SQL, even when another ingestion is running concurrently.
             conn.execute("SET LOCAL application_name = 'auto_ontology_profiling'")
-            snapshot = ProfileSnapshot(conn, deadline, statements)
+            snapshot = ProfileSnapshot(conn, deadline, statements, statement_timeout_s)
             try:
                 yield snapshot
             finally:
