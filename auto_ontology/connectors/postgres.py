@@ -11,7 +11,7 @@ import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 import pandas as pd
 import psycopg
@@ -21,6 +21,11 @@ from psycopg_pool import ConnectionPool
 
 from auto_ontology.catalog.constants import TableTypes
 from auto_ontology.connectors.base import SQLDatabase, StatementTimeout
+from auto_ontology.connectors.postgres_profiling import (
+    TABLE_SHAPE,
+    ProfileField,
+    aggregate_query,
+)
 
 
 def _fetch_frame(
@@ -70,7 +75,7 @@ class ProfileSnapshot:
         if self._cancelled:
             raise psycopg.errors.QueryCanceled()
         try:
-            cursor = self._conn.execute(query, params)
+            cursor = self._conn.execute(query, params or None)
         except psycopg.errors.QueryCanceled as exc:
             if "statement timeout" in str(exc):
                 raise StatementTimeout(cap) from exc
@@ -85,33 +90,56 @@ class ProfileSnapshot:
             raise LookupError("Source table unavailable")
         return row
 
-    def count_rows(
-        self, schema: str, table: str, *, mode: str, columns: list[str]
-    ) -> tuple[datetime, int]:
-        """Validate live metadata, then count visible rows without projecting values."""
-        if mode not in ("full", "sampled"):
-            raise ValueError("Invalid coverage")
+    def _table_shape(
+        self, schema: str, table: str, columns: list[str]
+    ) -> tuple[datetime, list[dict[str, Any]]]:
         relation = sql.Identifier(schema, table)
         # Prevent a concurrent DROP or rename between validation and the count.
         self._execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(relation))
-        snapshot_at, live = self._one(
-            sql.SQL("""
-                SELECT transaction_timestamp(), array_agg(a.attname ORDER BY a.attnum)
-                FROM pg_class c
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                JOIN pg_attribute a ON a.attrelid = c.oid
-                WHERE n.nspname = %s AND c.relname = %s
-                  AND c.relkind IN ('r','p') AND NOT c.relispartition
-                  AND n.nspname <> 'information_schema' AND left(n.nspname, 3) <> 'pg_'
-                  AND has_schema_privilege(n.oid, 'USAGE')
-                  AND has_table_privilege(c.oid, 'SELECT')
-                  AND a.attnum > 0 AND NOT a.attisdropped
-                GROUP BY c.oid
-            """),
-            (schema, table),
-        )
-        if columns != live:
+        snapshot_at, live = self._one(TABLE_SHAPE, (schema, table))
+        if columns != [c["name"] for c in live]:
             raise LookupError("Source schema changed")
+        return snapshot_at, live
+
+    def measure_table(
+        self,
+        schema: str,
+        table: str,
+        *,
+        mode: str,
+        columns: list[str],
+        eligible: dict[str, str],
+    ) -> dict[str, Any]:
+        """Measure only eligible fields on one population in one statement."""
+        snapshot_at, live = self._table_shape(schema, table, columns)
+        fields = [
+            ProfileField(column_id=eligible[c["name"]], **c)
+            for c in live
+            if c["name"] in eligible
+        ]
+        query, reason = aggregate_query(
+            sql.Identifier(schema, table),
+            fields,
+            mode=mode,
+            excluded=len(fields) != len(live),
+        )
+        total, duplicates, *values = self._one(query)
+        return dict(
+            snapshot_at=snapshot_at,
+            row_count=total,
+            duplicate_row_count=duplicates,
+            duplicate_unavailable_reason=reason,
+            columns=[field.unpack(v) for field, v in zip(fields, values, strict=True)],
+        )
+
+    def count_rows(
+        self, schema: str, table: str, *, mode: str, columns: list[str]
+    ) -> tuple[datetime, int]:
+        """Retain row-only reads for version 1 requests and comparison controls."""
+        if mode not in ("full", "sampled"):
+            raise ValueError("Invalid coverage")
+        snapshot_at, _ = self._table_shape(schema, table, columns)
+        relation = sql.Identifier(schema, table)
         if mode == "sampled":
             statement = sql.SQL(
                 "WITH sampled AS MATERIALIZED (SELECT 1 FROM {} LIMIT 1000) "

@@ -112,7 +112,7 @@ def test_chinook(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert len(rows) == 11
                 assert all(
                     r["mode"] == "full"
-                    and r["metric_version"] == 1
+                    and r["metric_version"] == 2
                     and r["snapshot_at"]
                     for r in rows
                 )

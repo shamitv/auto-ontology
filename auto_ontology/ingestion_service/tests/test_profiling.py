@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime
 import os
 from threading import Event
 from typing import Any
@@ -234,18 +233,18 @@ def test_pii_recheck_and_failure_isolation(
     monkeypatch.setattr(
         worker, "pii_tagged_column_ids", lambda ids: tagged.intersection(ids)
     )
-    count = ProfileSnapshot.count_rows
+    count = ProfileSnapshot.measure_table
 
     def change_tags(
         snapshot: ProfileSnapshot, schema: str, table: str, **kwargs: Any
-    ) -> tuple[datetime, int]:
+    ) -> dict[str, Any]:
         if table == "child":
             raise TimeoutError("private source details")
         result = count(snapshot, schema, table, **kwargs)
         tagged.update(_column_ids_by_name(source.database_name).values())
         return result
 
-    monkeypatch.setattr(ProfileSnapshot, "count_rows", change_tags)
+    monkeypatch.setattr(ProfileSnapshot, "measure_table", change_tags)
     run = worker.submit_profile([child, parent], mode="full", requester="test")
     assert worker.execute_profile(run) == "failed"
     rows = worker.read_profiles(run)
@@ -263,6 +262,168 @@ def test_pii_recheck_and_failure_isolation(
     run = worker.submit_profile([parent], requester="test")
     assert worker.execute_profile(run) == "failed"
     assert worker.read_profiles(run)[0]["failure_category"] == "tags_unavailable"
+
+
+def _full(source: PostgresDatabase, name: str) -> dict[str, Any]:
+    run = worker.submit_profile([_ids(source)[name]], requester="test", mode="full")
+    assert worker.execute_profile(run) == "succeeded"
+    return worker.read_profiles(run)[0]
+
+
+def _text_oracle(source: PostgresDatabase, relation: str) -> dict[str, int]:
+    """Independent controls use DISTINCT rows, btrim and grouped frequencies."""
+    row = source.execute(
+        sql.SQL(r"""
+            WITH items AS (SELECT value AS v FROM {}),
+            freq AS (SELECT v, count(*) AS n FROM items WHERE v IS NOT NULL GROUP BY v)
+            SELECT count(*) AS row_count,
+                   (SELECT count(*) FROM items WHERE v IS NULL) AS null_count,
+                   (SELECT count(*) FROM items WHERE v IS NOT NULL) AS non_null_count,
+                   (SELECT count(*) FROM items WHERE v = '') AS empty_count,
+                   (SELECT count(*) FROM items WHERE v <> '' AND btrim(v, E' \n\t\r') = '') AS whitespace_count,
+                   (SELECT count(*) FROM items WHERE btrim(v, E' \n\t\r') = '') AS blank_count,
+                   (SELECT count(*) FROM items WHERE nullif(btrim(v, E' \n\t\r'), '') IS NULL) AS missing_count,
+                   (SELECT count(*) FROM items WHERE btrim(v, E' \n\t\r') <> '') AS populated_count,
+                   (SELECT count(*) FROM freq) AS distinct_count,
+                   (SELECT coalesce(sum(n-1),0)::bigint FROM freq) AS repeated_count,
+                   count(*) - (SELECT count(*) FROM (SELECT DISTINCT v FROM items) u) AS duplicate_row_count
+            FROM items
+        """)
+        .format(sql.Identifier(relation))
+        .as_string()
+    )
+    return row.iloc[0].to_dict()
+
+
+def test_completeness_and_duplicates_match_independent_sql(
+    source: PostgresDatabase,
+) -> None:
+    with psycopg.connect(os.environ["CONNECTION_STRINGS"]) as conn:
+        conn.execute(r"""
+            CREATE TABLE six (value varchar(8));
+            INSERT INTO six VALUES (NULL), (''), ('  '), ('A'), ('A'), ('B');
+            CREATE TABLE spacing (value text);
+            INSERT INTO spacing VALUES (E'\t'), (E'\r\n'), (' x '), ('x'), ('x '), ('x');
+            CREATE TABLE missing (value text);
+            INSERT INTO missing VALUES (NULL), (NULL), (NULL);
+            CREATE TABLE vacant (value text);
+            CREATE TABLE groups_with_null (n int, code text);
+            INSERT INTO groups_with_null VALUES (1,NULL),(1,NULL),(1,NULL),(2,NULL),(1,'');
+        """)
+    ingest_catalog(source)
+    for name in ("six", "spacing", "missing", "vacant"):
+        profile = _full(source, name)
+        (col,) = profile["columns"]
+        actual = {**profile, **col}
+        expected = _text_oracle(source, name)
+        assert {k: actual[k] for k in expected} == expected
+        for measure in (
+            "null",
+            "non_null",
+            "empty",
+            "whitespace",
+            "blank",
+            "missing",
+            "populated",
+        ):
+            pct = f"{measure}_percentage"
+            if expected["row_count"]:
+                assert (
+                    col[pct]
+                    == 100 * expected[f"{measure}_count"] / expected["row_count"]
+                )
+            else:
+                assert col[pct] is None and col["unavailable"][pct] == "empty_table"
+        if name == "six":
+            assert col["missing_percentage"] == 50
+            assert col["distinct_ratio"] == 0.8
+            assert col["distinct_percentage"] == 80
+        if name in ("missing", "vacant"):
+            assert col["distinct_ratio"] is None
+            assert col["distinct_percentage"] is None
+            assert col["unavailable"]["distinct_ratio"] == (
+                "no_non_null_values" if name == "missing" else "empty_table"
+            )
+        if name == "missing":
+            assert col["null_percentage"] == 100
+            assert profile["duplicate_row_count"] == 2
+    grouped = _full(source, "groups_with_null")
+    unique = source.execute(
+        "SELECT count(*) FROM (SELECT DISTINCT * FROM groups_with_null) u"
+    ).iloc[0, 0]
+    assert grouped["row_count"] - unique == grouped["duplicate_row_count"] == 2
+    n, code = grouped["columns"]
+    assert n["repeated_count"] == 3 and n["populated_count"] == 5
+    assert code["null_count"] == 4 and code["empty_count"] == 1
+
+
+def test_fixed_width_and_unsupported_types(source: PostgresDatabase) -> None:
+    with psycopg.connect(os.environ["CONNECTION_STRINGS"]) as conn:
+        conn.execute(r"""
+            CREATE TABLE legacy (padded char(5), payload json);
+            INSERT INTO legacy VALUES ('', NULL),('  ', '{}'),(E'\t','{}'),('a','{}'),(NULL,NULL);
+        """)
+    ingest_catalog(source)
+    profile = _full(source, "legacy")
+    padded, payload = profile["columns"]
+    assert profile["duplicate_row_count"] is None
+    assert profile["duplicate_unavailable_reason"] == "unsupported_type"
+    assert padded["blank_count"] == 3
+    assert padded["empty_count"] is padded["whitespace_count"] is None
+    assert padded["unavailable"]["empty_count"] == "fixed_width_padding"
+    assert padded["missing_count"] == 4 and padded["distinct_count"] == 3
+    assert payload["null_count"] == 2 and payload["populated_count"] == 3
+    assert payload["distinct_count"] is payload["repeated_count"] is None
+    assert payload["unavailable"]["distinct_ratio"] == "unsupported_type"
+
+
+def test_one_sample_and_excluded_columns(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source.execute(
+        'CREATE TABLE subset AS SELECT i/10 AS bucket, i AS secret, i/10 AS "b%""2" FROM generate_series(0,1199) i'
+    )
+    ingest_catalog(source)
+    ids = _ids(source)
+    run = worker.submit_profile([ids["subset"]], requester="test")
+    assert worker.execute_profile(run) == "succeeded"
+    (row,) = worker.read_profiles(run)
+    assert row["row_count"] == 1000 and row["mode"] == "sampled"
+    assert row["duplicate_row_count"] == 0
+    left, secret, right = row["columns"]
+    assert left["distinct_count"] == right["distinct_count"]
+    assert secret["distinct_count"] == 1000
+    monkeypatch.setattr(
+        worker, "pii_tagged_column_ids", lambda _: {secret["column_id"]}
+    )
+    (prior,) = worker.read_profiles(run)
+    assert prior["status"] == "withheld" and not prior["columns"]
+    assert prior["duplicate_row_count"] is None
+    profile = _full(source, "subset")
+    assert profile["row_count"] == 1200
+    assert profile["duplicate_row_count"] is None
+    assert profile["duplicate_unavailable_reason"] == "excluded_columns"
+    assert {c["name"] for c in profile["columns"]} == {"bucket", 'b%"2'}
+    assert all(c["distinct_count"] == 120 for c in profile["columns"])
+
+
+def test_atomic_publication_on_bad_column(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    measure = ProfileSnapshot.measure_table
+
+    def invalid(snapshot: ProfileSnapshot, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        out = measure(snapshot, *args, **kwargs)
+        out["columns"][1]["null_count"] = -1
+        return out
+
+    monkeypatch.setattr(ProfileSnapshot, "measure_table", invalid)
+    run = worker.submit_profile([_ids(source)["parent"]], requester="test")
+    assert worker.execute_profile(run) == "failed"
+    (profile,) = worker.read_profiles(run)
+    assert profile["failure_category"] == "publication_failed"
+    assert profile["row_count"] is profile["duplicate_row_count"] is None
+    assert not jobs.column_counts(run, profile["table_id"])
 
 
 def test_claim_expiry_and_idempotency(source: PostgresDatabase) -> None:
@@ -324,17 +485,17 @@ def test_cancellation_preserves_completed_tables(
     assert worker.execute_profile(queued) == "cancelled"
     run = worker.submit_profile(selected, requester="test")
     started = Event()
-    count = ProfileSnapshot.count_rows
+    count = ProfileSnapshot.measure_table
 
     def wait_on_child(
         snapshot: ProfileSnapshot, schema: str, table: str, **kwargs: Any
-    ) -> tuple[datetime, int]:
+    ) -> dict[str, Any]:
         if table == "child":
             started.set()
             snapshot._one(sql.SQL("SELECT pg_sleep(8)"))
         return count(snapshot, schema, table, **kwargs)
 
-    monkeypatch.setattr(ProfileSnapshot, "count_rows", wait_on_child)
+    monkeypatch.setattr(ProfileSnapshot, "measure_table", wait_on_child)
     with ThreadPoolExecutor(max_workers=1) as pool:
         task = pool.submit(worker.execute_profile, run)
         assert started.wait(timeout=5)

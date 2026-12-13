@@ -11,14 +11,17 @@ from typing import Any, Literal
 
 from sqlalchemy import func, select
 
+from auto_ontology.dal.pii import pii_tagged_column_ids
 from auto_ontology.dal.schema import (
+    catalog_column,
     catalog_database,
     catalog_schema,
     catalog_table,
+    column_profile,
     profiling_run as run,
     table_profile as profile,
 )
-from auto_ontology.dal.session import store, write_transaction
+from auto_ontology.dal.session import IN_QUERY_BATCH, store, write_transaction
 
 # One ten-minute table plus source connection setup and publication.
 _LEASE = timedelta(minutes=12)
@@ -50,7 +53,7 @@ def submit_profile(
                 table_ids=table_ids,
                 requester=requester,
                 mode=mode,
-                metric_version=1,
+                metric_version=2,
             )
             .returning(run.c.id)
         )[0]["id"]
@@ -175,12 +178,33 @@ def begin_table(run_id: str, table_id: str) -> bool:
         )
 
 
-def publish_table(run_id: str, table_id: str, **result: Any) -> None:
+def publish_table(
+    run_id: str,
+    table_id: str,
+    *,
+    columns: list[dict[str, Any]] | None = None,
+    **result: Any,
+) -> None:
     """The run lock fences cancellation and late results from an expired worker."""
     with write_transaction():
         if not can_dispatch(run_id):
             return
-        store().query_write(
+        if columns:
+            # A concurrent tag insert takes a key-share lock on its column.
+            # Either it commits before this check or purges our rows afterwards.
+            ids = [col["column_id"] for col in columns]
+            locked = store().query_write(
+                select(catalog_column.c.id)
+                .where(
+                    catalog_column.c.table_id == table_id, catalog_column.c.id.in_(ids)
+                )
+                .order_by(catalog_column.c.id)
+                .with_for_update()
+            )
+            if len(locked) != len(ids) or pii_tagged_column_ids(ids):
+                columns = None
+                result = dict(status="skipped", failure_category="scope_changed")
+        published = store().query_write(
             profile.update()
             .where(
                 profile.c.run_id == run_id,
@@ -188,7 +212,28 @@ def publish_table(run_id: str, table_id: str, **result: Any) -> None:
                 profile.c.status == "running",
             )
             .values(**result)
+            .returning(profile.c.table_id)
         )
+        if published and columns:
+            for start in range(0, len(columns), IN_QUERY_BATCH):
+                store().query_write(
+                    column_profile.insert().values(
+                        [
+                            dict(col, run_id=run_id, table_id=table_id)
+                            for col in columns[start : start + IN_QUERY_BATCH]
+                        ]
+                    )
+                )
+
+
+def column_counts(run_id: str, table_id: str) -> list[dict[str, Any]]:
+    """Read stored counts for a profile whose scope the worker has checked."""
+    return store().query_read(
+        select(column_profile, catalog_column.c.name)
+        .select_from(column_profile.join(catalog_column))
+        .where(column_profile.c.run_id == run_id, column_profile.c.table_id == table_id)
+        .order_by(catalog_column.c.ordinal_position)
+    )
 
 
 def finish_run(run_id: str) -> None:

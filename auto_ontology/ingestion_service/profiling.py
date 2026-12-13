@@ -30,6 +30,7 @@ from auto_ontology.dal import schema as s
 from auto_ontology.dal.pii import pii_tagged_column_ids
 from auto_ontology.dal.profiling import submit_profile
 from auto_ontology.dal.session import store
+from auto_ontology.ingestion_service.completeness import column_measures
 
 __all__ = ["cancel_profile", "execute_profile", "read_profiles", "submit_profile"]
 
@@ -44,6 +45,7 @@ class _Scope:
     schema: str
     table: str
     columns: list[str]
+    eligible: dict[str, str]
     fingerprint: str
     dsn: str = field(repr=False)
 
@@ -141,7 +143,8 @@ def _scope(database_id: str, table_id: str) -> _Scope:
         tagged = pii_tagged_column_ids([c["id"] for c in fields])
     except Exception:
         raise _Skip("tags_unavailable") from None
-    if not any(c["id"] not in tagged for c in fields):
+    eligible = {c["name"]: c["id"] for c in fields if c["id"] not in tagged}
+    if not eligible:
         raise _Skip("no_eligible_columns")
     params = conninfo_to_dict(dsn)
     identity = [params.get(k) for k in ("host", "port", "dbname", "user")]
@@ -153,6 +156,7 @@ def _scope(database_id: str, table_id: str) -> _Scope:
         namespace,
         relation,
         [c["name"] for c in fields],
+        eligible,
         hashlib.sha256(signature.encode()).hexdigest(),
         dsn,
     )
@@ -210,19 +214,28 @@ def execute_profile(run_id: str) -> str:
                 if scope.dsn != dsn or source.database_name != scope.database:
                     raise _Skip("connection_changed")
                 with _active_snapshot(run_id, source) as snapshot:
-                    at, count = snapshot.count_rows(
-                        scope.schema,
-                        scope.table,
-                        mode=job["mode"],
-                        columns=scope.columns,
-                    )
+                    if job["metric_version"] == 1:
+                        at, count = snapshot.count_rows(
+                            scope.schema,
+                            scope.table,
+                            mode=job["mode"],
+                            columns=scope.columns,
+                        )
+                        measured = dict(snapshot_at=at, row_count=count)
+                    elif job["metric_version"] == 2:
+                        measured = snapshot.measure_table(
+                            scope.schema,
+                            scope.table,
+                            mode=job["mode"],
+                            columns=scope.columns,
+                            eligible=scope.eligible,
+                        )
+                    else:
+                        raise _Skip("unsupported_metric_version")
                 if _scope(job["database_id"], table_id) != scope:
                     raise _Skip("scope_changed")
                 result = dict(
-                    status="succeeded",
-                    snapshot_at=at,
-                    row_count=count,
-                    fingerprint=scope.fingerprint,
+                    status="succeeded", fingerprint=scope.fingerprint, **measured
                 )
             except _Skip as exc:
                 result = dict(status="skipped", failure_category=str(exc))
@@ -237,7 +250,16 @@ def execute_profile(run_id: str) -> str:
             except Exception:
                 # Source exceptions can contain values, credentials and query text.
                 result = dict(status="failed", failure_category="scan_error")
-            jobs.publish_table(run_id, table_id, **result)
+            try:
+                jobs.publish_table(run_id, table_id, **result)
+            except Exception:
+                # The table and its column inserts rolled back together.
+                jobs.publish_table(
+                    run_id,
+                    table_id,
+                    status="failed",
+                    failure_category="publication_failed",
+                )
     finally:
         if source is not None:
             source.close()
@@ -254,11 +276,27 @@ def read_profiles(run_id: str) -> list[dict[str, Any]]:
         .where(run.c.id == run_id)
     )
     for row in rows:
+        row["columns"] = []
         if row["status"] == "succeeded":
             try:
                 scope = _scope(row["database_id"], row["table_id"])
                 if scope.fingerprint != row["fingerprint"]:
                     raise _Skip("scope_changed")
+                if row["metric_version"] == 1:
+                    row["duplicate_unavailable_reason"] = "row_count_only"
+                    continue
+                counts = jobs.column_counts(run_id, row["table_id"])
+                if {col["column_id"] for col in counts} != set(scope.eligible.values()):
+                    raise _Skip("incomplete_profile")
+                row["columns"] = [
+                    column_measures(row["row_count"], col) for col in counts
+                ]
             except _Skip as exc:
-                row.update(row_count=None, status="withheld", failure_category=str(exc))
+                row.update(
+                    row_count=None,
+                    duplicate_row_count=None,
+                    status="withheld",
+                    duplicate_unavailable_reason=str(exc),
+                    failure_category=str(exc),
+                )
     return rows

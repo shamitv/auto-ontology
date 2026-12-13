@@ -159,8 +159,9 @@
     "can_dispatch": "(run_id: 'str') -> 'bool'",
     "cancel_run": "(run_id: 'str') -> 'bool'",
     "claim_run": "(run_id: 'str') -> 'dict[str, Any] | None'",
+    "column_counts": "(run_id: 'str', table_id: 'str') -> 'list[dict[str, Any]]'",
     "finish_run": "(run_id: 'str') -> 'None'",
-    "publish_table": "(run_id: 'str', table_id: 'str', **result: 'Any') -> 'None'",
+    "publish_table": "(run_id: 'str', table_id: 'str', *, columns: 'list[dict[str, Any]] | None' = None, **result: 'Any') -> 'None'",
     "run_status": "(run_id: 'str') -> 'str'",
     "submit_profile": "(table_ids: 'list[str]', *, mode: \"Literal['sampled', 'full']\" = 'sampled', requester: 'str') -> 'str'"
   },
