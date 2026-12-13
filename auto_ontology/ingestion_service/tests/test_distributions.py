@@ -89,6 +89,28 @@ def test_numeric_distribution_and_exact_amounts(source: PostgresDatabase) -> Non
     )
 
 
+def test_each_bin_against_independent_decimal_ranges(source: PostgresDatabase) -> None:
+    cols = _scan(
+        source,
+        """
+        CREATE TABLE observations AS
+          SELECT -0.05::numeric + i * 0.01 AS amount
+          FROM generate_series(0, 10) i, LATERAL generate_series(0, i) copies
+          UNION ALL VALUES (NULL::numeric), ('NaN'), ('Infinity'), ('-Infinity');
+        """,
+    )
+    stats = cols["amount"]["statistics"]["numeric"]
+    assert stats["finite_count"] == 66 and stats["non_finite_count"] == 3
+    with psycopg.connect(os.environ["CONNECTION_STRINGS"]) as db:
+        counts = db.execute("""
+            SELECT count(amount) FROM generate_series(-5, 4) i
+            LEFT JOIN observations ON amount >= i * 0.01
+              AND (amount < (i + 1) * 0.01 OR (i = 4 AND amount = 0.05))
+            GROUP BY i ORDER BY i
+        """).fetchall()
+    assert [b["count"] for b in stats["histogram"]] == [n for (n,) in counts]
+
+
 def test_non_finite_and_bin_validation(source: PostgresDatabase) -> None:
     cols = _scan(
         source,

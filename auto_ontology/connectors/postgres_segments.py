@@ -17,7 +17,11 @@ from auto_ontology.catalog.segments import (
     UNIT_ROLES,
     UNIT_NAMES,
 )
-from auto_ontology.connectors.postgres_statistics import numeric_input, numeric_query
+from auto_ontology.connectors.postgres_statistics import (
+    finite_numeric,
+    numeric_input,
+    numeric_query,
+)
 
 if TYPE_CHECKING:
     from auto_ontology.connectors.postgres_profiling import ProfileField
@@ -34,6 +38,8 @@ def _usable(field: ProfileField) -> sql.Composable:
         ).format(col)
     if field.kind in ("date", "timestamp", "timestamptz"):
         return sql.SQL("({0} IS NOT NULL AND isfinite({0}))").format(col)
+    if field.kind == "numeric":
+        return finite_numeric(col)
     return sql.SQL("{} IS NOT NULL").format(col)
 
 

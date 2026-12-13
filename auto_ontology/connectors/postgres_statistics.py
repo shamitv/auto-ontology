@@ -100,13 +100,19 @@ def _temporal(
     )
 
 
+def finite_numeric(col: sql.Identifier) -> sql.Composable:
+    """Use the same eligibility rule for measures and numeric dimension keys."""
+    return sql.SQL(
+        "({0} IS NOT NULL AND {0}::text NOT IN ('NaN', 'Infinity', '-Infinity'))"
+    ).format(col)
+
+
 def numeric_input(col: sql.Identifier) -> sql.Composable:
     """Keep decimal and integer arithmetic exact. Reject infinities before conversion."""
     return sql.SQL("""
         {col} IS NOT NULL AS present,
-        CASE WHEN {col}::text NOT IN ('NaN', 'Infinity', '-Infinity')
-             THEN {col}::text::numeric END AS v
-    """).format(col=col)
+        CASE WHEN {finite} THEN {col}::text::numeric END AS v
+    """).format(col=col, finite=finite_numeric(col))
 
 
 def _percentile(percent: int) -> sql.Composable:
