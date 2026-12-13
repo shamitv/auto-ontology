@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Architecture for full-table profiling and business rule discovery
 
-*Proposed architecture · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
+*Phases 1–5 implemented · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
 
 An analyst investigating a shipment quantity needs to know what one row
 represents. Adding updates makes sense for individual dispatches. A running
@@ -28,10 +28,12 @@ values. It also infers date formats. Separate probes look for rare categories
 and evidence for joins. The catalog's `is_nullable` field describes what the
 schema permits. It cannot tell an analyst how often a value is missing.
 
-The compiler normally visits tables that have no term yet. Give the ingestion
-service a separate profiling job so an administrator can refresh statistics
-for an existing term without resetting the semantic layer. Keep today's
-sampling and **Distinct Value Scanning** settings unchanged on upgrade.
+The compiler normally visits tables that have no term yet. The ingestion
+service runs profiling separately. [Phase 5](implementation-plan.md#phase-5-use-profile-evidence-during-semantic-compilation)
+adds two independent options. The compiler can use eligible profile summaries
+and reviewers can inspect existing terms without resetting them. Chat can
+run a separately approved and activated calculation. The dashboard and
+general profiling API below are planned for Phase 6 and schedules for Phase 7.
 
 ```mermaid
 flowchart TD
@@ -64,7 +66,7 @@ flowchart TD
     web --> ui
     catalog -->|eligible observations| compiler
     catalog -->|supported proposals| review
-    review -->|verified definitions| compiler
+    review -->|activated calculations| ontology
     compiler --> ontology
 ```
 
@@ -134,7 +136,28 @@ flowchart TD
    Validate derived SQL, compare persisted definitions with the reviewed
    version and check fresh answers before enabling reuse. If a rule cannot
    be represented or verified, keep it out of use and record the gap.
-   Approval alone neither certifies a term nor applies a catalog mutation.
+   Approval leaves the term and its certification unchanged.
+
+### Governed calculations in Phase 5
+
+A [definition](../../../auto_ontology/ingestion_service/discovery/definitions.py)
+binds the term, question and aliases to the source, issuer digest, UTC window,
+population, ordered key, unit, permitted joins, formula, aggregation limits
+and versioned evidence for each alternative. Approval records the exact
+definition ID and hash. The
+[publication service](../../../auto_ontology/ingestion_service/discovery/publication.py)
+reconstructs the definition and SQL at readback. A private verification
+records hashes of the tested question, SQL, rows and answer along with a
+negative scope check. Only activation makes the version available to chat.
+
+On each matching request the [SQL compiler](../../../auto_ontology/ingestion_service/discovery/governed_sql.py)
+rebuilds the calculation from validated catalog bindings. It checks the live
+schema and reruns the alternatives, controls and target query in one bounded
+read-only snapshot. The result must contain 1–100 complete rows at the
+reviewed grain. Chat rechecks the version before returning the answer.
+Changes in scope, newer evidence or withdrawal prevent reuse. A PII purge
+removes dependent definitions and leaves [question and alias digests](../../../auto_ontology/utils/discovery_intents.py)
+scoped to the source so the same request cannot fall through to generated SQL.
 
 ## Catalog and job lifecycle
 
@@ -153,7 +176,8 @@ sample estimates and full counts can coexist.
 | Historical segment | Source, grouping, unit, time basis, observed interval, supporting population and candidate boundary |
 | Hypothesis version | Proposed expression, population, grain, validity, independent comparison, alternatives and origin |
 | Reconciliation and evidence | Snapshot, participating IDs, check version, query fingerprint, units, controls, signed and absolute discrepancies, counterexamples and limitations |
-| Review decision | Exact hypothesis version, evidence references, reviewer, rationale, action, time, prior version and publication readback reference |
+| Review decision | Exact hypothesis version, reviewer, rationale, action, time, successor and optional definition ID and hash |
+| Definition and publication | Immutable scoped interpretation, reviewed version, SQL hash, status and verification, activation or withdrawal receipt |
 
 Use the run and table IDs for profile writes and the run and comparison IDs
 for discovery writes. Publish one comparison and all its alternatives
@@ -182,7 +206,9 @@ is insufficient. Keep the execution status separate from that conclusion.
 
 ## Proposed web interface
 
-Expose these operations through the authenticated Next.js gateway. Reuse the
+Phase 5 exposes [publication operations](implementation-plan.md#publish-and-withdraw)
+through the authenticated Next.js gateway with `analysis:manage`. Phase 6
+will add the following profiling and review operations. Reuse the
 [existing permissions](../../../frontend/auth/access.json). The backend reads
 the catalog and queues work there for the internal ingestion service. Keep
 the worker private and MCP read-only.

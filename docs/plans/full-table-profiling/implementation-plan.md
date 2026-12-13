@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Phases 1–4 implemented internally · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–5 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -17,7 +17,8 @@ counterexamples and limits before a rule can influence future answers.
 Deliver the phases in order. Each phase builds on the preceding acceptance
 tests. Phases 1–3 measure data. Phases 4A–4G test business interpretations.
 Deterministic checks work without an LLM. Phase 4F adds optional model
-proposals. Phases 5–7 cover semantic reuse, review and evaluation.
+proposals. Phase 5 adds optional semantic reuse and governed calculations.
+The dashboard, broader APIs, evaluation and schedules remain in Phases 6–7.
 
 Use PostgreSQL for the application, Chinook for fast regression checks and
 SQLTerrain 1.2.0 for semantic discovery. Use SQLite only to verify benchmark
@@ -336,7 +337,8 @@ version can be approved. Use `supersede` with the newer approved
 `successor_id` for the same request. Earlier observations and decisions
 remain attributable. A PII restriction removes affected comparisons and
 their dependent hypotheses and decisions. Approval leaves the ontology
-unchanged. Semantic reuse, the dashboard and scheduling remain in Phases 5–7.
+unchanged. For a reusable calculation, bind the definition **before** approval
+as described in Phase 5.
 
 ### Verification
 
@@ -463,20 +465,111 @@ No discovery run writes a source record or edits the ontology.
 
 ## Phase 5. Use profile evidence during semantic compilation
 
-1. Read a compact, eligible summary before [key suggestion](../../../auto_ontology/semantic/fk_suggester.py)
-   and [column description generation](../../../auto_ontology/semantic/deterministic.py).
-   Apply the [freshness and privacy rules](design-choices.md#privacy-and-semantic-use).
-   Label evidence with coverage and time. Keep the existing sample-based
-   path available for tables without a usable profile.
-2. Attach source, population, expression, grain, units, aggregation limits,
-   effective dates, allowed joins, evidence version and unresolved alternatives
-   to each proposed definition. Present existing terms for review without a
-   reset. A sign or correlation alone cannot establish a business policy.
-3. Accept only a supported version for approval. Follow the separate
-   [publication and readback steps](architecture.md#from-a-finding-to-a-reviewed-rule)
-   before reusable calculations can consume a rule. Check its source,
-   period and intended question at retrieval time. When the evidence
-   cannot distinguish policies, label them or ask for the reporting basis.
+**Available on PostgreSQL.** Run `alembic upgrade head` on the application
+catalog through `ee2414954a1f`. The two features default to off. Set each
+independently in the [environment](../../../.env.example) or
+[Helm values](../../../helm/auto-ontology/values.yaml) and restart the
+affected services. Neither setting starts a scan.
+
+| Feature | Environment | Helm |
+| --- | --- | --- |
+| Compiler evidence and term review | `ENABLE_PROFILE_SUMMARIES=true` | `enableProfileSummaries: true` |
+| Governed chat routing | `ENABLE_GOVERNED_RULES=true` | `enableGovernedRules: true` |
+
+### Inspect compiler evidence
+
+[`read_profile_summary(table_id)`](../../../auto_ontology/ingestion_service/profile_summary.py)
+selects the table's latest successful full version 3 profile from a successful
+or partial run. The [privacy and freshness rules](design-choices.md#privacy-and-semantic-use)
+require a snapshot less than 24 hours old, matching source, schema and PII
+exclusions, and at least ten non-NULL values per eligible column.
+[Key suggestions](../../../auto_ontology/semantic/fk_suggester.py) and
+[column descriptions](../../../auto_ontology/semantic/deterministic.py) can use
+coverage, snapshot time, the fraction of all rows missing and the distinct
+ratio among non-NULL values when available. The compiler falls back to
+existing metadata and samples when the summary is unavailable.
+
+For an existing term, call
+[`review_term_profiles(table_id, zone_ids=zone_ids)`](../../../auto_ontology/semantic/profile_review.py)
+with the caller's authenticated zones, including an empty list when
+appropriate. Reserve `None` for internal or administrator access. It returns
+review questions for mapped columns and preserves edits, certification and
+embeddings. No semantic reset is required.
+
+### Review a definition
+
+Use a current Phase 4 hypothesis and a term mapped to a participating table.
+In the ingestion environment, inspect the [definition](../../../auto_ontology/ingestion_service/discovery/definitions.py)
+and its [scope and competing evidence](architecture.md#governed-calculations-in-phase-5)
+before recording the reviewer's decision. Keep issuer and month qualifiers
+out of the question and aliases.
+
+```python
+from auto_ontology.ingestion_service.discovery import (
+    propose_definition, read_definition, review_hypothesis,
+)
+
+definition_id = propose_definition(
+    hypothesis_id, term_id=term_id, question=question, aliases=aliases,
+)
+proposal = read_definition(definition_id)
+
+# Only after the reviewer accepts this exact contract and its evidence.
+review_hypothesis(
+    hypothesis_id, definition_id=definition_id, action="approve",
+    reviewer=reviewer_id, rationale=rationale,
+)
+approved = read_definition(definition_id, approved=True)
+```
+
+Only a supported `Experiment` reading of `sum`, `latest`, `first` or `maximum`
+can enter publication. A legacy approval lacks the exact definition binding.
+Rerun discovery and review the new version. A sign or correlation alone
+cannot establish policy. Chat asks for the reporting basis when several
+are possible and explains when individual line allocations are unknowable.
+
+### Publish and withdraw
+
+Use an administrator session with `analysis:manage` through the
+[Next.js gateway](../../../frontend/app/api/governed_definitions/publications/route.ts).
+See the [OpenAPI specification](../../openapi/auto-ontology-api.json) for request
+and receipt fields. The [publication workflow](../../../auto_ontology/ingestion_service/discovery/publication.py)
+keeps approval, private verification and activation separate.
+
+1. POST `definition_id` and `approved["definition_hash"]` as `definition_hash`
+   to `/api/governed_definitions/publications`. Append the returned publication
+   ID to this path for all subsequent operations. GET the receipt and compare
+   the definition hash with the approved version.
+2. POST the `verify` action. For a bounded window without a fixed observation
+   month, include `month` as the first day of a complete UTC month (`YYYY-MM-01`).
+   Check the fresh calculation and negative probe receipt. Status stays `staged`.
+3. POST the `activate` action and GET the receipt again. Check for `verified`,
+   matching hashes and a fresh answer in the intended source. Activation
+   rejects overlapping rules for the same question or alias, issuer and source.
+4. DELETE the publication to withdraw it. Confirm `revoked` and repeat the
+   question. To restore a still-eligible prior version, stage it again,
+   verify, activate and check readback. A stale version needs new evidence.
+
+With governed chat enabled, use the exact reviewed question or one of up
+to 16 aliases. Append qualifiers such as `for issuer ABC in 2025-01 UTC`
+when needed. The [resolver](../../../auto_ontology/retrieval/text_to_sql/governed.py)
+requires one applicable rule and source. It withholds the calculation for
+an unavailable or ambiguous match, unreviewed modifiers or separately
+supplied evidence. Unrelated questions follow ordinary retrieval. Disable
+either flag independently to resume the previous behavior. Disabling routing
+leaves publication records intact.
+
+### Verify both warehouses
+
+Use the Phase 4 scratch catalog setup with both read-only PostgreSQL URLs
+and both SQLite paths. The [paired test](../../../auto_ontology/ingestion_service/tests/verify_publication_references.py)
+checks the same fresh question against independent SQLite control scores,
+keys and quantities. It also checks SQL, answer text and refusals before
+activation, outside the approved month and after withdrawal.
+
+```sh
+pytest -q auto_ontology/ingestion_service/tests/verify_publication_references.py
+```
 
 **Acceptance.** Capture model inputs with a deterministic test double. Verify
 a qualifying profile contributes its missingness and distinct ratio. Repeat
