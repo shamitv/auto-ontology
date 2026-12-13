@@ -79,6 +79,9 @@ class Reconcile(Pair):
 
     kind: Literal["reconcile"] = "reconcile"
     right_deduction: str | None = None
+    reverse_right: bool = False
+    left_date: str | None = None
+    right_date: str | None = None
     subtract: Side | None = None
     time_basis: Literal[
         "transaction", "posting", "settlement", "effective", "trading", "arrival"
@@ -123,6 +126,24 @@ class Replay(Pair):
     arrived_at: str
 
 
+class Promotion(Pair):
+    kind: Literal["promotion"] = "promotion"
+    code: str
+    explicit_none: str
+
+
+class Inventory(Pair):
+    """Closing observations and signed movements at the same location and SKU."""
+
+    kind: Literal["inventory"] = "inventory"
+    close_day: str
+    movement_time: str
+    zone: str
+    # Optional translation of the final movement key, e.g. lot to SKU.
+    mapping: Side | None = None
+    mapped_id: str | None = None
+
+
 Check = Annotated[
     Quality
     | Key
@@ -132,7 +153,9 @@ Check = Annotated[
     | Reconcile
     | Effective
     | Calendar
-    | Replay,
+    | Replay
+    | Promotion
+    | Inventory,
     Field(discriminator="kind"),
 ]
 validate_check = TypeAdapter(Check).validate_python

@@ -33,6 +33,8 @@ from .checks import (
     Effective,
     Calendar,
     Replay,
+    Promotion,
+    Inventory,
 )
 
 run = s.profiling_run
@@ -133,6 +135,10 @@ def _compile(check: Check, scopes: dict[str, _Scope]) -> compiler.Query:
         temporal.calendar(q, check)
     elif isinstance(check, Replay):
         temporal.replay(q, check)
+    elif isinstance(check, Promotion):
+        reconcile.promotion(q, check)
+    elif isinstance(check, Inventory):
+        reconcile.inventory(q, check)
     else:
         raise ValueError("Unsupported check")
     return q

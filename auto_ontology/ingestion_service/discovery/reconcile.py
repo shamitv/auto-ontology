@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from .checks import History, Reconcile, Side
+from .checks import History, Reconcile, Side, Promotion, Inventory
 from .compiler import Query, complete, measure, present
 
 
@@ -19,12 +19,19 @@ def project(cols: list[str]) -> str:
 
 
 def aggregate(
-    q: Query, side: Side, deduction: str | None = None, *, dual: bool = False
+    q: Query,
+    side: Side,
+    deduction: str | None = None,
+    *,
+    dual: bool = False,
+    date_id: str | None = None,
 ) -> str:
     cols = q.cols(side.table, side.keys)
     amount = measure(q.col(side.table, side.amount))
     unit = q.guard_units(side)
     extra = ""
+    if date_id:
+        extra = f",min(date_trunc('month',{q.col(side.table, date_id)})) AS first_month,max(date_trunc('month',{q.col(side.table, date_id)})) AS last_month"
     if deduction:
         net = f"({amount} - {measure(q.col(side.table, deduction))})"
         if dual:
@@ -46,12 +53,20 @@ def compare(q: Query, check: Reconcile) -> None:
         raise ValueError("Cannot reconcile a measure against itself")
     keys = key_names(left)
     using = " USING (" + ",".join(keys) + ")"
-    lhs = aggregate(q, left, check.adjustment if hist else None, dual=hist)
-    rhs = aggregate(q, right, check.right_deduction)
+    if (
+        bool(check.left_date) != bool(check.right_date)
+        or hist
+        and (check.left_date or check.reverse_right)
+    ):
+        raise ValueError("Reporting period comparison requires two date bindings")
+    lhs = aggregate(
+        q, left, check.adjustment if hist else None, dual=hist, date_id=check.left_date
+    )
+    rhs = aggregate(q, right, check.right_deduction, date_id=check.right_date)
     ctes = f"lhs AS ({lhs}),rhs AS ({rhs})"
     source = "lhs l FULL OUTER JOIN rhs r" + using
     match = "l.ok AND r.ok AND l.basis=r.basis AND l.total IS NOT NULL AND r.total IS NOT NULL"
-    observed = "r.total"
+    observed = "(-r.total)" if check.reverse_right else "r.total"
     if check.subtract:
         sub = check.subtract
         if len(sub.keys) != len(keys) or sub.table in (left.table, right.table):
@@ -59,8 +74,14 @@ def compare(q: Query, check: Reconcile) -> None:
         ctes += f", deductions AS ({aggregate(q, sub)})"
         source += " FULL OUTER JOIN deductions d" + using
         match += " AND d.ok AND d.basis=l.basis AND d.total IS NOT NULL"
-        observed = "(r.total-d.total)"
+        observed = f"({observed}-d.total)"
     extra = ""
+    periods = ""
+    if check.left_date:
+        extra = ",l.first_month AS first_l,l.last_month AS last_l,r.first_month AS first_r,r.last_month AS last_r,l.total AS original"
+        periods = """,'shifted_periods',count(*) FILTER(WHERE eligible AND (first_l<>first_r OR last_l<>last_r)),
+            'shifted_amount',CASE WHEN count(DISTINCT basis) FILTER(WHERE eligible)=1
+                THEN (sum(original) FILTER(WHERE eligible AND (first_l<>first_r OR last_l<>last_r)))::text END"""
     if hist:
         if (
             check.issuer == check.day
@@ -87,7 +108,7 @@ def compare(q: Query, check: Reconcile) -> None:
                 THEN (sum(error) FILTER(WHERE eligible))::text END,
             'absolute_error',CASE WHEN count(DISTINCT basis) FILTER(WHERE eligible)=1
                 THEN (sum(abs(error)) FILTER(WHERE eligible))::text END,
-            'agrees',count(*)>0 AND bool_and(eligible AND error=0))
+            'agrees',count(*)>0 AND bool_and(eligible AND error=0) {periods})
             FROM events""")
         return
     # Keep conflicts and controls separate. A day with no informative event
@@ -122,3 +143,79 @@ def compare(q: Query, check: Reconcile) -> None:
         'spans',CASE WHEN (SELECT count(*) FROM ranges)<=100 THEN
             (SELECT coalesce(jsonb_agg(to_jsonb(z) ORDER BY segment,first_support),'[]'::jsonb) FROM ranges z) END)
         FROM events""")
+
+
+def promotion(q: Query, check: Promotion) -> None:
+    lines, codes = check.left, check.right
+    a = q.cols(lines.table, lines.keys)
+    b = q.cols(codes.table, codes.keys)
+    discount = measure(q.col(lines.table, lines.amount))
+    code = q.col(codes.table, check.code)
+    marker = q.bind(check.explicit_none)
+    q.add(f"""WITH lines AS (
+        SELECT {project(a)}, {discount} AS discount FROM {q.table(lines.table)} WHERE {complete(a)}
+    ), codes AS (
+        SELECT {project(b)},count(*) AS n,min({code}::text) AS code FROM {q.table(codes.table)}
+        WHERE {complete(b)} GROUP BY {",".join(b)}
+    ), classified AS (
+        SELECT discount,CASE WHEN n IS NULL THEN 'absent' WHEN n>1 THEN 'multiple'
+            WHEN code IS NULL THEN 'null' WHEN code ~ '^[[:space:]]*$' THEN 'blank'
+            WHEN code={marker} THEN 'explicit_none' ELSE 'named' END AS category
+        FROM lines LEFT JOIN codes USING ({",".join(key_names(lines))})
+    ), populations AS (
+        SELECT category,count(*) AS eligible,count(discount) AS observed,
+            count(*) FILTER(WHERE discount>0) AS positive,count(*) FILTER(WHERE discount=0) AS zero,
+            count(*) FILTER(WHERE discount<0) AS negative FROM classified GROUP BY category
+    ) SELECT coalesce(jsonb_object_agg(category,to_jsonb(p)-'category'),'{{}}'::jsonb) FROM populations p""")
+
+
+def inventory(q: Query, check: Inventory) -> None:
+    balances, moves = check.left, check.right
+    bk = q.cols(balances.table, balances.keys)
+    mk = q.cols(moves.table, moves.keys, "raw_move")
+    closing = measure(q.col(balances.table, balances.amount))
+    day = q.col(balances.table, check.close_day)
+    time = q.col(moves.table, check.movement_time, "raw_move")
+    delta = measure(q.col(moves.table, moves.amount, "raw_move"))
+    unit = q.guard_units(balances)
+    movement_unit = q.guard_units(moves, "raw_move")
+    zone = q.bind(check.zone)
+    join = ""
+    if check.mapping:
+        binding = check.mapping
+        if len(binding.keys) != 1:
+            raise ValueError("One lookup key required")
+        key = q.col(binding.table, binding.keys[0])
+        output = q.col(binding.table, check.mapped_id)
+        join = f""" LEFT JOIN (SELECT {key} AS input,min({output}) AS mapped
+            FROM {q.table(binding.table)} GROUP BY {key} HAVING count(*)=1) lookup
+            ON {mk[-1]}=lookup.input"""
+        mk[-1] = "lookup.mapped"
+    names = ",".join(key_names(balances))
+    match = " AND ".join(f"m.{k}=b.{k}" for k in key_names(balances))
+    q.add(f"""WITH closing AS (
+        SELECT {project(bk)},{day} AS day,{unit} AS basis,
+            CASE WHEN count(*)=1 THEN min({closing}) END AS quantity
+        FROM {q.table(balances.table)} WHERE {complete(bk)} AND {day} IS NOT NULL
+        GROUP BY {",".join(bk)},{day},{unit}
+    ), observed AS (
+        SELECT *, lag(quantity) OVER w AS opening,lag(day) OVER w AS prior
+        FROM closing WINDOW w AS (PARTITION BY {names},basis ORDER BY day)
+    ), movements AS (
+        SELECT {project(mk)},({time} AT TIME ZONE {zone})::date AS day,
+            {delta} AS delta,{movement_unit} AS basis,({complete(mk)}) AS valid
+        FROM {q.table(moves.table)} raw_move {join}
+    ), totals AS (
+        SELECT b.{",b.".join(key_names(balances))},b.day,b.basis,b.prior,
+            CASE WHEN count(m.day)=count(m.delta) THEN b.opening+coalesce(sum(m.delta),0)-b.quantity END AS error
+        FROM observed b LEFT JOIN movements m ON {match} AND b.basis=m.basis AND m.valid
+            AND m.day>b.prior AND m.day<=b.day
+        WHERE b.prior IS NOT NULL AND {present("b.basis")}
+        GROUP BY b.{",b.".join(key_names(balances))},b.day,b.prior,b.basis,b.quantity,b.opening
+    ) SELECT jsonb_build_object('intervals',count(*),'eligible',count(error),
+        'unmapped',(SELECT count(*) FROM movements WHERE NOT valid OR day IS NULL),
+        'gaps',count(*) FILTER(WHERE day-prior>1),
+        'violations',count(*) FILTER(WHERE error<>0),
+        'signed_error',CASE WHEN count(DISTINCT basis)=1 THEN sum(error)::text END,
+        'absolute_error',CASE WHEN count(DISTINCT basis)=1 THEN sum(abs(error))::text END)
+        FROM totals""")

@@ -329,3 +329,63 @@ def test_temporal_boundaries_and_replays(source: PostgresDatabase) -> None:
         messages["logical"] == 2
         and messages["replays"] == messages["out_of_order"] == 1
     )
+
+
+def test_process_reconciliation(source: PostgresDatabase) -> None:
+    from auto_ontology.ingestion_service.discovery.checks import (
+        Inventory,
+        Promotion,
+        Reconcile,
+    )
+
+    f = Fixture(
+        source,
+        """
+        CREATE TABLE sales(id int,discount numeric);
+        INSERT INTO sales VALUES (1,1),(2,0),(3,NULL),(4,42);
+        CREATE TABLE promos(id int,code text);
+        INSERT INTO promos VALUES (1,' '),(2,'NONE'),(4,'promo');
+        CREATE TABLE inventory(id int,sku int,day date,qty int);
+        INSERT INTO inventory VALUES (1,1,'2020-01-01',12),(1,1,'2020-01-03',9);
+        CREATE TABLE movements(id int,lot int,at timestamptz,delta int);
+        INSERT INTO movements VALUES (1,99,'2020-01-03 00:00Z',-3);
+        CREATE TABLE lots(lot int,sku int);
+        INSERT INTO lots VALUES (99,1);
+        CREATE TABLE refund(id int,at date,amount int);
+        INSERT INTO refund VALUES(1,'2020-02-01',20),(2,'2020-03-01',30);
+        CREATE TABLE payment(id int,at date,amount int);
+        INSERT INTO payment VALUES(1,'2020-03-01',20);
+    """,
+    )
+    c = f.columns
+    promos, stock, refund = f.discover(
+        Promotion(
+            left=f.side("sales", "id", "discount"),
+            right=f.side("promos", "id"),
+            code=c["promos", "code"],
+            explicit_none="NONE",
+        ),
+        Inventory(
+            left=f.side("inventory", "id sku", "qty", "each"),
+            right=f.side("movements", "id lot", "delta", "each"),
+            mapping=f.side("lots", "lot"),
+            mapped_id=c["lots", "sku"],
+            close_day=c["inventory", "day"],
+            movement_time=c["movements", "at"],
+            zone="UTC",
+        ),
+        Reconcile(
+            left=f.side("refund", "id", "amount"),
+            right=f.side("payment", "id", "amount"),
+            left_date=c["refund", "at"],
+            right_date=c["payment", "at"],
+            time_basis="settlement",
+        ),
+    )
+    assert promos["absent"]["observed"] == 0 and promos["blank"]["positive"] == 1
+    assert promos["explicit_none"]["zero"] == promos["named"]["positive"] == 1
+    assert stock["gaps"] == stock["eligible"] == 1 and stock["absolute_error"] == "0"
+    assert (
+        refund["missing_right"] == refund["shifted_periods"] == 1
+        and not refund["agrees"]
+    )
