@@ -1,6 +1,153 @@
 {
   "components": {
     "schemas": {
+      "Accepted": {
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "Accepted",
+        "type": "object"
+      },
+      "Allocation": {
+        "additionalProperties": false,
+        "description": "Locate two missing line discounts with a known basket settlement.",
+        "properties": {
+          "constraint_ref": {
+            "title": "Constraint Ref",
+            "type": "string"
+          },
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "kind": {
+            "const": "allocation",
+            "default": "allocation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "left_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Date"
+          },
+          "line_id": {
+            "title": "Line Id",
+            "type": "string"
+          },
+          "reverse_right": {
+            "default": false,
+            "title": "Reverse Right",
+            "type": "boolean"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Date"
+          },
+          "right_deduction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Deduction"
+          },
+          "subtract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_basis": {
+            "default": "transaction",
+            "enum": [
+              "transaction",
+              "posting",
+              "settlement",
+              "effective",
+              "trading",
+              "arrival"
+            ],
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "discount",
+          "line_id",
+          "constraint_ref"
+        ],
+        "title": "Allocation",
+        "type": "object"
+      },
+      "Binding": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Aliases",
+            "type": "array"
+          },
+          "question": {
+            "maxLength": 512,
+            "title": "Question",
+            "type": "string"
+          },
+          "term_id": {
+            "title": "Term Id",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "term_id",
+          "question",
+          "version"
+        ],
+        "title": "Binding",
+        "type": "object"
+      },
       "Body_import_model_api_model_import_post": {
         "properties": {
           "file": {
@@ -17,6 +164,68 @@
           }
         },
         "title": "Body_import_model_api_model_import_post",
+        "type": "object"
+      },
+      "Calendar": {
+        "additionalProperties": false,
+        "description": "Left supplies the active intervals for a documented daily feed.",
+        "properties": {
+          "cadence_ref": {
+            "title": "Cadence Ref",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "feed_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed End"
+          },
+          "feed_start": {
+            "title": "Feed Start",
+            "type": "string"
+          },
+          "kind": {
+            "const": "calendar",
+            "default": "calendar",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "since": {
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "through": {
+            "format": "date",
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "feed_start",
+          "day",
+          "since",
+          "through",
+          "cadence_ref"
+        ],
+        "title": "Calendar",
         "type": "object"
       },
       "ChatCancelResponse": {
@@ -94,6 +303,167 @@
           "question"
         ],
         "title": "ChatRequest",
+        "type": "object"
+      },
+      "Column": {
+        "properties": {
+          "blank_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blank Count"
+          },
+          "column_id": {
+            "title": "Column Id",
+            "type": "string"
+          },
+          "data_type": {
+            "title": "Data Type",
+            "type": "string"
+          },
+          "distinct_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distinct Count"
+          },
+          "distinct_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distinct Ratio"
+          },
+          "empty_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Count"
+          },
+          "missing_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Count"
+          },
+          "missing_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Percentage"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "non_null_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Non Null Count"
+          },
+          "null_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Null Count"
+          },
+          "populated_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Populated Count"
+          },
+          "repeated_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeated Count"
+          },
+          "statistics": {
+            "additionalProperties": true,
+            "title": "Statistics",
+            "type": "object"
+          },
+          "unavailable": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "object"
+          },
+          "whitespace_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whitespace Count"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "column_id",
+          "name",
+          "data_type"
+        ],
+        "title": "Column",
         "type": "object"
       },
       "ColumnAttribute": {
@@ -1638,6 +2008,26 @@
         "title": "DatabaseSummary",
         "type": "object"
       },
+      "DefinitionPreview": {
+        "properties": {
+          "contract": {
+            "additionalProperties": true,
+            "title": "Contract",
+            "type": "object"
+          },
+          "definition_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Definition Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_hash",
+          "contract"
+        ],
+        "title": "DefinitionPreview",
+        "type": "object"
+      },
       "DescriptionSuggestionResponse": {
         "additionalProperties": true,
         "description": "``data`` is null when no description could be suggested.",
@@ -1658,6 +2048,179 @@
           "data"
         ],
         "title": "DescriptionSuggestionResponse",
+        "type": "object"
+      },
+      "DiscoveryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "allocation": "#/components/schemas/Allocation",
+                      "calendar": "#/components/schemas/Calendar",
+                      "effective": "#/components/schemas/Effective",
+                      "experiment": "#/components/schemas/Experiment",
+                      "history": "#/components/schemas/History",
+                      "inventory": "#/components/schemas/Inventory",
+                      "key": "#/components/schemas/Key",
+                      "overlap": "#/components/schemas/Overlap",
+                      "promotion": "#/components/schemas/Promotion",
+                      "quality": "#/components/schemas/Quality",
+                      "reconcile": "#/components/schemas/Reconcile",
+                      "relationship": "#/components/schemas/Relationship",
+                      "replay": "#/components/schemas/Replay"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Quality"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Key"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Relationship"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Overlap"
+                    },
+                    {
+                      "$ref": "#/components/schemas/History"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Reconcile"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Effective"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Calendar"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Replay"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Promotion"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Inventory"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Allocation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Experiment"
+                    }
+                  ]
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checks"
+          },
+          "model_proposals": {
+            "default": false,
+            "title": "Model Proposals",
+            "type": "boolean"
+          },
+          "profile_id": {
+            "minLength": 1,
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "table_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Table Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "profile_id",
+          "table_ids"
+        ],
+        "title": "DiscoveryRequest",
+        "type": "object"
+      },
+      "Effective": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "event_time": {
+            "title": "Event Time",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "kind": {
+            "const": "effective",
+            "default": "effective",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "time_basis": {
+            "default": "instant",
+            "enum": [
+              "instant",
+              "utc_day",
+              "local_day"
+            ],
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "event_time",
+          "start",
+          "end"
+        ],
+        "title": "Effective",
         "type": "object"
       },
       "EntityCoverageCandidate": {
@@ -1768,6 +2331,281 @@
           "coverage"
         ],
         "title": "EntityCoverageResult",
+        "type": "object"
+      },
+      "Evidence": {
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/Hypothesis"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "comparison_id": {
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "definitions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Definitions",
+            "type": "array"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "formula": {
+            "additionalProperties": true,
+            "title": "Formula",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "limitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitation"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "publication_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Status"
+          },
+          "review_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Action"
+          },
+          "reviews": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Reviews",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshot_at": {
+            "format": "date-time",
+            "title": "Snapshot At",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "title": "Terms",
+            "type": "array"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "profile_id",
+          "comparison_id",
+          "snapshot_at",
+          "kind",
+          "verdict",
+          "origin",
+          "formula",
+          "limitation",
+          "tables",
+          "review_action",
+          "publication_status",
+          "current",
+          "version",
+          "evidence",
+          "alternatives",
+          "terms",
+          "reviews",
+          "definitions"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "Experiment": {
+        "additionalProperties": false,
+        "description": "Left contains logical updates, right is independent receiving evidence.\n\nPopulation records define completion independently of the measured updates.\nThe open population selects the issuer to test, never the winning formula.",
+        "properties": {
+          "alternatives": {
+            "items": {
+              "enum": [
+                "sum",
+                "latest",
+                "first",
+                "maximum"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "cohort": {
+            "default": "all",
+            "enum": [
+              "all",
+              "target_month"
+            ],
+            "title": "Cohort",
+            "type": "string"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "string"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "independence_ref": {
+            "title": "Independence Ref",
+            "type": "string"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "kind": {
+            "const": "experiment",
+            "default": "experiment",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "message": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Message",
+            "type": "array"
+          },
+          "population": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_status": {
+            "title": "Target Status",
+            "type": "string"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "population",
+          "status",
+          "completed",
+          "target_status",
+          "issuer",
+          "sequence",
+          "message",
+          "independence_ref"
+        ],
+        "title": "Experiment",
         "type": "object"
       },
       "ExplorationEdge": {
@@ -2069,6 +2907,78 @@
           }
         },
         "title": "ExportRequest",
+        "type": "object"
+      },
+      "Finding": {
+        "properties": {
+          "failure_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "observations": {
+            "additionalProperties": true,
+            "title": "Observations",
+            "type": "object"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "run_id",
+          "profile_id",
+          "status",
+          "snapshot_at",
+          "tables",
+          "observations",
+          "failure_category"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "ForeignKeyRef": {
@@ -2600,6 +3510,321 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "History": {
+        "additionalProperties": false,
+        "description": "Compare gross and discounted readings by issuer and local trading day.",
+        "properties": {
+          "adjustment": {
+            "title": "Adjustment",
+            "type": "string"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "kind": {
+            "const": "history",
+            "default": "history",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "left_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Date"
+          },
+          "reverse_right": {
+            "default": false,
+            "title": "Reverse Right",
+            "type": "boolean"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Date"
+          },
+          "right_deduction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Deduction"
+          },
+          "subtract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_basis": {
+            "default": "transaction",
+            "enum": [
+              "transaction",
+              "posting",
+              "settlement",
+              "effective",
+              "trading",
+              "arrival"
+            ],
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "adjustment",
+          "issuer",
+          "day"
+        ],
+        "title": "History",
+        "type": "object"
+      },
+      "HistoryEntry": {
+        "properties": {
+          "changes": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes"
+          },
+          "duplicate_row_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Row Count"
+          },
+          "duplicate_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Unavailable Reason"
+          },
+          "failure_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "metric_version": {
+            "title": "Metric Version",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "sampled",
+              "full"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "row_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Count"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "mode",
+          "status",
+          "snapshot_at",
+          "requested_at",
+          "metric_version",
+          "row_count",
+          "duplicate_row_count",
+          "duplicate_unavailable_reason",
+          "failure_category"
+        ],
+        "title": "HistoryEntry",
+        "type": "object"
+      },
+      "Hypothesis": {
+        "properties": {
+          "comparison_id": {
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "formula": {
+            "additionalProperties": true,
+            "title": "Formula",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "limitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitation"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "publication_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Status"
+          },
+          "review_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Action"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshot_at": {
+            "format": "date-time",
+            "title": "Snapshot At",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "run_id",
+          "profile_id",
+          "comparison_id",
+          "snapshot_at",
+          "kind",
+          "verdict",
+          "origin",
+          "formula",
+          "limitation",
+          "tables",
+          "review_action",
+          "publication_status",
+          "current"
+        ],
+        "title": "Hypothesis",
+        "type": "object"
+      },
       "IdRef": {
         "additionalProperties": true,
         "description": "``{\"id\": ...}`` \u2014 echoed by the delete endpoints to confirm the target.",
@@ -2613,6 +3838,194 @@
           "id"
         ],
         "title": "IdRef",
+        "type": "object"
+      },
+      "InputColumn": {
+        "properties": {
+          "dimension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimension"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "InputColumn",
+        "type": "object"
+      },
+      "InputTable": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/InputColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "database_id": {
+            "title": "Database Id",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "schema_id": {
+            "title": "Schema Id",
+            "type": "string"
+          },
+          "schema_name": {
+            "title": "Schema Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "database_id",
+          "schema_id",
+          "schema_name",
+          "columns"
+        ],
+        "title": "InputTable",
+        "type": "object"
+      },
+      "Inventory": {
+        "additionalProperties": false,
+        "description": "Closing observations and signed movements at the same location and SKU.",
+        "properties": {
+          "close_day": {
+            "title": "Close Day",
+            "type": "string"
+          },
+          "kind": {
+            "const": "inventory",
+            "default": "inventory",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "mapped_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapped Id"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movement_time": {
+            "title": "Movement Time",
+            "type": "string"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "close_day",
+          "movement_time",
+          "zone"
+        ],
+        "title": "Inventory",
+        "type": "object"
+      },
+      "Key": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "kind": {
+            "const": "key",
+            "default": "key",
+            "title": "Kind",
+            "type": "string"
+          },
+          "qualifiers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Qualifiers",
+            "type": "array"
+          },
+          "role": {
+            "default": "candidate",
+            "enum": [
+              "physical_load",
+              "local_account",
+              "event",
+              "shared_entity",
+              "candidate"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Segments",
+            "type": "array"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "columns"
+        ],
+        "title": "Key",
         "type": "object"
       },
       "ListResponse_DatabaseSummary_": {
@@ -2864,6 +4277,24 @@
         "title": "ModelImportResponse",
         "type": "object"
       },
+      "NamedItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NamedItem",
+        "type": "object"
+      },
       "NodeUpdate": {
         "properties": {
           "description": {
@@ -3000,6 +4431,49 @@
           "total"
         ],
         "title": "ObjectPageResponse[TableColumns]",
+        "type": "object"
+      },
+      "Overlap": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "overlap",
+            "default": "overlap",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "left_payload": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Left Payload",
+            "type": "array"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right_payload": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Right Payload",
+            "type": "array"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "left_payload",
+          "right_payload"
+        ],
+        "title": "Overlap",
         "type": "object"
       },
       "Owner": {
@@ -3315,6 +4789,119 @@
         "title": "PqlAnalysisCreate",
         "type": "object"
       },
+      "ProfileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "default": "sampled",
+            "enum": [
+              "sampled",
+              "full"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentRequest"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "table_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Table Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "table_ids"
+        ],
+        "title": "ProfileRequest",
+        "type": "object"
+      },
+      "ProfilingSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "item_timeout_s": {
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Item Timeout S",
+            "type": "integer"
+          },
+          "model_proposals_enabled": {
+            "title": "Model Proposals Enabled",
+            "type": "boolean"
+          },
+          "profiling_enabled": {
+            "title": "Profiling Enabled",
+            "type": "boolean"
+          },
+          "statement_budget": {
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Statement Budget",
+            "type": "integer"
+          },
+          "statement_timeout_s": {
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Statement Timeout S",
+            "type": "integer"
+          },
+          "summaries_enabled": {
+            "title": "Summaries Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "profiling_enabled",
+          "summaries_enabled",
+          "model_proposals_enabled",
+          "statement_timeout_s",
+          "item_timeout_s",
+          "statement_budget"
+        ],
+        "title": "ProfilingSettings",
+        "type": "object"
+      },
+      "Promotion": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "explicit_none": {
+            "title": "Explicit None",
+            "type": "string"
+          },
+          "kind": {
+            "const": "promotion",
+            "default": "promotion",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "code",
+          "explicit_none"
+        ],
+        "title": "Promotion",
+        "type": "object"
+      },
       "PublicConnection": {
         "additionalProperties": true,
         "description": "A UI-managed connection with its credentials stripped.\n\n``connection`` is absent from the delete response, which echoes only the\ndatabase name it tore down; the list and create reads carry the full\ncredential-free config.",
@@ -3458,6 +5045,268 @@
           "verified_at"
         ],
         "title": "PublicationReceipt",
+        "type": "object"
+      },
+      "Quality": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "quality",
+            "default": "quality",
+            "title": "Kind",
+            "type": "string"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table"
+        ],
+        "title": "Quality",
+        "type": "object"
+      },
+      "Reconcile": {
+        "additionalProperties": false,
+        "description": "Compare independent totals after aggregating each side to its key.",
+        "properties": {
+          "kind": {
+            "const": "reconcile",
+            "default": "reconcile",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "left_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Date"
+          },
+          "reverse_right": {
+            "default": false,
+            "title": "Reverse Right",
+            "type": "boolean"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Date"
+          },
+          "right_deduction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Deduction"
+          },
+          "subtract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Side"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time_basis": {
+            "default": "transaction",
+            "enum": [
+              "transaction",
+              "posting",
+              "settlement",
+              "effective",
+              "trading",
+              "arrival"
+            ],
+            "title": "Time Basis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left",
+          "right"
+        ],
+        "title": "Reconcile",
+        "type": "object"
+      },
+      "Relationship": {
+        "additionalProperties": false,
+        "description": "Left is the child. Both directions are measured.",
+        "properties": {
+          "kind": {
+            "const": "relationship",
+            "default": "relationship",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          }
+        },
+        "required": [
+          "left",
+          "right"
+        ],
+        "title": "Relationship",
+        "type": "object"
+      },
+      "Replay": {
+        "additionalProperties": false,
+        "properties": {
+          "arrived_at": {
+            "title": "Arrived At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "replay",
+            "default": "replay",
+            "title": "Kind",
+            "type": "string"
+          },
+          "left": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "right": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "string"
+          },
+          "stream": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Stream",
+            "type": "array"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "stream",
+          "sequence",
+          "arrived_at"
+        ],
+        "title": "Replay",
+        "type": "object"
+      },
+      "ReviewReceipt": {
+        "properties": {
+          "definition_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Hash"
+          },
+          "definition_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "definition_id",
+          "definition_hash"
+        ],
+        "title": "ReviewReceipt",
+        "type": "object"
+      },
+      "ReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "reject",
+              "request_evidence"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Binding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "definition_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition Hash"
+          },
+          "rationale": {
+            "maxLength": 4000,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "action",
+          "rationale"
+        ],
+        "title": "ReviewRequest",
         "type": "object"
       },
       "Rule": {
@@ -3624,6 +5473,176 @@
         "title": "RuleUpdate",
         "type": "object"
       },
+      "RunInfo": {
+        "properties": {
+          "cancel_requested": {
+            "title": "Cancel Requested",
+            "type": "boolean"
+          },
+          "database_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Id"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "profile",
+              "discovery"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sampled",
+              "full"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "schema_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Schema Ids",
+            "type": "object"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "table_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Table Ids",
+            "type": "array"
+          },
+          "table_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Table Names",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "database_id",
+          "table_ids",
+          "kind",
+          "mode",
+          "status",
+          "cancel_requested",
+          "requested_at",
+          "started_at",
+          "finished_at",
+          "items",
+          "table_names",
+          "schema_ids"
+        ],
+        "title": "RunInfo",
+        "type": "object"
+      },
+      "RunItem": {
+        "properties": {
+          "failure_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "statements": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statements"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "table_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Table Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "table_ids",
+          "status",
+          "kind"
+        ],
+        "title": "RunItem",
+        "type": "object"
+      },
       "SchemaSummary": {
         "additionalProperties": true,
         "description": "One schema of a database, with how many tables it holds.",
@@ -3704,6 +5723,58 @@
           "schemas"
         ],
         "title": "SchemasPayload",
+        "type": "object"
+      },
+      "SegmentRequest": {
+        "additionalProperties": false,
+        "description": "Individual breakdowns plus a combined one for a referenced question.",
+        "properties": {
+          "dimension_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "minItems": 1,
+            "title": "Dimension Ids",
+            "type": "array"
+          },
+          "measure_id": {
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "period_grain": {
+            "default": "month",
+            "enum": [
+              "day",
+              "month",
+              "year"
+            ],
+            "title": "Period Grain",
+            "type": "string"
+          },
+          "question_ref": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Ref"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_id",
+          "measure_id",
+          "dimension_ids"
+        ],
+        "title": "SegmentRequest",
         "type": "object"
       },
       "SemanticExplorationGraph": {
@@ -3853,6 +5924,162 @@
           "last_failure_at"
         ],
         "title": "SemanticStatusResponse",
+        "type": "object"
+      },
+      "Side": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Column"
+          }
+        },
+        "required": [
+          "table",
+          "keys"
+        ],
+        "title": "Side",
+        "type": "object"
+      },
+      "Snapshot": {
+        "properties": {
+          "duplicate_row_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Row Count"
+          },
+          "duplicate_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate Unavailable Reason"
+          },
+          "failure_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Category"
+          },
+          "metric_version": {
+            "title": "Metric Version",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "sampled",
+              "full"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "row_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Count"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "mode",
+          "status",
+          "snapshot_at",
+          "requested_at",
+          "metric_version",
+          "row_count",
+          "duplicate_row_count",
+          "duplicate_unavailable_reason",
+          "failure_category"
+        ],
+        "title": "Snapshot",
         "type": "object"
       },
       "SqlAttribute": {
@@ -4908,6 +7135,77 @@
           "id"
         ],
         "title": "TableExplorationTerm",
+        "type": "object"
+      },
+      "TableProfile": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "latest_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Snapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Snapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "segments": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "table_id",
+          "table_name"
+        ],
+        "title": "TableProfile",
         "type": "object"
       },
       "TableSqlQuery": {
@@ -8654,6 +10952,744 @@
         "tags": [
           "datasources",
           "connectors"
+        ]
+      }
+    },
+    "/api/profiling/discovery_runs": {
+      "post": {
+        "description": "Queue typed checks or automatic checks against selected full-profile tables.",
+        "operationId": "discover_api_profiling_discovery_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/hypotheses": {
+      "get": {
+        "description": "List visible alternatives by source, table, discovery run, profile or kind/verdict.",
+        "operationId": "hypotheses_api_profiling_hypotheses_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Table Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "database_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Database Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Hypothesis"
+                  },
+                  "title": "Response Hypotheses Api Profiling Hypotheses Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hypotheses",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/hypotheses/{hypothesis_id}/definition_preview": {
+      "post": {
+        "description": "Preview a definition without reserving its question or recording a decision.",
+        "operationId": "preview_api_profiling_hypotheses__hypothesis_id__definition_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hypothesis_id",
+            "required": true,
+            "schema": {
+              "title": "Hypothesis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Binding"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/hypotheses/{hypothesis_id}/evidence": {
+      "get": {
+        "description": "Read the permitted controls and limitations for this hypothesis version.",
+        "operationId": "evidence_api_profiling_hypotheses__hypothesis_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hypothesis_id",
+            "required": true,
+            "schema": {
+              "title": "Hypothesis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evidence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evidence",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/hypotheses/{hypothesis_id}/reviews": {
+      "post": {
+        "description": "Record a decision against current evidence. Approval requires an exact preview.",
+        "operationId": "review_api_profiling_hypotheses__hypothesis_id__reviews_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hypothesis_id",
+            "required": true,
+            "schema": {
+              "title": "Hypothesis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/inputs": {
+      "get": {
+        "description": "List eligible fields for a scan or the successful tables of one full profile.",
+        "operationId": "inputs_api_profiling_inputs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Table Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Profile Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InputTable"
+                  },
+                  "title": "Response Inputs Api Profiling Inputs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inputs",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/runs": {
+      "post": {
+        "description": "Queue an explicit, single-source scan. Sampled mode reads at most 1,000 rows.",
+        "operationId": "start_api_profiling_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/runs/{run_id}": {
+      "get": {
+        "description": "Inspect safe per-table or per-comparison progress.",
+        "operationId": "progress_api_profiling_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Progress",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Cancel pending work and preserve already published snapshots.",
+        "operationId": "cancel_api_profiling_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/settings": {
+      "get": {
+        "description": "Return the effective switches and maximum cost of a new run.",
+        "operationId": "settings_api_profiling_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilingSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Settings",
+        "tags": [
+          "profiling"
+        ]
+      },
+      "put": {
+        "description": "Save profiling, compilation and model controls independently.",
+        "operationId": "configure_api_profiling_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilingSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilingSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Configure",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/tables/{table_id}": {
+      "get": {
+        "description": "Return an authorized profile, preferring full coverage, and the latest attempt.",
+        "operationId": "table_api_profiling_tables__table_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Table",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/tables/{table_id}/history": {
+      "get": {
+        "description": "Return dated table attempts with changes between compatible snapshots.",
+        "operationId": "history_api_profiling_tables__table_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryEntry"
+                  },
+                  "title": "Response History Api Profiling Tables  Table Id  History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History",
+        "tags": [
+          "profiling"
+        ]
+      }
+    },
+    "/api/profiling/tables/{table_id}/relationships": {
+      "get": {
+        "description": "Read key and join measurements, optionally for one profile run.",
+        "operationId": "relationships_api_profiling_tables__table_id__relationships_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Finding"
+                  },
+                  "title": "Response Relationships Api Profiling Tables  Table Id  Relationships Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Relationships",
+        "tags": [
+          "profiling"
         ]
       }
     },

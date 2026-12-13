@@ -200,18 +200,39 @@ def _contract(
     return contract, term
 
 
-def propose_definition(
-    hypothesis_id: str, *, term_id: str, question: str, aliases: list[str] | None = None
-) -> str:
-    """Stage one immutable interpretation for review, without publishing it."""
+def preview_definition(
+    hypothesis_id: str,
+    *,
+    term_id: str,
+    question: str,
+    aliases: list[str] | None = None,
+    lock: bool = False,
+) -> Row:
+    """Build the exact interpretation without reserving a chat intent or writing it."""
     question = _phrase(question)
     aliases = [_phrase(alias) for alias in aliases or []]
     hashes = {intent_hash(q) for q in [question, *aliases]}
     if len(aliases) > 16 or len(hashes) != len(aliases) + 1:
         raise ValueError("Expected at most 16 distinct question aliases")
+    contract, _ = _contract(hypothesis_id, term_id, question, aliases, lock=lock)
+    return dict(contract=contract, definition_hash=_digest(contract))
+
+
+def propose_definition(
+    hypothesis_id: str, *, term_id: str, question: str, aliases: list[str] | None = None
+) -> str:
+    """Stage one immutable interpretation for review, without publishing it."""
     with write_transaction():
-        contract, _ = _contract(hypothesis_id, term_id, question, aliases, lock=True)
-        digest = _digest(contract)
+        preview = preview_definition(
+            hypothesis_id,
+            term_id=term_id,
+            question=question,
+            aliases=aliases,
+            lock=True,
+        )
+        contract, digest = preview["contract"], preview["definition_hash"]
+        question = contract["question"]
+        hashes = {intent_hash(q) for q in [question, *contract["aliases"]]}
         rows = store().query_write(
             insert(definition)
             .values(
