@@ -20,11 +20,20 @@ import pytest
 from sqlalchemy import select
 
 from auto_ontology.catalog.ingest import ingest_catalog
+from auto_ontology.catalog.store.provenance import (
+    SourceProperties,
+    TextSentinel,
+    record_source_assertion,
+)
 from auto_ontology.catalog.store.schemas import _column_ids_by_name, _table_ids_by_name
 from auto_ontology.connectors.postgres import PostgresDatabase
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store
 from auto_ontology.ingestion_service import config
+from auto_ontology.ingestion_service.completeness import (
+    MissingPopulation,
+    missing_populations,
+)
 from auto_ontology.ingestion_service.profiling import (
     execute_profile,
     read_profiles,
@@ -188,3 +197,114 @@ def test_sqlterrain_ordered_keys(monkeypatch: pytest.MonkeyPatch) -> None:
                 )
                 expected[table["name"], pairs] += 1
         assert fks == expected
+
+
+def test_sqlterrain_missing_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare documented meanings to separate SQL controls on the same load."""
+    with _reference("PROFILE_TEST_SQLTERRAIN_DSN", monkeypatch) as db:
+        tables = _table_ids_by_name(db.database_name)
+        columns = _column_ids_by_name(db.database_name)
+        definitions = {
+            "store_sale_line": (
+                "discount_amount",
+                SourceProperties(null_meaning="unknown"),
+            ),
+            "source_item_import": ("sku", SourceProperties(null_meaning="unresolved")),
+            "product_mapping": (
+                "valid_to",
+                SourceProperties(null_meaning="open_interval"),
+            ),
+            "store_sale_line_promotion": (
+                "promotion_code",
+                SourceProperties(
+                    blank_meaning="blank_field",
+                    sentinel=TextSentinel(value="NONE", meaning="explicit_absence"),
+                ),
+            ),
+        }
+        selected = []
+        for name, (column, properties) in definitions.items():
+            table_id = tables["warehouse", name]
+            selected.append(table_id)
+            record_source_assertion(
+                table_id,
+                column_id=columns["warehouse", name, column],
+                origin="approved_document",
+                source="SQLTerrain analyst guide",
+                revision="1.2.0",
+                properties=properties,
+            )
+        run = submit_profile(selected, requester="test", mode="full")
+        assert execute_profile(run) == "succeeded"
+        fields = {
+            c["column_id"]: c for row in read_profiles(run) for c in row["columns"]
+        }
+        interpreted = {}
+        for name, (column, _) in definitions.items():
+            col = fields[columns["warehouse", name, column]]
+            for meaning in col["interpretations"]:
+                assert meaning["origin"] == "approved_document"
+                assert meaning["unavailable_reason"] is None
+                interpreted[meaning["meaning"]] = (
+                    meaning["count"],
+                    meaning["denominator"],
+                )
+            assert "defect_count" not in col
+
+        with psycopg.connect(os.environ["PROFILE_TEST_SQLTERRAIN_DSN"]) as control:
+            control.execute("SET TRANSACTION READ ONLY")
+            control.execute("SET LOCAL search_path = warehouse")
+            for meaning, query in (
+                (
+                    "unknown",
+                    "SELECT count(*) - count(discount_amount), count(*) FROM store_sale_line",
+                ),
+                (
+                    "unresolved",
+                    "SELECT count(*) - count(sku), count(*) FROM source_item_import",
+                ),
+                (
+                    "open_interval",
+                    "SELECT count(*) - count(valid_to), count(*) FROM product_mapping",
+                ),
+                (
+                    "blank_field",
+                    "SELECT count(*) FILTER (WHERE promotion_code = ''), count(*) FROM store_sale_line_promotion",
+                ),
+                (
+                    "explicit_absence",
+                    "SELECT count(*) FILTER (WHERE promotion_code = 'NONE'), count(*) FROM store_sale_line_promotion",
+                ),
+            ):
+                assert interpreted[meaning] == control.execute(query).fetchone()
+                assert interpreted[meaning][0] > 0
+            # Test-only relationship control. The worker doesn't assume a line
+            # without a child is a retained promotion with a blank code.
+            absent, eligible = control.execute("""
+                SELECT count(*) FILTER (WHERE p.line_no IS NULL), count(*)
+                FROM store_sale_line l LEFT JOIN store_sale_line_promotion p
+                USING (source_id,store_id,till_no,trading_date,receipt_no,line_no)
+            """).fetchone()
+        promo = fields[
+            columns["warehouse", "store_sale_line_promotion", "promotion_code"]
+        ]
+        assert (
+            promo["blank_count"]
+            == promo["empty_count"]
+            == interpreted["blank_field"][0]
+        )
+        assert promo["missing_count"] == promo["blank_count"]
+        assert promo["populated_count"] >= interpreted["explicit_absence"][0]
+        assert promo["missing_populations"]["related_rows"]["denominator"] is None
+        populations = missing_populations(
+            MissingPopulation(*interpreted["blank_field"]),
+            related_rows=MissingPopulation(absent, eligible),
+        )
+        assert populations["fields"]["denominator"] == eligible - absent
+        assert populations["related_rows"]["denominator"] == eligible
+        assert absent > 0
+        end = fields[columns["warehouse", "product_mapping", "valid_to"]]
+        assert (
+            end["null_count"] == end["missing_count"] == interpreted["open_interval"][0]
+        )
+        assert {i["meaning"] for i in end["interpretations"]} == {"open_interval"}

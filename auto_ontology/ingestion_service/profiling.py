@@ -21,6 +21,7 @@ from sqlalchemy import select
 
 from auto_ontology.catalog import table_filter
 from auto_ontology.catalog.constants import TableTypes
+from auto_ontology.catalog.store.provenance import field_meanings
 from auto_ontology.connectors.connection_string_factory import build_connection_string
 from auto_ontology.connectors.postgres import PostgresDatabase, ProfileSnapshot
 from auto_ontology.connectors.registry import parse_connection_strings
@@ -48,6 +49,17 @@ class _Scope:
     eligible: dict[str, str]
     fingerprint: str
     dsn: str = field(repr=False)
+    meanings: dict[str, list[dict[str, Any]]] = field(repr=False)
+
+    def sentinels(self) -> dict[str, dict[str, str]]:
+        return {
+            column_id: {
+                a["id"]: a["properties"]["sentinel"]["value"]
+                for a in assertions
+                if "sentinel" in a["properties"]
+            }
+            for column_id, assertions in self.meanings.items()
+        }
 
 
 def _connection(database: str, stored: Any) -> tuple[str, dict[str, Any]]:
@@ -159,6 +171,7 @@ def _scope(database_id: str, table_id: str) -> _Scope:
         eligible,
         hashlib.sha256(signature.encode()).hexdigest(),
         dsn,
+        field_meanings(table_id, list(eligible.values())),
     )
 
 
@@ -229,6 +242,7 @@ def execute_profile(run_id: str) -> str:
                             mode=job["mode"],
                             columns=scope.columns,
                             eligible=scope.eligible,
+                            sentinels=scope.sentinels(),
                         )
                     else:
                         raise _Skip("unsupported_metric_version")
@@ -289,7 +303,10 @@ def read_profiles(run_id: str) -> list[dict[str, Any]]:
                 if {col["column_id"] for col in counts} != set(scope.eligible.values()):
                     raise _Skip("incomplete_profile")
                 row["columns"] = [
-                    column_measures(row["row_count"], col) for col in counts
+                    column_measures(
+                        row["row_count"], col, scope.meanings.get(col["column_id"], [])
+                    )
+                    for col in counts
                 ]
             except _Skip as exc:
                 row.update(

@@ -12,7 +12,7 @@ from datetime import date
 from typing import Any, Literal
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 
 from auto_ontology.catalog.store.schemas import _column_ids_by_name, _table_ids_by_name
@@ -22,6 +22,21 @@ from auto_ontology.dal.schema import (
     catalog_source_assertion as assertion,
 )
 from auto_ontology.dal.session import store
+
+
+class TextSentinel(BaseModel):
+    """A documented, nonblank literal. Preserve its exact spelling and padding."""
+
+    model_config = ConfigDict(extra="forbid")
+    value: str
+    meaning: Literal["explicit_absence", "not_applicable", "unknown", "unresolved"]
+
+    @field_validator("value")
+    @classmethod
+    def validate_literal(cls, value: str) -> str:
+        if not value.strip() or "\x00" in value:
+            raise ValueError("A sentinel must be a nonblank PostgreSQL text value")
+        return value
 
 
 class SourceProperties(BaseModel):
@@ -41,6 +56,11 @@ class SourceProperties(BaseModel):
     valid_from: date | None = None
     valid_until: date | None = None
     retrospective_policy: str | None = None
+    null_meaning: (
+        Literal["unknown", "unresolved", "open_interval", "not_applicable"] | None
+    ) = None
+    blank_meaning: Literal["blank_field", "unknown", "not_applicable"] | None = None
+    sentinel: TextSentinel | None = None
 
 
 def record_source_assertion(
@@ -54,6 +74,12 @@ def record_source_assertion(
 ) -> str:
     """Append a revision without overwriting other evidence or ontology fields."""
     values = properties.model_dump(mode="json", exclude_none=True)
+    if column_id is None and values.keys() & {
+        "null_meaning",
+        "blank_meaning",
+        "sentinel",
+    }:
+        raise ValueError("Missing-value assertions require a column binding")
     if (
         not values
         or not source.strip()
@@ -85,6 +111,26 @@ def record_source_assertion(
         )
         .returning(assertion.c.id)
     )[0]["id"]
+
+
+def field_meanings(
+    table_id: str, column_ids: list[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """Return only field-bound meanings, preserving conflicting revisions."""
+    result: dict[str, list[dict[str, Any]]] = {}
+    rows = store().query_read(
+        select(assertion)
+        .where(
+            assertion.c.table_id == table_id,
+            assertion.c.column_id.in_(column_ids),
+            assertion.c.origin.in_(("approved_document", "inference")),
+        )
+        .order_by(assertion.c.id)
+    )
+    for row in rows:
+        if row["properties"].keys() & {"null_meaning", "blank_meaning", "sentinel"}:
+            result.setdefault(row["column_id"], []).append(row)
+    return result
 
 
 def _ddl_assertion(

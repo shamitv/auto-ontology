@@ -6,10 +6,97 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 
-def column_measures(row_count: int, counts: dict[str, Any]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class MissingPopulation:
+    """A numerator paired with the population that could have supplied it."""
+
+    missing: int
+    denominator: int
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.missing <= self.denominator:
+            raise ValueError("Missing observations must be within the population")
+
+
+def missing_populations(
+    fields: MissingPopulation,
+    *,
+    related_rows: MissingPopulation | None = None,
+    expected_events: MissingPopulation | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Phase 4 supplies independent populations after verifying a join or calendar."""
+    result = {}
+    for name, population, reason in (
+        ("fields", fields, "empty_table"),
+        ("related_rows", related_rows, "relationship_required"),
+        ("expected_events", expected_events, "calendar_required"),
+    ):
+        result[name] = dict(
+            missing_count=population.missing if population else None,
+            denominator=population.denominator if population else None,
+            percentage=100 * population.missing / population.denominator
+            if population and population.denominator
+            else None,
+            unavailable_reason=reason
+            if not population
+            else ("empty_population" if not population.denominator else None),
+        )
+    return result
+
+
+def _interpretations(
+    counts: dict[str, Any], assertions: list[dict[str, Any]], row_count: int
+) -> list[dict[str, Any]]:
+    """Describe the evidence for each assertion without assigning a defect count."""
+    interpretations = []
+    for assertion in assertions:
+        props = assertion["properties"]
+        for basis in ("null", "blank", "sentinel"):
+            meaning = (
+                props.get("sentinel", {}).get("meaning")
+                if basis == "sentinel"
+                else props.get(f"{basis}_meaning")
+            )
+            if not meaning:
+                continue
+            reason = None
+            if basis == "sentinel":
+                key = assertion["id"]
+                count = counts["sentinel_counts"].get(key)
+                if key not in counts["sentinel_counts"]:
+                    reason = "rescan_required"
+                elif count is None:
+                    reason = "variable_text_required"
+            elif (
+                basis == "blank"
+                and counts["unavailable"].get("empty_count") == "non_text"
+            ):
+                count, reason = None, "non_text"
+            else:
+                count = counts[f"{basis}_count"]
+            interpretations.append(
+                dict(
+                    assertion_id=assertion["id"],
+                    origin=assertion["origin"],
+                    source=assertion["source"],
+                    revision=assertion["revision"],
+                    basis=basis,
+                    meaning=meaning,
+                    count=count,
+                    denominator=row_count,
+                    unavailable_reason=reason,
+                )
+            )
+    return interpretations
+
+
+def column_measures(
+    row_count: int, counts: dict[str, Any], assertions: list[dict[str, Any]]
+) -> dict[str, Any]:
     """Use all rows for completeness and only non-NULL values for cardinality."""
     unavailable = dict(counts["unavailable"])
     observed = row_count - counts["null_count"]
@@ -22,6 +109,8 @@ def column_measures(row_count: int, counts: dict[str, Any]) -> dict[str, Any]:
         missing_count=missing,
         populated_count=row_count - missing,
         repeated_count=None if distinct is None else observed - distinct,
+        interpretations=_interpretations(counts, assertions, row_count),
+        missing_populations=missing_populations(MissingPopulation(missing, row_count)),
     )
     if distinct is None:
         unavailable["repeated_count"] = unavailable["distinct_count"]

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from psycopg import sql
@@ -35,7 +35,7 @@ TABLE_SHAPE = sql.SQL("""
     JOIN pg_attribute a ON a.attrelid = c.oid
     JOIN pg_type typ ON typ.oid = a.atttypid
     JOIN pg_type base ON base.oid = coalesce(nullif(typ.typbasetype, 0), typ.oid)
-    WHERE n.nspname = %s AND c.relname = %s
+    WHERE n.nspname = $1 AND c.relname = $2
       AND c.relkind IN ('r','p') AND NOT c.relispartition
       AND n.nspname <> 'information_schema' AND left(n.nspname, 3) <> 'pg_'
       AND has_schema_privilege(n.oid, 'USAGE')
@@ -52,8 +52,9 @@ class ProfileField:
     data_type: str
     text_kind: str | None
     comparable: bool
+    sentinels: dict[str, str] = field(default_factory=dict, repr=False)
 
-    def counts(self) -> sql.Composable:
+    def counts(self, parameters: list[str]) -> sql.Composable:
         """One array per column keeps even wide tables below the target-list limit."""
         col = sql.Identifier(self.name)
         metrics = [sql.SQL("count(*) - count({})").format(col)]
@@ -75,6 +76,14 @@ class ProfileField:
                     """count(*) FILTER (WHERE {}::text COLLATE "default" ~ '^[[:space:]]*$')"""
                 ).format(col)
             )
+        if self.text_kind == "variable":
+            for literal in self.sentinels.values():
+                parameters.append(literal)
+                metrics.append(
+                    sql.SQL("count(*) FILTER (WHERE {} = {})").format(
+                        col, sql.SQL("$" + str(len(parameters)))
+                    )
+                )
         return sql.SQL("ARRAY[{}]").format(sql.SQL(", ").join(metrics))
 
     def unpack(self, values: list[int]) -> dict[str, Any]:
@@ -103,13 +112,16 @@ class ProfileField:
             empty_count=empty,
             whitespace_count=whitespace,
             unavailable=unavailable,
-            sentinel_counts={},
+            sentinel_counts={
+                assertion_id: next(counts) if self.text_kind == "variable" else None
+                for assertion_id in self.sentinels
+            },
         )
 
 
 def aggregate_query(
     relation: sql.Identifier, fields: list[ProfileField], *, mode: str, excluded: bool
-) -> tuple[sql.Composable, str | None]:
+) -> tuple[sql.Composable, tuple[str, ...], str | None]:
     """Share a single sample across all aggregates, including duplicate groups."""
     if mode not in ("full", "sampled") or not fields:
         raise ValueError("Invalid profiling population")
@@ -135,7 +147,9 @@ def aggregate_query(
             "(SELECT count(*) AS copies FROM {} GROUP BY {} HAVING count(*) > 1) AS groups)"
         ).format(population, projection)
 
-    aggregates = sql.SQL(", ").join(f.counts() for f in fields)
-    return prefix + sql.SQL("SELECT count(*), {}, {} FROM {}").format(
+    parameters: list[str] = []
+    aggregates = sql.SQL(", ").join(f.counts(parameters) for f in fields)
+    query = prefix + sql.SQL("SELECT count(*), {}, {} FROM {}").format(
         duplicate, aggregates, population
-    ), reason
+    )
+    return query, tuple(parameters), reason

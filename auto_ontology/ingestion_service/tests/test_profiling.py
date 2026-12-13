@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from auto_ontology.catalog.ingest import ingest_catalog
 from auto_ontology.catalog.store.provenance import (
     SourceProperties,
+    TextSentinel,
     record_source_assertion,
 )
 from auto_ontology.catalog.store.schemas import _column_ids_by_name, _table_ids_by_name
@@ -32,6 +33,10 @@ from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store
 from auto_ontology.infra.postgres import get_postgres_connection_string
 from auto_ontology.ingestion_service import profiling as worker
+from auto_ontology.ingestion_service.completeness import (
+    MissingPopulation,
+    missing_populations,
+)
 
 
 @pytest.fixture
@@ -424,6 +429,82 @@ def test_atomic_publication_on_bad_column(
     assert profile["failure_category"] == "publication_failed"
     assert profile["row_count"] is profile["duplicate_row_count"] is None
     assert not jobs.column_counts(run, profile["table_id"])
+
+
+def test_meanings_change_independently_of_observations(
+    source: PostgresDatabase,
+) -> None:
+    literal = "code '%$1"
+    with psycopg.connect(os.environ["CONNECTION_STRINGS"]) as conn:
+        conn.execute('CREATE TABLE indicators ("co%de" text)')
+        conn.execute(
+            "INSERT INTO indicators VALUES (NULL), (NULL), (%s), (%s), ('')",
+            (literal, literal),
+        )
+    ingest_catalog(source)
+    before = _full(source, "indicators")
+    (col,) = before["columns"]
+    assert not col["interpretations"]
+    assert col["missing_count"] == 3
+    documented = record_source_assertion(
+        before["table_id"],
+        column_id=col["column_id"],
+        origin="approved_document",
+        source="data guide",
+        revision="v1",
+        properties=SourceProperties(
+            null_meaning="open_interval",
+            sentinel=TextSentinel(value=literal, meaning="explicit_absence"),
+        ),
+    )
+    record_source_assertion(
+        before["table_id"],
+        column_id=col["column_id"],
+        origin="inference",
+        source="hypothesis",
+        revision="v2",
+        properties=SourceProperties(null_meaning="unknown"),
+    )
+    (after,) = worker.read_profiles(before["run_id"])
+    (updated,) = after["columns"]
+    assert updated["missing_count"] == col["missing_count"]
+    meanings = {m["meaning"]: m for m in updated["interpretations"]}
+    assert meanings["open_interval"]["count"] == meanings["unknown"]["count"] == 2
+    assert meanings["unknown"]["origin"] == "inference"
+    assert meanings["explicit_absence"]["unavailable_reason"] == "rescan_required"
+    assert meanings["explicit_absence"]["count"] is None
+
+    for mode in ("full", "sampled"):
+        run = worker.submit_profile([before["table_id"]], requester="test", mode=mode)
+        assert worker.execute_profile(run) == "succeeded"
+        (row,) = worker.read_profiles(run)
+        (observed,) = row["columns"]
+        assert observed["missing_count"] == observed["non_null_count"] == 3
+        assert observed["sentinel_counts"] == {documented: 2}
+        assert observed["populated_count"] == 2
+        assert literal not in str(row)
+        assert literal not in str(jobs.column_counts(run, row["table_id"]))
+    with pytest.raises(ValueError):
+        TextSentinel(value=" \t", meaning="explicit_absence")
+
+
+def test_population_denominators_are_independent() -> None:
+    field = MissingPopulation(2, 4)
+    pending = missing_populations(field)
+    assert pending["related_rows"]["denominator"] is None
+    assert pending["related_rows"]["unavailable_reason"] == "relationship_required"
+    assert pending["expected_events"]["unavailable_reason"] == "calendar_required"
+    measured = missing_populations(
+        field,
+        related_rows=MissingPopulation(6, 10),
+        expected_events=MissingPopulation(4, 20),
+    )
+    assert measured["fields"]["percentage"] == 50
+    assert measured["related_rows"]["percentage"] == 60
+    assert measured["expected_events"]["percentage"] == 20
+    assert missing_populations(MissingPopulation(0, 0))["fields"]["percentage"] is None
+    with pytest.raises(ValueError):
+        MissingPopulation(2, 1)
 
 
 def test_claim_expiry_and_idempotency(source: PostgresDatabase) -> None:

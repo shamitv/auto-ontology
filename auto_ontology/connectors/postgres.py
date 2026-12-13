@@ -57,7 +57,7 @@ class ProfileSnapshot:
         if not self._closed:
             self._conn.cancel_safe(timeout=2)
 
-    def _execute(self, query: sql.Composable, params: tuple = ()) -> psycopg.Cursor:
+    def _execute(self, query: sql.Composable, params: tuple = ()) -> psycopg.RawCursor:
         if self._closed:
             raise RuntimeError("Profiling snapshot closed")
         if self._cancelled:
@@ -75,7 +75,8 @@ class ProfileSnapshot:
         if self._cancelled:
             raise psycopg.errors.QueryCanceled()
         try:
-            cursor = self._conn.execute(query, params or None)
+            # Native $n parameters leave percent signs in quoted names intact.
+            cursor = psycopg.RawCursor(self._conn).execute(query, params or None)
         except psycopg.errors.QueryCanceled as exc:
             if "statement timeout" in str(exc):
                 raise StatementTimeout(cap) from exc
@@ -109,21 +110,26 @@ class ProfileSnapshot:
         mode: str,
         columns: list[str],
         eligible: dict[str, str],
+        sentinels: dict[str, dict[str, str]],
     ) -> dict[str, Any]:
         """Measure only eligible fields on one population in one statement."""
         snapshot_at, live = self._table_shape(schema, table, columns)
         fields = [
-            ProfileField(column_id=eligible[c["name"]], **c)
+            ProfileField(
+                column_id=eligible[c["name"]],
+                sentinels=sentinels.get(eligible[c["name"]], {}),
+                **c,
+            )
             for c in live
             if c["name"] in eligible
         ]
-        query, reason = aggregate_query(
+        query, params, reason = aggregate_query(
             sql.Identifier(schema, table),
             fields,
             mode=mode,
             excluded=len(fields) != len(live),
         )
-        total, duplicates, *values = self._one(query)
+        total, duplicates, *values = self._one(query, params)
         return dict(
             snapshot_at=snapshot_at,
             row_count=total,
