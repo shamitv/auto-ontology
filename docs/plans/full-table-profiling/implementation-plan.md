@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Phase 1 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1 and 2 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -59,7 +59,7 @@ relations, 895 columns, 51 composite primary keys and 53 composite foreign
 keys among 269 declared foreign keys. Compare the ordered members against
 the catalog. Test two different constraints between the same pair of tables.
 
-### Running Phase 1
+### Running the profiling worker
 
 Apply `alembic upgrade head` to the backend catalog. Reingest PostgreSQL
 metadata to populate ordered keys, declared types and source comments. The
@@ -91,14 +91,20 @@ prevent publication of unfinished work. A lost worker's lease expires after
 12 minutes. Submit a fresh job to retry a failed scan.
 
 The [worker tests](../../../auto_ontology/ingestion_service/tests/test_profiling.py)
-run with the normal PostgreSQL fixtures. For the two reference checks, use
+run with the normal PostgreSQL fixtures. For the [reference checks](../../../auto_ontology/ingestion_service/tests/verify_profiling_references.py), use
 a separate migrated test catalog with neither source registered. Set
 `PROFILE_TEST_CHINOOK_DSN` and `PROFILE_TEST_SQLTERRAIN_DSN` to SELECT-only
-PostgreSQL URLs for Chinook and the SQLTerrain 1.2 warehouse. Set
+PostgreSQL URLs for Chinook and a static SQLTerrain 1.2 small warehouse. Set
 `PROFILE_TEST_SQLTERRAIN_CATALOG` to the analyst `catalog.json` path. Run
 `pytest auto_ontology/ingestion_service/tests/verify_profiling_references.py`.
 
 ## Phase 2. Measure completeness and cardinality
+
+**Available internally.** New requests use metric version 2. The
+[PostgreSQL aggregates](../../../auto_ontology/connectors/postgres_profiling.py)
+share one bounded sample or a full repeatable-read snapshot. Version 1
+requests and history retain row counts only. Run a new profile for column
+metrics.
 
 1. Generate grouped aggregate SQL for the [missing-value and distinct-count
    rules](design-choices.md#how-to-count-missing-and-repeated-values).
@@ -121,6 +127,39 @@ count against independent SQL over the same fixture. In SQLTerrain, locate
 unknown discounts and unresolved imports. Count blank promotion fields and
 explicit reports of no promotion separately. Verify that open interval ends
 do not become automatic defects.
+
+### Reading completeness results
+
+`read_profiles(run_id)` returns the table's `row_count`, `duplicate_row_count`
+and a `columns` list. Each column carries the measured counts and
+[derived percentages](../../../auto_ontology/ingestion_service/completeness.py).
+For example, `missing_percentage` uses all examined rows. The
+`distinct_percentage` denominator excludes NULLs and includes blanks.
+`repeated_count` counts copies after the first occurrence of each non-NULL
+value. No uniqueness flags or existing samples are modified.
+
+Check the column's `unavailable` map and the table's
+`duplicate_unavailable_reason` before interpreting an absent measure.
+Fixed-width character fields expose the combined blank count because
+padding erases the difference between empty and whitespace-only input.
+Restricting a column removes its historical counts and the table's
+dependent duplicate counts. New profiles omit restricted fields.
+
+Use `record_source_assertion` with a column ID, origin, source and revision
+to attach `SourceProperties`. For example, the SQLTerrain analyst guide
+supports `null_meaning="open_interval"` on `product_mapping.valid_to` and
+`sentinel=TextSentinel(value="NONE", meaning="explicit_absence")` on
+`store_sale_line_promotion.promotion_code`. The worker returns
+`interpretations` separately from observed counts. A new text sentinel
+requires another scan. A new interpretation of NULLs can use existing
+counts. Conflicting interpretations retain their own origins and revisions.
+
+`missing_populations` uses the observed field population for a blank code.
+Counts of absent child rows and missing events stay unavailable until a
+verified relationship or calendar supplies its own denominator in Phase 4.
+The reference checks recompute all counts for 201 tables and 895 columns
+using independent SQL, including a separate left join for absent promotion
+records.
 
 ## Phase 3. Add distributions and type-specific statistics
 

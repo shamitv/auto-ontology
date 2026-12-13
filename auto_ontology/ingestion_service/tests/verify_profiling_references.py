@@ -308,3 +308,72 @@ def test_sqlterrain_missing_values(monkeypatch: pytest.MonkeyPatch) -> None:
             end["null_count"] == end["missing_count"] == interpreted["open_interval"][0]
         )
         assert {i["meaning"] for i in end["interpretations"]} == {"open_interval"}
+
+
+def test_sqlterrain_all_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Recompute every field independently from frequency groups on a static load."""
+    with _reference("PROFILE_TEST_SQLTERRAIN_DSN", monkeypatch) as db:
+        tables = _table_ids_by_name(db.database_name)
+        columns = _column_ids_by_name(db.database_name)
+        run = submit_profile(list(tables.values()), requester="test", mode="full")
+        assert execute_profile(run) == "succeeded"
+        profiles = {row["table_id"]: row for row in read_profiles(run)}
+        assert len(profiles) == len(tables) == 201
+        tested = set()
+        with psycopg.connect(os.environ["PROFILE_TEST_SQLTERRAIN_DSN"]) as control:
+            control.execute(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+            )
+            control.execute("SET LOCAL statement_timeout = '120s'")
+            for (schema, table), table_id in tables.items():
+                relation = sql.Identifier(schema, table)
+                profile = profiles[table_id]
+                total, unique = control.execute(
+                    sql.SQL(
+                        "SELECT count(*), (SELECT count(*) FROM (SELECT DISTINCT * FROM {}) d) FROM {}"
+                    ).format(relation, relation)
+                ).fetchone()
+                assert profile["row_count"] == total, table
+                assert profile["duplicate_row_count"] == total - unique, table
+                for col in profile["columns"]:
+                    name = col["name"]
+                    assert col["column_id"] == columns[schema, table, name]
+                    tested.add(col["column_id"])
+                    # The reference schema uses variable-width text exclusively.
+                    # Compare with explicit trim characters instead of a regex.
+                    text = col["data_type"] == "text"
+                    blanks = (
+                        sql.SQL(r"""
+                        coalesce(sum(n) FILTER (WHERE v=''),0),
+                        coalesce(sum(n) FILTER (WHERE v<>'' AND btrim(v,E' \n\t\r\f\013')=''),0)
+                    """)
+                        if text
+                        else sql.SQL("NULL, NULL")
+                    )
+                    nulls, valid, distinct, repeated, empty, whitespace = (
+                        control.execute(
+                            sql.SQL("""
+                            WITH frequencies AS (SELECT {} AS v, count(*) AS n FROM {} GROUP BY 1)
+                            SELECT coalesce(sum(n) FILTER (WHERE v IS NULL),0),
+                                   coalesce(sum(n) FILTER (WHERE v IS NOT NULL),0),
+                                   count(v), coalesce(sum(n-1) FILTER (WHERE v IS NOT NULL),0),
+                                   {}
+                            FROM frequencies
+                        """).format(sql.Identifier(name), relation, blanks)
+                        ).fetchone()
+                    )
+                    blank = empty + whitespace if text else 0
+                    expected = dict(
+                        null_count=nulls,
+                        non_null_count=valid,
+                        distinct_count=distinct,
+                        repeated_count=repeated,
+                        empty_count=empty,
+                        whitespace_count=whitespace,
+                        blank_count=blank,
+                        missing_count=nulls + blank,
+                        populated_count=valid - blank,
+                    )
+                    assert {k: col[k] for k in expected} == expected, (table, name)
+        assert tested == set(columns.values())
+        assert len(tested) == 895
