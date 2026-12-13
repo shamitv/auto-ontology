@@ -68,6 +68,12 @@ def validate_statistics(row_count: int, col: dict[str, Any]) -> None:
         _check(frequencies is None)
     if "numeric" in stats:
         validate_numeric(stats["numeric"], observed)
+        numeric = stats["numeric"]
+        if tails := numeric.get("outliers"):
+            if tails["unavailable_reason"]:
+                _check(tails["count"] is None)
+            else:
+                _check(_count(tails["count"], numeric["finite_count"]))
     if "text" in stats:
         text = stats["text"]
         _check(all(_count(text[k], observed) for k in TEXT_PATTERNS))

@@ -89,6 +89,24 @@ def test_numeric_distribution_and_exact_amounts(source: PostgresDatabase) -> Non
     )
 
 
+def test_full_scan_detects_rare_outlier(source: PostgresDatabase) -> None:
+    full = _scan(
+        source,
+        """
+        CREATE TABLE observations AS
+        SELECT i AS x, 42 AS constant FROM generate_series(1,1000) i
+        UNION ALL VALUES (1000000,42)
+    """,
+    )
+    assert full["x"]["statistics"]["numeric"]["outliers"]["count"] == 1
+    assert (
+        full["constant"]["statistics"]["numeric"]["outliers"]["unavailable_reason"]
+        == "zero_iqr"
+    )
+    sample = _scan(source, "SELECT 1", sampled=True)
+    assert sample["x"]["statistics"]["numeric"]["outliers"]["count"] == 0
+
+
 def test_each_bin_against_independent_decimal_ranges(source: PostgresDatabase) -> None:
     cols = _scan(
         source,

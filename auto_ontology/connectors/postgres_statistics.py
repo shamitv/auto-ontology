@@ -174,6 +174,26 @@ def numeric_query(inputs: sql.Composable, keys: tuple[str, ...] = ()) -> sql.Com
     )
 
 
+def _with_outliers(inputs: sql.Composable) -> sql.Composable:
+    """Count tails on the same population as the exact interpolated quartiles."""
+    return sql.SQL("""
+        WITH measured AS MATERIALIZED ({inputs}),
+        quartiles AS (SELECT numeric_stats AS stats FROM ({stats}) summary),
+        bounds AS (
+            SELECT stats, (stats->>'p25')::numeric AS q1, (stats->>'p75')::numeric AS q3
+            FROM quartiles
+        )
+        SELECT stats || jsonb_build_object('outliers', jsonb_build_object(
+            'version', 1, 'iqr_multiplier', '1.5',
+            'unavailable_reason', CASE WHEN (stats->>'finite_count')::bigint < 4
+                THEN 'too_few_finite' WHEN q1 = q3 THEN 'zero_iqr' END,
+            'count', CASE WHEN (stats->>'finite_count')::bigint >= 4 AND q1 < q3
+                THEN (SELECT count(*) FROM measured
+                      WHERE v < q1 - 1.5 * (q3-q1) OR v > q3 + 1.5 * (q3-q1)) END
+        )) FROM bounds
+    """).format(inputs=inputs, stats=numeric_query(sql.SQL("SELECT * FROM measured")))
+
+
 def distribution(
     col: sql.Identifier,
     population: sql.Composable,
@@ -203,7 +223,7 @@ def distribution(
                     'zero_count', count(*) FILTER (WHERE v = 0)
                 ) FROM ({inputs}) physical
             ) END
-        """).format(guard=unit_guard, summary=numeric_query(inputs), inputs=inputs)
+        """).format(guard=unit_guard, summary=_with_outliers(inputs), inputs=inputs)
         )
     elif kind in ("variable", "padded"):
         measures.append(sql.SQL("'text', {}").format(_text(col)))
