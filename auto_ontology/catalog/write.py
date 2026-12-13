@@ -18,6 +18,7 @@ from auto_ontology.catalog.store.indexes import add_indices
 from concurrent.futures import ThreadPoolExecutor
 from auto_ontology.catalog.parsers import schemas_parser
 from auto_ontology.catalog.sql_parse import populate_queries
+from auto_ontology.catalog.store.provenance import replace_schema_evidence
 from auto_ontology.catalog.store.schemas import (
     get_schemas_ids_and_names,
     add_fks,
@@ -48,11 +49,15 @@ def populate_tabular_data(data, num_workers, dialect):
 
     all_schemas = populate_db(tables_df, columns_df, database, num_workers)
 
-    if "fks" in data:
-        populate_fks(fks=data["fks"], database_name=database)
-
-    if "pks" in data:
-        populate_pks(pks=data["pks"], database_name=database)
+    with write_transaction():
+        if "fks" in data:
+            populate_fks(fks=data["fks"], database_name=database)
+        if "pks" in data:
+            populate_pks(pks=data["pks"], database_name=database)
+        if "source_fields" in data:
+            replace_schema_evidence(
+                database, data["source_fields"], data["pks"], data["fks"]
+            )
 
     if "queries" in data:
         populate_queries(all_schemas, data["queries"], num_workers, [dialect])

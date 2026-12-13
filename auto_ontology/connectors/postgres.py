@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import time
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
 from typing import Optional
 
 import pandas as pd
 import psycopg
+from psycopg import sql
 from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 
@@ -29,6 +33,93 @@ def _fetch_frame(
         rows = cur.fetchall()
         columns = [column[0] for column in cur.description]
     return pd.DataFrame(rows, columns=columns)
+
+
+class ProfileSnapshot:
+    """Bounded aggregate reads on one connection, including comparison controls."""
+
+    def __init__(
+        self, conn: psycopg.Connection, deadline: float, statements: int
+    ) -> None:
+        self._conn = conn
+        self._deadline = deadline
+        self._remaining = statements
+        self._cancelled = False
+        self._closed = False
+
+    def cancel(self) -> None:
+        self._cancelled = True
+        if not self._closed:
+            self._conn.cancel_safe(timeout=2)
+
+    def _execute(self, query: sql.Composable, params: tuple = ()) -> psycopg.Cursor:
+        if self._closed:
+            raise RuntimeError("Profiling snapshot closed")
+        if self._cancelled:
+            raise psycopg.errors.QueryCanceled()
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0 or self._remaining <= 0:
+            raise TimeoutError("Profiling budget exhausted")
+        self._remaining -= 1
+        cap = min(120, remaining)
+        self._conn.execute(
+            sql.SQL("SET LOCAL statement_timeout = {}").format(
+                sql.Literal(max(1, int(cap * 1000)))
+            )
+        )
+        if self._cancelled:
+            raise psycopg.errors.QueryCanceled()
+        try:
+            cursor = self._conn.execute(query, params)
+        except psycopg.errors.QueryCanceled as exc:
+            if "statement timeout" in str(exc):
+                raise StatementTimeout(cap) from exc
+            raise
+        if time.monotonic() >= self._deadline:
+            raise TimeoutError("Profiling deadline exceeded")
+        return cursor
+
+    def _one(self, query: sql.Composable, params: tuple = ()) -> tuple:
+        row = self._execute(query, params).fetchone()
+        if row is None:
+            raise LookupError("Source table unavailable")
+        return row
+
+    def count_rows(
+        self, schema: str, table: str, *, mode: str, columns: list[str]
+    ) -> tuple[datetime, int]:
+        """Validate live metadata, then count visible rows without projecting values."""
+        if mode not in ("full", "sampled"):
+            raise ValueError("Invalid coverage")
+        relation = sql.Identifier(schema, table)
+        # Prevent a concurrent DROP or rename between validation and the count.
+        self._execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(relation))
+        snapshot_at, live = self._one(
+            sql.SQL("""
+                SELECT transaction_timestamp(), array_agg(a.attname ORDER BY a.attnum)
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_attribute a ON a.attrelid = c.oid
+                WHERE n.nspname = %s AND c.relname = %s
+                  AND c.relkind IN ('r','p') AND NOT c.relispartition
+                  AND n.nspname <> 'information_schema' AND left(n.nspname, 3) <> 'pg_'
+                  AND has_schema_privilege(n.oid, 'USAGE')
+                  AND has_table_privilege(c.oid, 'SELECT')
+                  AND a.attnum > 0 AND NOT a.attisdropped
+                GROUP BY c.oid
+            """),
+            (schema, table),
+        )
+        if columns != live:
+            raise LookupError("Source schema changed")
+        if mode == "sampled":
+            statement = sql.SQL(
+                "WITH sampled AS MATERIALIZED (SELECT 1 FROM {} LIMIT 1000) "
+                "SELECT count(*) FROM sampled"
+            )
+        else:
+            statement = sql.SQL("SELECT count(*) FROM {}")
+        return snapshot_at, self._one(statement.format(relation))[0]
 
 
 class PostgresDatabase(SQLDatabase):
@@ -88,6 +179,26 @@ class PostgresDatabase(SQLDatabase):
     # ------------------------------------------------------------------
     # Execution
     # ------------------------------------------------------------------
+
+    @contextmanager
+    def profiling_snapshot(
+        self, *, timeout_s: float = 600, statements: int = 100
+    ) -> Iterator[ProfileSnapshot]:
+        """Use one read-only MVCC snapshot for a table or an entire comparison."""
+        if not 0 < timeout_s <= 600 or not 0 < statements <= 100:
+            raise ValueError("Invalid profiling budget")
+        deadline = time.monotonic() + timeout_s
+        with (
+            self._pool.connection(timeout=min(timeout_s, 30)) as conn,
+            conn.transaction(),
+        ):
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            conn.execute("SET LOCAL search_path = pg_catalog")
+            snapshot = ProfileSnapshot(conn, deadline, statements)
+            try:
+                yield snapshot
+            finally:
+                snapshot._closed = True
 
     def execute(
         self,
@@ -215,6 +326,14 @@ class PostgresDatabase(SQLDatabase):
                 c.relname                        AS table_name,
                 a.attname                        AS column_name,
                 format_type(a.atttypid, NULL)    AS data_type,
+                obj_description(c.oid, 'pg_class') AS source_table_comment,
+                jsonb_strip_nulls(jsonb_build_object(
+                    'declared_type', format_type(a.atttypid, a.atttypmod),
+                    'description', col_description(c.oid, a.attnum),
+                    'decimal_scale', CASE WHEN a.atttypid = 'numeric'::regtype
+                        THEN information_schema._pg_numeric_scale(a.atttypid, a.atttypmod)
+                    END
+                ))                               AS source_properties,
                 NOT a.attnotnull                 AS is_nullable,
                 row_number() OVER (
                     PARTITION BY c.oid ORDER BY a.attnum
@@ -269,19 +388,23 @@ class PostgresDatabase(SQLDatabase):
         """)
 
     def get_pks(self) -> pd.DataFrame:
+        # information_schema.table_constraints hides keys from SELECT-only roles.
         return self.execute("""
             SELECT
-                kcu.table_schema         AS table_schema,
-                kcu.table_name           AS table_name,
-                kcu.column_name          AS column_name,
-                kcu.ordinal_position     AS ordinal_position
-            FROM information_schema.table_constraints tc
-            JOIN information_schema.key_column_usage kcu
-              ON tc.constraint_name = kcu.constraint_name
-             AND tc.table_schema    = kcu.table_schema
-            WHERE tc.constraint_type = 'PRIMARY KEY'
-              AND tc.table_schema NOT IN ('pg_catalog', 'information_schema')
-            ORDER BY kcu.table_schema, kcu.table_name, kcu.ordinal_position
+                ns.nspname AS table_schema,
+                src.relname AS table_name,
+                col.attname AS column_name,
+                key.pos AS ordinal_position,
+                con.conname AS constraint_name
+            FROM pg_constraint con
+            CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS key(attnum, pos)
+            JOIN pg_class src ON src.oid = con.conrelid
+            JOIN pg_namespace ns ON ns.oid = src.relnamespace
+            JOIN pg_attribute col ON col.attrelid = con.conrelid AND col.attnum = key.attnum
+            WHERE con.contype = 'p'
+              AND ns.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND has_table_privilege(src.oid, 'SELECT')
+            ORDER BY table_schema, table_name, ordinal_position
         """)
 
     def get_fks(self) -> pd.DataFrame:
@@ -311,10 +434,12 @@ class PostgresDatabase(SQLDatabase):
                 src_col.attname  AS column_name,
                 ref_ns.nspname   AS referenced_schema,
                 ref.relname      AS referenced_table,
-                ref_col.attname  AS referenced_column
+                ref_col.attname  AS referenced_column,
+                con.conname      AS constraint_name,
+                key.pos          AS ordinal_position
             FROM pg_constraint con
             CROSS JOIN LATERAL unnest(con.conkey, con.confkey)
-                AS key(src_attnum, ref_attnum)
+                WITH ORDINALITY AS key(src_attnum, ref_attnum, pos)
             JOIN pg_class src         ON src.oid = con.conrelid
             JOIN pg_namespace src_ns  ON src_ns.oid = src.relnamespace
             JOIN pg_attribute src_col ON src_col.attrelid = con.conrelid
@@ -325,6 +450,8 @@ class PostgresDatabase(SQLDatabase):
                                      AND ref_col.attnum = key.ref_attnum
             WHERE con.contype = 'f'
               AND src_ns.nspname NOT IN ('pg_catalog', 'information_schema')
+              AND has_table_privilege(src.oid, 'SELECT')
+              AND has_table_privilege(ref.oid, 'SELECT')
             ORDER BY table_schema, table_name, column_name,
                      referenced_schema, referenced_table, referenced_column
         """)

@@ -1,0 +1,215 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES.
+# All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Durable job state for explicitly requested profiles. No source I/O here."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any, Literal
+
+from sqlalchemy import func, select
+
+from auto_ontology.dal.schema import (
+    catalog_database,
+    catalog_schema,
+    catalog_table,
+    profiling_run as run,
+    table_profile as profile,
+)
+from auto_ontology.dal.session import store, write_transaction
+
+# One ten-minute table plus source connection setup and publication.
+_LEASE = timedelta(minutes=12)
+
+
+def submit_profile(
+    table_ids: list[str],
+    *,
+    mode: Literal["sampled", "full"] = "sampled",
+    requester: str,
+) -> str:
+    """Queue explicit catalog IDs. Reject mixed sources before issuing any SQL there."""
+    if not table_ids or len(set(table_ids)) != len(table_ids) or not requester.strip():
+        raise ValueError("Expected distinct table IDs and a requester")
+    if mode not in ("full", "sampled"):
+        raise ValueError("Invalid profiling mode")
+    with write_transaction():
+        rows = store().query_read(
+            select(catalog_schema.c.database_id)
+            .select_from(catalog_table.join(catalog_schema))
+            .where(catalog_table.c.id.in_(table_ids))
+        )
+        if len(rows) != len(table_ids) or len({r["database_id"] for r in rows}) != 1:
+            raise ValueError("Expected catalog tables from one database")
+        run_id = store().query_write(
+            run.insert()
+            .values(
+                database_id=rows[0]["database_id"],
+                table_ids=table_ids,
+                requester=requester,
+                mode=mode,
+                metric_version=1,
+            )
+            .returning(run.c.id)
+        )[0]["id"]
+        store().query_write(
+            profile.insert().values(
+                [dict(run_id=run_id, table_id=table_id) for table_id in table_ids]
+            )
+        )
+        return run_id
+
+
+def _finish(run_id: str, status: str, reason: str | None = None) -> None:
+    if reason:
+        store().query_write(
+            profile.update()
+            .where(
+                profile.c.run_id == run_id, profile.c.status.in_(("queued", "running"))
+            )
+            .values(status=status, failure_category=reason)
+        )
+    store().query_write(
+        run.update()
+        .where(run.c.id == run_id)
+        .values(
+            status=status,
+            finished_at=func.clock_timestamp(),
+            lease_until=None,
+            cancel_requested=status == "cancelled",
+        )
+    )
+
+
+def _locked(run_id: str) -> dict[str, Any]:
+    rows = store().query_write(
+        select(run, (run.c.lease_until <= func.clock_timestamp()).label("expired"))
+        .where(run.c.id == run_id)
+        .with_for_update()
+    )
+    if not rows:
+        raise LookupError("Unknown profile run")
+    row = rows[0]
+    if row["status"] == "running" and row["expired"]:
+        row["status"] = "cancelled" if row["cancel_requested"] else "failed"
+        _finish(run_id, row["status"], "lease_expired")
+    return row
+
+
+def claim_run(run_id: str) -> dict[str, Any] | None:
+    """Serialize claims on the database row, including recovery after worker loss."""
+    with write_transaction():
+        databases = store().query_write(
+            select(catalog_database.c.id)
+            .join(run)
+            .where(run.c.id == run_id)
+            .with_for_update(of=catalog_database)
+        )
+        if not databases:
+            raise LookupError("Unknown profile run")
+        active = store().query_read(
+            select(run.c.id).where(
+                run.c.database_id == databases[0]["id"],
+                run.c.status == "running",
+            )
+        )
+        if active and _locked(active[0]["id"])["status"] == "running":
+            return None
+        if _locked(run_id)["status"] != "queued":
+            return None
+        return store().query_write(
+            run.update()
+            .where(run.c.id == run_id)
+            .values(
+                status="running",
+                started_at=func.clock_timestamp(),
+                lease_until=func.clock_timestamp() + _LEASE,
+            )
+            .returning(run)
+        )[0]
+
+
+def cancel_run(run_id: str) -> bool:
+    with write_transaction():
+        job = _locked(run_id)
+        if job["status"] == "queued":
+            _finish(run_id, "cancelled", "cancelled")
+        elif job["status"] == "running":
+            # Keep the exclusive claim until the worker releases its snapshot.
+            store().query_write(
+                run.update().where(run.c.id == run_id).values(cancel_requested=True)
+            )
+        else:
+            return False
+        return True
+
+
+def can_dispatch(run_id: str) -> bool:
+    with write_transaction():
+        job = _locked(run_id)
+        return job["status"] == "running" and not job["cancel_requested"]
+
+
+def begin_table(run_id: str, table_id: str) -> bool:
+    with write_transaction():
+        if not can_dispatch(run_id):
+            return False
+        store().query_write(
+            run.update()
+            .where(run.c.id == run_id)
+            .values(lease_until=func.clock_timestamp() + _LEASE)
+        )
+        return bool(
+            store().query_write(
+                profile.update()
+                .where(
+                    profile.c.run_id == run_id,
+                    profile.c.table_id == table_id,
+                    profile.c.status == "queued",
+                )
+                .values(status="running")
+                .returning(profile.c.table_id)
+            )
+        )
+
+
+def publish_table(run_id: str, table_id: str, **result: Any) -> None:
+    """The run lock fences cancellation and late results from an expired worker."""
+    with write_transaction():
+        if not can_dispatch(run_id):
+            return
+        store().query_write(
+            profile.update()
+            .where(
+                profile.c.run_id == run_id,
+                profile.c.table_id == table_id,
+                profile.c.status == "running",
+            )
+            .values(**result)
+        )
+
+
+def finish_run(run_id: str) -> None:
+    with write_transaction():
+        job = _locked(run_id)
+        if job["status"] != "running":
+            return
+        if job["cancel_requested"]:
+            _finish(run_id, "cancelled", "cancelled")
+            return
+        completed = store().query_read(
+            select(profile.c.table_id).where(
+                profile.c.run_id == run_id, profile.c.status == "succeeded"
+            )
+        )
+        if len(completed) == len(job["table_ids"]):
+            _finish(run_id, "succeeded")
+        else:
+            _finish(run_id, "partial" if completed else "failed")
+
+
+def run_status(run_id: str) -> str:
+    with write_transaction():
+        return _locked(run_id)["status"]

@@ -106,6 +106,18 @@ def data_for_populate_tabular(connector: "SQLDatabase") -> dict[str, Any]:
     """Build the ``data`` dict ``populate_tabular_data()`` expects."""
     tables, columns, views, queries, pks, fks = create_dataframe(connector)
     tables = normalize_tables(tables)
+    source_fields = None
+    if columns is not None and "source_properties" in columns:
+        source_fields = columns[
+            [
+                "table_schema",
+                "table_name",
+                "column_name",
+                "source_properties",
+                "source_table_comment",
+            ]
+        ]
+        columns = columns.drop(columns=["source_properties", "source_table_comment"])
     columns = normalize_columns(columns)
     data = {
         "database_name": connector.database_name,
@@ -116,6 +128,8 @@ def data_for_populate_tabular(connector: "SQLDatabase") -> dict[str, Any]:
         "fks": fks,
         "queries": queries,
     }
+    if source_fields is not None:
+        data["source_fields"] = source_fields
     return data
 
 

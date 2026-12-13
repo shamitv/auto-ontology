@@ -154,6 +154,16 @@
     "list_pql_analyses": "(*, search: 'str | None' = None, skip: 'int' = 0, limit: 'int | None' = None) -> 'list[dict[str, Any]]'",
     "upsert_pql_analysis_node": "(analysis_id: 'str', name: 'str', description: 'str', pql: 'str') -> 'None'"
   },
+  "profiling": {
+    "begin_table": "(run_id: 'str', table_id: 'str') -> 'bool'",
+    "can_dispatch": "(run_id: 'str') -> 'bool'",
+    "cancel_run": "(run_id: 'str') -> 'bool'",
+    "claim_run": "(run_id: 'str') -> 'dict[str, Any] | None'",
+    "finish_run": "(run_id: 'str') -> 'None'",
+    "publish_table": "(run_id: 'str', table_id: 'str', **result: 'Any') -> 'None'",
+    "run_status": "(run_id: 'str') -> 'str'",
+    "submit_profile": "(table_ids: 'list[str]', *, mode: \"Literal['sampled', 'full']\" = 'sampled', requester: 'str') -> 'str'"
+  },
   "reset": {
     "ResetResult": "class(object)",
     "delete_all_data": "(database_name: 'str | None' = None) -> 'ResetResult'",

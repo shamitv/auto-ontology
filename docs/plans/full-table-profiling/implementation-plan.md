@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Proposed implementation · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phase 1 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -27,6 +27,11 @@ and [logical catalog](https://github.com/shamitv/SQLTerrain/blob/13ba4446c352c5c
 Keep benchmark solutions and scoring inputs outside the application.
 
 ## Phase 1. Build the profiling worker and catalog
+
+**Available internally.** The [worker](../../../auto_ontology/ingestion_service/profiling.py)
+counts rows on explicitly selected PostgreSQL base tables. It runs independently
+of semantic compilation. There is no schedule, public endpoint or dashboard in
+this phase. Column metrics start in Phase 2.
 
 1. Add the [profile records](architecture.md#catalog-and-job-lifecycle) to
    the backend catalog with an additive Alembic migration. Record run status,
@@ -53,6 +58,45 @@ its 1,000 rows as a sample. Load the SQLTerrain catalog and verify 201
 relations, 895 columns, 51 composite primary keys and 53 composite foreign
 keys among 269 declared foreign keys. Compare the ordered members against
 the catalog. Test two different constraints between the same pair of tables.
+
+### Running Phase 1
+
+Apply `alembic upgrade head` to the backend catalog. Reingest PostgreSQL
+metadata to populate ordered keys, declared types and source comments. The
+migration leaves existing terms and column samples intact. Use the
+[source assertion writer](../../../auto_ontology/catalog/store/provenance.py)
+to bind approved documentation or inferences to a catalog table or column.
+Supply the source, revision and explicit properties such as grain, units,
+time zone or key role. Refreshing schema metadata preserves these assertions.
+
+In the ingestion service environment, use catalog table IDs from one database
+and identify the caller. This example requests full coverage.
+
+```python
+from auto_ontology.ingestion_service.profiling import (
+    execute_profile, read_profiles, submit_profile,
+)
+
+run_id = submit_profile(table_ids, mode="full", requester=operator_id)
+status = execute_profile(run_id)
+profiles = read_profiles(run_id)
+```
+
+Omit `mode` for a sample of up to 1,000 rows. Each result includes its mode,
+snapshot time and metric version. A busy database leaves the job queued.
+Call `execute_profile(run_id)` again when the active run ends. Use
+`cancel_profile(run_id)` to stop work. The worker can interrupt its own
+active PostgreSQL query. A different process can request cancellation and
+prevent publication of unfinished work. A lost worker's lease expires after
+12 minutes. Submit a fresh job to retry a failed scan.
+
+The [worker tests](../../../auto_ontology/ingestion_service/tests/test_profiling.py)
+run with the normal PostgreSQL fixtures. For the two reference checks, use
+a separate migrated test catalog with neither source registered. Set
+`PROFILE_TEST_CHINOOK_DSN` and `PROFILE_TEST_SQLTERRAIN_DSN` to SELECT-only
+PostgreSQL URLs for Chinook and the SQLTerrain 1.2 warehouse. Set
+`PROFILE_TEST_SQLTERRAIN_CATALOG` to the analyst `catalog.json` path. Run
+`pytest auto_ontology/ingestion_service/tests/verify_profiling_references.py`.
 
 ## Phase 2. Measure completeness and cardinality
 

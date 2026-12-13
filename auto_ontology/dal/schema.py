@@ -336,6 +336,131 @@ column__foreign_key = Table(
 )
 
 
+# Constraint names are local to a table. Preserve the declared order and
+# pairing independently of the flattened edges used by existing readers.
+catalog_key_member = Table(
+    "catalog_key_member",
+    METADATA,
+    Column(
+        "table_id",
+        Text,
+        ForeignKey(catalog_table.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("constraint_name", Text, primary_key=True),
+    Column("kind", Text, primary_key=True),
+    Column("ordinal_position", Integer, primary_key=True),
+    Column(
+        "column_id",
+        Text,
+        ForeignKey(catalog_column.c.id, ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "target_column_id", Text, ForeignKey(catalog_column.c.id, ondelete="CASCADE")
+    ),
+    CheckConstraint(
+        "(kind = 'primary' AND target_column_id IS NULL) OR "
+        "(kind = 'foreign' AND target_column_id IS NOT NULL)",
+        name="ck_key_member_target",
+    ),
+)
+
+# Keep source assertions separate from curated descriptions and from each
+# other. A document can disagree with the DDL or another document.
+catalog_source_assertion = Table(
+    "catalog_source_assertion",
+    METADATA,
+    _id(),
+    Column(
+        "table_id",
+        Text,
+        ForeignKey(catalog_table.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("column_id", Text, ForeignKey(catalog_column.c.id, ondelete="CASCADE")),
+    Column("origin", Text, nullable=False),
+    Column("source", Text, nullable=False),
+    Column("revision", Text, nullable=False),
+    Column("properties", JSONB, nullable=False),
+    CheckConstraint(
+        "origin IN ('schema','approved_document','inference')",
+        name="ck_assertion_origin",
+    ),
+)
+
+profiling_run = Table(
+    "profiling_run",
+    METADATA,
+    _id(),
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("table_ids", ARRAY(Text), nullable=False),
+    Column("requester", Text, nullable=False),
+    Column("mode", Text, nullable=False),
+    Column("metric_version", Integer, nullable=False),
+    Column("status", Text, nullable=False, server_default="queued"),
+    Column(
+        "requested_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+    Column("started_at", DateTime(timezone=True)),
+    Column("finished_at", DateTime(timezone=True)),
+    Column("lease_until", DateTime(timezone=True)),
+    Column("cancel_requested", Boolean, nullable=False, server_default=text("false")),
+    CheckConstraint("mode IN ('sampled','full')", name="ck_profiling_mode"),
+    CheckConstraint(
+        "status IN ('queued','running','succeeded','partial','failed','cancelled')",
+        name="ck_profiling_status",
+    ),
+    Index(
+        "uq_profiling_active_database",
+        "database_id",
+        unique=True,
+        postgresql_where=text("status = 'running'"),
+    ),
+)
+
+table_profile = Table(
+    "table_profile",
+    METADATA,
+    Column(
+        "run_id",
+        Text,
+        ForeignKey(profiling_run.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "table_id",
+        Text,
+        ForeignKey(catalog_table.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("status", Text, nullable=False, server_default="queued"),
+    Column("fingerprint", Text),
+    Column("snapshot_at", DateTime(timezone=True)),
+    Column("row_count", BigInteger),
+    Column("failure_category", Text),
+    CheckConstraint(
+        "status IN ('queued','running','succeeded','skipped','failed','cancelled')",
+        name="ck_table_profile_status",
+    ),
+    CheckConstraint(
+        "(status = 'succeeded' AND row_count IS NOT NULL AND row_count >= 0 "
+        "AND snapshot_at IS NOT NULL AND fingerprint IS NOT NULL) OR "
+        "(status <> 'succeeded' AND row_count IS NULL)",
+        name="ck_table_profile_coverage",
+    ),
+)
+
+
 # JOIN / UNION: Column <-> Column, carrying the statements that observed them.
 #
 # Distinct from `table__join` below, and both are real. This one is written by
@@ -1801,6 +1926,10 @@ __all__ = [
     "column__semantic_fk",
     "column_attribute__term",
     "column__foreign_key",
+    "catalog_key_member",
+    "catalog_source_assertion",
+    "profiling_run",
+    "table_profile",
     "custom_analysis",
     "custom_analysis__sql",
     "pql_analysis",
