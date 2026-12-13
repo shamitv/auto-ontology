@@ -15,7 +15,10 @@ Columns = Annotated[list[str], Field(min_length=1, max_length=12)]
 
 class Request(BaseModel):
     model_config = ConfigDict(
-        extra="forbid", str_min_length=1, str_strip_whitespace=True
+        extra="forbid",
+        str_min_length=1,
+        str_strip_whitespace=True,
+        revalidate_instances="always",
     )
 
 
@@ -48,6 +51,8 @@ class Side(Request):
             raise ValueError("Duplicate key member")
         if self.amount and not (self.unit or self.unit_column):
             raise ValueError("A measure needs its unit")
+        if self.unit and self.unit_column:
+            raise ValueError("Choose either a fixed unit or a unit binding")
         return self
 
 

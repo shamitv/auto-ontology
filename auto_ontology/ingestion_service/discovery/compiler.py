@@ -116,8 +116,9 @@ def keys(q: Query, check: Key) -> None:
         extra = [c for c in segments if c not in cols]
         grouping = ",".join(cols)
         fields = q.bind(group) + "::text[]"
-        for scoped in [False, True] if extra else [False]:
-            by = grouping + ("," + ",".join(extra) if scoped else "")
+        for scoped in [False, True] if segments else [False]:
+            by = grouping + ("," + ",".join(extra) if scoped and extra else "")
+            valid = complete(list(dict.fromkeys(cols + segments)) if scoped else cols)
             parts.append(f"""
                 SELECT {fields} AS members,{str(scoped)} AS segmented, {idx} AS ordinal,
                     coalesce(sum(n),0) AS population,
@@ -126,7 +127,7 @@ def keys(q: Query, check: Key) -> None:
                     coalesce(sum(n-1) FILTER (WHERE ok),0) AS duplicate_count,
                     count(DISTINCT segment_no) AS segment_count,
                     count(DISTINCT segment_no) FILTER (WHERE NOT ok OR n>1) AS failed_segments
-                FROM (SELECT count(*) AS n, {complete(cols)} AS ok,
+                FROM (SELECT count(*) AS n, {valid} AS ok,
                     dense_rank() OVER (ORDER BY {",".join(segments) if scoped else "true::boolean"}) AS segment_no
                     FROM {q.table(check.table)} GROUP BY {by}) g""")
     q.add(
@@ -137,6 +138,7 @@ def keys(q: Query, check: Key) -> None:
 
 
 def assess_keys(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    tested = {frozenset(r["members"]) for r in rows if not r["segmented"]}
     good = [
         r["members"]
         for r in rows
@@ -147,7 +149,14 @@ def assess_keys(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ]
     return {
         "candidates": rows,
-        "minimal": [g for g in good if not any(set(a) < set(g) for a in good)],
+        # A successful shorter control can itself have untested subsets.
+        # Never call such a control minimal without the supporting counts.
+        "minimal": [
+            g
+            for g in good
+            if not any(set(a) < set(g) for a in good)
+            and (len(g) == 1 or all(frozenset(g) - {c} in tested for c in g))
+        ],
     }
 
 
@@ -158,7 +167,7 @@ def _group(q: Query, side: Side, payload: list[str] | None = None) -> str:
     extra = ""
     if payload:
         data = ",".join(q.cols(side.table, payload))
-        extra = f",count(DISTINCT ROW({data})) AS variants, min(jsonb_build_array({data})::text) AS payload"
+        extra = f",count(DISTINCT ROW({data})) AS variants, min(jsonb_build_array({data})::text)::jsonb AS payload"
     if side.amount:
         value = measure(q.col(side.table, side.amount))
         unit = q.guard_units(side)

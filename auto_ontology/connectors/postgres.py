@@ -243,6 +243,7 @@ class PostgresDatabase(SQLDatabase):
         ):
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             conn.execute("SET LOCAL search_path = pg_catalog")
+            conn.execute("SET LOCAL TIME ZONE 'UTC'")
             snapshot = ProfileSnapshot(conn, deadline, statements)
             try:
                 yield snapshot

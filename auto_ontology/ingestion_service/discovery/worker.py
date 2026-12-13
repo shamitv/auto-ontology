@@ -109,6 +109,17 @@ def _defaults(scopes: dict[str, _Scope]) -> list[Check]:
                         right=Side(table=ids[target[0]], keys=target),
                     )
                 )
+    a = s.catalog_source_assertion
+    documented = defaultdict(set)
+    for assertion in store().query_read(
+        select(a.c.column_id, a.c.properties).where(
+            a.c.table_id.in_(scopes),
+            a.c.origin == "approved_document",
+            a.c.column_id.is_not(None),
+            a.c.properties.has_key("key_role"),
+        )
+    ):
+        documented[assertion["column_id"]].add(assertion["properties"]["key_role"])
     for tid, scope in scopes.items():
         dim = scope.dimensions
         qualifiers = [
@@ -116,9 +127,26 @@ def _defaults(scopes: dict[str, _Scope]) -> list[Check]:
             for k, d in dim.items()
             if d.role in ("source", "location", "period") and k in ids
         ]
-        for col, d in dim.items():
-            if d.role == "business_key" and col in ids and len(qualifiers) <= 5:
-                checks.append(Key(table=tid, columns=[col], qualifiers=qualifiers))
+        for col in scope.eligible.values():
+            roles = documented.get(col, set())
+            if len(roles) > 1:
+                continue
+            business = roles == {"business"} or (
+                col in dim and dim[col].role == "business_key"
+            )
+            if business or roles:
+                extensions = [q for q in qualifiers if q != col] if business else []
+                if len(extensions) <= 5:
+                    checks.append(
+                        Key(
+                            table=tid,
+                            columns=[col],
+                            qualifiers=extensions,
+                            role=next(iter(roles))
+                            if roles and not business
+                            else "candidate",
+                        )
+                    )
     return checks
 
 
@@ -256,9 +284,11 @@ def _evaluate(
     answers = []
     with (
         closing(PostgresDatabase(next(iter(scopes.values())).dsn)) as source,
-        _active_snapshot(job["id"], source, statements=item["statements"]) as snap,
+        _active_snapshot(job["id"], source, statements=item["statements"] - 1) as snap,
     ):
         for tid, scope in scopes.items():
+            if source.database_name != scope.database:
+                raise _Skip("connection_changed")
             at, live = snap._table_shape(scope.schema, scope.table, scope.columns)
             expected = {
                 c["column_id"]: c["data_type"]
@@ -282,15 +312,40 @@ def _evaluate(
         observations = compiler.assess_join(answers[0])
     elif isinstance(check, Allocation):
         observations, alternatives = reconcile.witnesses(answers[0])
+    elif isinstance(check, Reconcile) and check.left_date:
+        observations, alternatives = reconcile.reporting_policies(check, answers[0])
     elif isinstance(check, Experiment):
         observations, alternatives = experiments.decide(
             check, item["operations"], answers, item["model_status"]
         )
     else:
         observations = answers[0]
+    if isinstance(check, (Key, Relationship)):
+        observations["declarations"] = _declarations(check)
     return dict(
         observations=observations, snapshot_at=at, query_hash=digest.hexdigest()
     ), alternatives
+
+
+def _declarations(check: Key | Relationship) -> list[str]:
+    """Keep authoritative ordered constraints distinct from observed candidates."""
+    m = s.catalog_key_member
+    if isinstance(check, Key):
+        table, kind = check.table, "primary"
+        expected = [(col, None) for col in check.columns]
+    else:
+        table, kind = check.left.table, "foreign"
+        expected = list(zip(check.left.keys, check.right.keys, strict=True))
+    groups = defaultdict(list)
+    for row in store().query_read(
+        select(m)
+        .where(m.c.table_id == table, m.c.kind == kind)
+        .order_by(m.c.constraint_name, m.c.ordinal_position)
+    ):
+        groups[row["constraint_name"]].append(
+            (row["column_id"], row["target_column_id"])
+        )
+    return [name for name, pairs in groups.items() if pairs == expected]
 
 
 def _publish(
@@ -368,7 +423,9 @@ def execute_discovery(run_id: str) -> str:
                         raise _Skip(item["model_status"])
                     item["operations"] = operations
                 q = _compile(check, scopes, operations)
-                cost = 2 * len(scopes) + len(q.statements) if q.statements else 0
+                # Reserve the connector database identity read, a lock and
+                # shape check per table, then every alternative and control.
+                cost = 1 + 2 * len(scopes) + len(q.statements) if q.statements else 0
                 if cost > remaining:
                     raise _Skip("statement_budget")
                 if not jobs.begin_comparison(run_id, item["id"], cost):

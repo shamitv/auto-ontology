@@ -41,7 +41,7 @@ class Fixture:
         ddl: str = "",
         schema: str = "public",
         only: list[str] | None = None,
-    ):
+    ) -> None:
         if ddl:
             with psycopg.connect(os.environ["CONNECTION_STRINGS"]) as db:
                 db.execute(ddl)
@@ -101,6 +101,11 @@ def test_declarations_and_budget(
     fixture.discover()
     items = read_findings(fixture.run)
     assert sum(r["request"]["kind"] == "relationship" for r in items) == 2
+    assert {
+        r["observations"]["declarations"][0]
+        for r in items
+        if r["request"]["kind"] == "relationship"
+    } == {"first_key", "second_key"}
     assert all(
         r["observations"]["left"]["coverage"] == 1
         for r in items
@@ -109,7 +114,7 @@ def test_declarations_and_budget(
     key = Key(table=fixture.tables["child"], columns=fixture.cols("child", "x"))
     fixture.discover(*[key] * 34, expected="partial")
     items = read_findings(fixture.run)
-    assert sum(r["statements"] for r in items) == 99
+    assert sum(r["statements"] for r in items) == 100
     assert items[-1]["failure_category"] == "statement_budget"
     monkeypatch.setenv("PREVENT_SEMANTIC_FK_DB_QUERIES", "1")
     fixture.discover(key, expected="failed")
@@ -385,6 +390,7 @@ def test_process_reconciliation(source: PostgresDatabase) -> None:
     assert promos["absent"]["observed"] == 0 and promos["blank"]["positive"] == 1
     assert promos["explicit_none"]["zero"] == promos["named"]["positive"] == 1
     assert stock["gaps"] == stock["eligible"] == 1 and stock["absolute_error"] == "0"
+    assert refund["limitation"] == "reporting_basis_required"
     assert (
         refund["missing_right"] == refund["shifted_periods"] == 1
         and not refund["agrees"]
@@ -586,3 +592,123 @@ def test_versioned_approval_and_privacy(source: PostgresDatabase) -> None:
             s.discovery_review.c.hypothesis_id.in_([old, new])
         )
     )
+
+
+def test_restricted_or_stale_proposals(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+    from auto_ontology.ingestion_service.discovery import experiments
+
+    f, check = shipment_fixture(source)
+
+    def forbidden() -> None:
+        pytest.fail("No model input permitted")
+
+    monkeypatch.setattr(experiments, "get_llm_client", forbidden)
+    table = s.table_profile
+    store().query_write(
+        table.update()
+        .where(table.c.run_id == f.profile)
+        .values(snapshot_at=table.c.snapshot_at - timedelta(days=1))
+    )
+    (result,) = f.discover(check, model_proposals=True)
+    assert result["model"] == "stale_profile" and result["state"] == "supported"
+    source.execute("DELETE FROM receipts WHERE id>=10")
+    f = Fixture(source)
+    (result,) = f.discover(check, model_proposals=True)
+    assert result["model"] == "restricted_population"
+    with pytest.raises(ValueError):
+        submit_discovery(
+            f.profile,
+            requester="test",
+            checks=[check.model_copy(update={"alternatives": ["sum", "drop"]})],
+        )
+    with pytest.raises(ValueError):
+        submit_discovery(
+            f.profile,
+            requester="test",
+            checks=[check.model_copy(update={"issuer": check.right.amount})],
+        )
+
+
+def test_snapshot_and_publication_fences(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.ingestion_service.discovery import read_hypotheses
+
+    f, check = shipment_fixture(source)
+    original = ProfileSnapshot._one
+    reads = 0
+
+    def mutate(self: ProfileSnapshot, statement: Any, params: tuple = ()) -> Any:
+        nonlocal reads
+        value = original(self, statement, params)
+        if "WITH updates" in statement.as_string():
+            reads += 1
+            if reads == 1:
+                source.execute("UPDATE receipts SET qty=5 WHERE id BETWEEN 2 AND 10")
+        return value
+
+    monkeypatch.setattr(ProfileSnapshot, "_one", mutate)
+    (before,) = f.discover(check)
+    (after,) = f.discover(check)
+    assert before["operation"] == "sum" and after["operation"] == "latest"
+
+    def cancel(self: ProfileSnapshot, statement: Any, params: tuple = ()) -> Any:
+        value = original(self, statement, params)
+        if "WITH updates" in statement.as_string():
+            assert cancel_discovery(f.run)
+        return value
+
+    monkeypatch.setattr(ProfileSnapshot, "_one", cancel)
+    assert f.discover(check, expected="cancelled") == [None]
+    assert not read_hypotheses(f.run)
+    monkeypatch.setattr(ProfileSnapshot, "_one", original)
+    # A tie from agreeing alternatives must not yield a supported rule.
+    tie = check.model_copy(update={"alternatives": ["maximum", "latest"]})
+    (result,) = f.discover(tie)
+    assert result["state"] == "ambiguous" and "prediction" not in result
+
+
+def test_mixed_units_and_pii_during_scan(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = Fixture(
+        source,
+        """
+        CREATE TABLE amounts(id int,price int,currency text);
+        INSERT INTO amounts VALUES(1,1,'USD'),(2,2,'GBP');
+        CREATE TABLE units(id int);
+        INSERT INTO units VALUES(1),(2);
+    """,
+    )
+    key = f.side("units", "id")
+    amount = f.side("amounts", "id", "price")
+    with pytest.raises(ValueError, match="unit"):
+        f.discover(Relationship(left=key, right=amount))
+    guarded = amount.model_copy(
+        update={"unit": None, "unit_column": f.columns["amounts", "currency"]}
+    )
+    check = Relationship(left=key, right=guarded)
+    (result,) = f.discover(check)
+    assert result["right"]["amounts"] is None
+    original = ProfileSnapshot._one
+
+    def restrict(self: ProfileSnapshot, statement: Any, params: tuple = ()) -> Any:
+        result = original(self, statement, params)
+        if "WITH lhs" in statement.as_string():
+            monkeypatch.setattr(
+                profiling, "pii_tagged_column_ids", lambda _: {amount.amount}
+            )
+        return result
+
+    monkeypatch.setattr(ProfileSnapshot, "_one", restrict)
+    ident = submit_discovery(f.profile, requester="test", checks=[check])
+    assert execute_discovery(ident) == "failed"
+    assert read_findings(ident)[0]["status"] == "withheld"
+    assert store().query_read(
+        select(s.discovery_comparison.c.observations).where(
+            s.discovery_comparison.c.run_id == ident
+        )
+    ) == [{"observations": None}]

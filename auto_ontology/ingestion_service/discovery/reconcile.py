@@ -79,6 +79,7 @@ def compare(q: Query, check: Reconcile) -> None:
     extra = ""
     periods = ""
     if check.left_date:
+        match += " AND l.first_month IS NOT NULL AND r.first_month IS NOT NULL"
         extra = ",l.first_month AS first_l,l.last_month AS last_l,r.first_month AS first_r,r.last_month AS last_r,l.total AS original"
         periods = """,'shifted_periods',count(*) FILTER(WHERE eligible AND (first_l<>first_r OR last_l<>last_r)),
             'shifted_amount',CASE WHEN count(DISTINCT basis) FILTER(WHERE eligible)=1
@@ -304,3 +305,24 @@ def witnesses(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]
             state="contradicted" if data["impossible"] else "insufficient_evidence"
         )
     return data, alternatives
+
+
+def reporting_policies(
+    check: Reconcile, data: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Different reporting dates answer different questions, even on matching events."""
+    if not data["shifted_periods"]:
+        return data, []
+    data.update(state="ambiguous", limitation="reporting_basis_required")
+    return data, [
+        dict(
+            origin="predefined",
+            formula={"operation": "report_by_month", "date": date},
+            verdict="ambiguous",
+            evidence={
+                key: data[key]
+                for key in ("eligible", "excluded", "shifted_periods", "shifted_amount")
+            },
+        )
+        for date in (check.left_date, check.right_date)
+    ]
