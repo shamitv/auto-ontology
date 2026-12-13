@@ -310,7 +310,7 @@ export const GlobalSearchModal = ({ open, onClose }: GlobalSearchModalProps) => 
 			open={open}
 			onClose={handleClose}
 			align="top"
-			overlayClassName="px-[200px] pb-4 pt-16"
+			overlayClassName="px-4 pb-4 pt-16 md:px-[200px]"
 			className="flex h-[min(40rem,80vh)] w-full flex-col overflow-hidden"
 		>
 			<div className="flex shrink-0 items-center gap-2 p-2">
@@ -394,7 +394,7 @@ export const GlobalSearch = () => {
 					<span className="hidden group-hover:block">
 						<HeaderIcon name="search-hover" />
 					</span>
-					Search Auto Ontology (⌘/)
+					<span className="hidden sm:inline">Search Auto Ontology (⌘/)</span>
 				</span>
 			</button>
 			<GlobalSearchModal open={open} onClose={() => setOpen(false)} />

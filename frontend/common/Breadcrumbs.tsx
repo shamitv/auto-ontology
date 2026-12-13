@@ -64,7 +64,7 @@ const ICON_CLASS: Record<CrumbIconName, string> = {
 
 const CrumbIcon = ({ icon }: { icon: CrumbIconName | undefined }) =>
 	icon == null ? null : (
-		<span aria-hidden className="flex size-6 shrink-0 items-center justify-center">
+		<span aria-hidden className="hidden size-6 shrink-0 items-center justify-center sm:flex">
 			<span className={`${MASK_BASE} ${ICON_CLASS[icon]}`} />
 		</span>
 	);
@@ -81,7 +81,10 @@ const CRUMB_HOVER =
 
 export const Breadcrumbs = ({ items }: BreadcrumbsProps) => {
 	return (
-		<nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-0.5 pl-1 pr-5">
+		<nav
+			aria-label="Breadcrumb"
+			className="flex min-w-0 items-center gap-0.5 pl-1 pr-2 max-sm:overflow-x-auto max-sm:[&>img]:size-3 sm:pr-5"
+		>
 			{items.map((item, i) => {
 				const isLast = i === items.length - 1;
 				const label = <Text text={item.label} />;

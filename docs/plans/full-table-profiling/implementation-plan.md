@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Phases 1–5 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–6 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -18,7 +18,8 @@ Deliver the phases in order. Each phase builds on the preceding acceptance
 tests. Phases 1–3 measure data. Phases 4A–4G test business interpretations.
 Deterministic checks work without an LLM. Phase 4F adds optional model
 proposals. Phase 5 adds optional semantic reuse and governed calculations.
-The dashboard, broader APIs, evaluation and schedules remain in Phases 6–7.
+Phase 6 adds the dashboard and authenticated operations. Evaluation,
+monitoring and scheduling remain in Phase 7.
 
 Use PostgreSQL for the application, Chinook for fast regression checks and
 SQLTerrain 1.2.0 for semantic discovery. Use SQLite only to verify benchmark
@@ -584,16 +585,41 @@ against [SQL, rows and answer text](../../../skills/nvidia-ontology-query/refere
 
 ## Phase 6. Expose the dashboard and authenticated APIs
 
-1. Implement the [proposed operations](architecture.md#proposed-web-interface)
-   in FastAPI and the Next.js gateway. Validate permissions and source scope
-   for every read and action. Regenerate the [OpenAPI specifications](../../openapi/README.md#regenerating)
-   in backend-first order.
-2. Deliver the six [discovery dashboard views](architecture.md#discovery-dashboard).
-   Show impact on rows and money, timelines, competing formulas, independent
-   controls and limitations. Let authorized reviewers record version-specific
-   decisions and inspect permitted evidence. Give administrators table
-   selection, cost warnings, budgets, progress and cancellation controls.
-   Configure profiling, summaries and model proposals independently.
+**Available on demand.** Apply Alembic revision `25e8b78fb0f2` with
+`alembic upgrade head` and run the updated API, ingestion service and
+frontend against the same catalog. The [authenticated operations](architecture.md#authenticated-web-interface)
+are included in the [generated OpenAPI specifications](../../openapi/README.md#regenerating).
+
+1. In **Settings → Profiling & Discovery**, an administrator can enable manual
+   profiling. Manual work and model proposals default to off. Summary reuse
+   follows `ENABLE_PROFILE_SUMMARIES` until the first settings save. The
+   saved switches are independent. A model proposal also requires an explicit
+   request on the experiment.
+2. Open **Data → table details → Table discovery → New scan**. Choose
+   PostgreSQL base tables from one source. The default sample examines up
+   to 1,000 rows per table. Full scans can read every row multiple times.
+   Limits default to 120 seconds per statement, 600 seconds per table or
+   comparison and 100 statements per discovery run. Operators can lower
+   these limits for future runs. The worker claims one run per source at
+   a time and rechecks authority and eligibility before execution.
+3. Inspect per-table progress in **Run details** or cancel the run. Open
+   a successful result directly or choose a dated snapshot in the
+   [six dashboard views](architecture.md#discovery-dashboard). The latest
+   full result stays selected by default even after a sample or failed refresh.
+4. Choose **Run checks** on a full snapshot. Automatic checks examine
+   quality, keys and joins. For a business rule experiment, scan the updates,
+   receipts and status tables together. Match their ordered keys, identify
+   independent controls and compare interpretations. The API accepts the
+   additional [typed checks](../../../auto_ontology/ingestion_service/discovery/checks.py).
+5. Use **Review Queue** to request evidence, reject a reading or preview a
+   supported definition. Approval checks the evidence version and definition
+   hash again and saves the binding and decision atomically. [Verification,
+   activation and withdrawal](#publish-and-withdraw) remain separate.
+
+To pause new work, switch off manual profiling. Queued work rechecks the
+switch on dispatch. Cancel any active run or allow it to finish. Disable
+summary reuse and proposals independently as needed. Completed snapshots
+and previous decisions remain available subject to current access checks.
 
 **Acceptance.** An administrator can start and cancel a run and inspect
 per-table status. A viewer can read permitted results and receives HTTP 403
@@ -603,6 +629,17 @@ partial, failed and unsupported states, including keyboard access to the
 underlying counts for each chart. Deny viewer review writes and stale
 approval requests. Check that permissions apply to every contributing table
 and that withheld information cannot be reconstructed from related views.
+
+**Local verification.** Chromium exercised the production frontend, gateway,
+API and ingestion worker against an isolated PostgreSQL catalog. Chinook
+returned a sample of 1,000 tracks, a full count of 3,503 tracks and 412 invoices
+totalling 2,328.60. Cancelling a blocked scan after reloading the page preserved
+the previous timestamp. A two-table run with a forced timeout retained its
+successful table. A viewer received 403 on scan, discovery, cancellation and
+review writes. On the paired small SQLTerrain fixtures, both reviewed formulas
+matched the independent SQLite checks. The first fixture had zero sum violations
+and four latest-value violations. The second reversed those counts. Both
+approvals remained unpublished.
 
 ## Phase 7. Benchmark, monitor and expand
 

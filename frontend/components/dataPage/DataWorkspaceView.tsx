@@ -5,13 +5,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BackPanelLayout } from '@/common/BackPanelLayout';
 import type { NodePatch } from '@/api/types';
 import type { BreadcrumbItem } from '@/common/Breadcrumbs';
 import { EmptyState } from '@/common/EmptyState';
-import { IconName } from '@/common/icons';
+import { Icon, IconName } from '@/common/icons';
 import { useBreadcrumbTrail } from '@/contexts/BreadcrumbContext';
 import { SkeletonBlock, SkeletonCard, SkeletonRows } from '@/common/Skeleton';
 import { DataModels } from '@/enums/datasources';
@@ -37,6 +39,11 @@ import {
 	patchNodeInTree,
 } from '@/lib/data/datasource-tree-merge';
 import { datasources } from '@/api/datasources';
+
+const DiscoveryDashboard = dynamic(
+	() => import('@/components/profiling/DiscoveryDashboard').then((m) => m.DiscoveryDashboard),
+	{ loading: () => <SkeletonCard className="m-6" /> },
+);
 
 export type DataWorkspaceViewProps = Record<string, never>;
 
@@ -190,48 +197,61 @@ export function DataWorkspaceView() {
 		}, 0);
 	}, []);
 
-	const hydrateBranchForFocus = useCallback(async (focusId: string | null) => {
-		if (!focusId) return;
-		const parts = focusId.split('|').filter((p) => p.length > 0);
-		const dbId = parts[0];
-		if (!dbId) return;
+	const hydrateBranchForFocus = useCallback(
+		async (focusId: string | null) => {
+			if (!focusId) return;
+			const parts = focusId.split('|').filter((p) => p.length > 0);
+			const dbId = parts[0];
+			if (!dbId) return;
 
-		const dbs = databasesRef.current;
-		if (!dbs.some((d) => d.id === dbId)) return;
-		if (isCatalogBranchLoadedForFocus(dbs, focusId)) return;
+			const dbs = databasesRef.current;
+			if (!dbs.some((d) => d.id === dbId)) return;
+			if (isCatalogBranchLoadedForFocus(dbs, focusId)) return;
 
-		const schemaId = parts[1];
-		const tableId = parts[2];
+			const schemaId = parts[1];
+			const tableId = parts[2];
 
-		let next = databasesRef.current;
-		const db = next.find((d) => d.id === dbId);
-		if (db && db.schemas.length === 0) {
-			const r = await datasources.getSchemasForDatabase(dbId);
-			if (r.error || !r.data) return;
-			next = mergeSchemasIntoDatabase(next, dbId, r.data);
-		}
-
-		if (schemaId !== undefined && schemaId !== '') {
-			const sch = next.find((d) => d.id === dbId)?.schemas.find((s) => s.id === schemaId);
-			if (sch && sch.tables.length === 0 && (sch.tables_count ?? 0) > 0) {
-				const r = await datasources.getTablesForSchema(schemaId);
+			let next = databasesRef.current;
+			const db = next.find((d) => d.id === dbId);
+			if (db && db.schemas.length === 0) {
+				const r = await datasources.getSchemasForDatabase(dbId);
 				if (r.error || !r.data) return;
-				next = mergeTablesIntoSchema(next, schemaId, r.data);
+				next = mergeSchemasIntoDatabase(next, dbId, r.data);
 			}
-		}
 
-		if (parts.length >= 3 && tableId !== undefined && tableId !== '') {
-			const sch2 = next.find((d) => d.id === dbId)?.schemas.find((s) => s.id === schemaId);
-			const tbl = sch2?.tables.find((t) => t.id === tableId);
-			if (tbl && tbl.columns.length === 0 && tbl.columns_count > 0) {
-				const r = await datasources.getColumnsForTable(tableId);
-				if (r.error || !r.data) return;
-				next = mergeColumnsIntoTable(next, tableId, r.data);
+			if (schemaId !== undefined && schemaId !== '') {
+				const sch = next.find((d) => d.id === dbId)?.schemas.find((s) => s.id === schemaId);
+				if (sch && sch.tables.length === 0 && (sch.tables_count ?? 0) > 0) {
+					const r = await datasources.getTablesForSchema(schemaId);
+					if (r.error || !r.data) return;
+					next = mergeTablesIntoSchema(next, schemaId, r.data);
+				}
 			}
-		}
 
-		databasesRef.current = next;
-	}, []);
+			if (parts.length >= 3 && tableId !== undefined && tableId !== '') {
+				const sch2 = next
+					.find((d) => d.id === dbId)
+					?.schemas.find((s) => s.id === schemaId);
+				const tbl = sch2?.tables.find((t) => t.id === tableId);
+				if (tbl && tbl.columns.length === 0 && tbl.columns_count > 0) {
+					const r = await datasources.getColumnsForTable(tableId);
+					if (r.error || !r.data) return;
+					next = mergeColumnsIntoTable(next, tableId, r.data);
+				}
+			}
+
+			// A direct link can open a table while the explorer is collapsed.
+			// Publish that initial resolution so its discovery view can mount.
+			if (
+				parts.length === 3 &&
+				resolveTreeNode(focusId, dbs).type !== DataModels.TABLE &&
+				resolveTreeNode(focusId, next).type === DataModels.TABLE
+			)
+				handleTreeDataUpdated(next);
+			else databasesRef.current = next;
+		},
+		[handleTreeDataUpdated],
+	);
 
 	const getSinglePage = useCallback(
 		async (_dataId: string, treeFocus: string | null): Promise<SinglePageFormat> => {
@@ -394,13 +414,16 @@ export function DataWorkspaceView() {
 	const catalogActor = session?.user
 		? { id: session.user.id, role: session.user.role ?? null }
 		: null;
-	const focusedCatalogOwnerId = useMemo(() => {
-		const resolved = resolveTreeNode(treeFocusId, treeDatabases);
-		if (resolved.type === DataModels.DB) return resolved.database.owner_id;
-		if (resolved.type === DataModels.SCHEMA) return resolved.schema.owner_id;
-		if (resolved.type === DataModels.TABLE) return resolved.table.owner_id;
-		return undefined;
-	}, [treeFocusId, treeDatabases]);
+	const resolved = resolveTreeNode(treeFocusId, treeDatabases);
+	const table = resolved.type === DataModels.TABLE ? resolved.table : null;
+	const tablePath = table && treeFocusId ? catalogPathFromFocusId(treeFocusId) : null;
+	const showDiscovery = tablePath && searchParams.has('profile');
+	const focusedCatalogOwnerId =
+		resolved.type === DataModels.DB
+			? resolved.database.owner_id
+			: resolved.type === DataModels.SCHEMA
+				? resolved.schema.owner_id
+				: table?.owner_id;
 	const canEditFocusedCatalog = canEditEntity({
 		user: catalogActor,
 		permission: { catalog: ['edit'] },
@@ -456,6 +479,7 @@ export function DataWorkspaceView() {
 
 	return (
 		<BackPanelLayout
+			className={showDiscovery ? 'max-md:[&>aside]:hidden' : undefined}
 			panelAriaLabel="Datasource tree"
 			expandAriaLabel="Expand explorer"
 			collapseAriaLabel="Collapse explorer"
@@ -470,25 +494,49 @@ export function DataWorkspaceView() {
 			}
 		>
 			<main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-				<SinglePageView
-					dataId={workspaceDataId}
-					treeFocusId={treeFocusId}
-					treeDataEpoch={treeDataEpoch}
-					getSinglePage={getSinglePage}
-					onPatchEdits={handleSave}
-					onDataTableRowClick={handleDataTableRowClick}
-					onCertificationChange={handleCertificationChange}
-					onDataTableCertificationChange={handleChildCertificationChange}
-					canCertifyDataTableRow={(_sectionId, _rowId, ownerId) =>
-						canEditEntity({
-							user: catalogActor,
-							permission: { catalog: ['edit'] },
-							ownerId,
-							owners,
-						})
-					}
-					hideEditToolbar={!canEditFocusedCatalog}
-				/>
+				{showDiscovery && table && tablePath ? (
+					<DiscoveryDashboard
+						key={table.id}
+						table={table}
+						tablePath={tablePath}
+						user={catalogActor}
+					/>
+				) : (
+					<SinglePageView
+						headerActions={
+							tablePath ? (
+								<Link
+									href={tablePath + '&profile=overview'}
+									className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-300 px-2.5 text-sm font-medium text-heading hover:border-[#76b900] hover:bg-[#76b900]/10 dark:border-zinc-700 dark:text-zinc-100"
+								>
+									<Icon
+										name={IconName.ChartBar}
+										className="h-4 w-4"
+										aria-hidden
+									/>
+									Table discovery
+								</Link>
+							) : null
+						}
+						dataId={workspaceDataId}
+						treeFocusId={treeFocusId}
+						treeDataEpoch={treeDataEpoch}
+						getSinglePage={getSinglePage}
+						onPatchEdits={handleSave}
+						onDataTableRowClick={handleDataTableRowClick}
+						onCertificationChange={handleCertificationChange}
+						onDataTableCertificationChange={handleChildCertificationChange}
+						canCertifyDataTableRow={(_sectionId, _rowId, ownerId) =>
+							canEditEntity({
+								user: catalogActor,
+								permission: { catalog: ['edit'] },
+								ownerId,
+								owners,
+							})
+						}
+						hideEditToolbar={!canEditFocusedCatalog}
+					/>
+				)}
 			</main>
 			<Toast
 				open={certError != null}

@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Architecture for full-table profiling and business rule discovery
 
-*Phases 1–5 implemented · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
+*Phases 1–6 implemented · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
 
 An analyst investigating a shipment quantity needs to know what one row
 represents. Adding updates makes sense for individual dispatches. A running
@@ -32,8 +32,8 @@ The compiler normally visits tables that have no term yet. The ingestion
 service runs profiling separately. [Phase 5](implementation-plan.md#phase-5-use-profile-evidence-during-semantic-compilation)
 adds two independent options. The compiler can use eligible profile summaries
 and reviewers can inspect existing terms without resetting them. Chat can
-run a separately approved and activated calculation. The dashboard and
-general profiling API below are planned for Phase 6 and schedules for Phase 7.
+run a separately approved and activated calculation. [Phase 6](implementation-plan.md#phase-6-expose-the-dashboard-and-authenticated-apis)
+adds a dashboard and authenticated operations. Scheduling remains in Phase 7.
 
 ```mermaid
 flowchart TD
@@ -204,35 +204,42 @@ into a zero count. Profiling failures do not block catalog ingest, compilation
 or chat. A completed comparison can legitimately conclude that evidence
 is insufficient. Keep the execution status separate from that conclusion.
 
-## Proposed web interface
+## Authenticated web interface
 
 Phase 5 exposes [publication operations](implementation-plan.md#publish-and-withdraw)
 through the authenticated Next.js gateway with `analysis:manage`. Phase 6
-will add the following profiling and review operations. Reuse the
-[existing permissions](../../../frontend/auth/access.json). The backend reads
-the catalog and queues work there for the internal ingestion service. Keep
-the worker private and MCP read-only.
+adds profiling and review operations under the [existing permissions](../../../frontend/auth/access.json).
+The gateway forwards the authenticated identity. The [backend](../../../auto_ontology/server/profiling/router.py)
+checks the current role and source scope, reads the catalog and queues work
+there for the [ingestion service](../../../auto_ontology/ingestion_service/profiling_jobs.py).
+The worker remains private and MCP remains read-only.
 
-| Proposed operation | Permission | Result |
+| Operation | Permission | Result |
 | --- | --- | --- |
+| `GET /api/profiling/inputs` | `semanticCompilation:manage` | List eligible tables and columns for a table ID or a full profile ID. |
 | `POST /api/profiling/runs` | `semanticCompilation:manage` | Accept selected table IDs and mode. Return HTTP 202 and a run ID. |
 | `GET /api/profiling/runs/{run_id}` | `semanticCompilation:manage` | Return progress, per-table outcomes and safe error categories. |
 | `POST /api/profiling/runs/{run_id}/cancel` | `semanticCompilation:manage` | Request cancellation and return the current state. |
 | `GET /api/profiling/tables/{table_id}` | `catalog:read` | Return an authorized profile, columns and findings. Allow selection by run ID. |
 | `GET /api/profiling/tables/{table_id}/history` | `catalog:read` | List dated profiles, coverage and changes between comparable runs. |
-| `GET` and `PUT /api/profiling/settings` | `semanticCompilation:manage` | Configure profiling, summaries, model-assisted discovery, budgets and schedules independently. |
+| `GET` and `PUT /api/profiling/settings` | `semanticCompilation:manage` | Configure profiling, summaries, model proposals and limits independently. |
 | `POST /api/profiling/discovery_runs` | `semanticCompilation:manage` | Select full profiles and checks. Optionally request model proposals. Return HTTP 202 and a run ID. Reuse run status and cancellation. |
 | `GET /api/profiling/tables/{table_id}/relationships` | `catalog:read` | Show authorized key groups, cardinalities and the impact of joins. |
-| `GET /api/profiling/hypotheses` | `catalog:read` | List visible alternatives and states by run, source, scope or table. |
+| `GET /api/profiling/hypotheses` | `catalog:read` | Filter visible interpretations by profile, discovery run, database, table, or scope (kind or verdict). |
 | `GET /api/profiling/hypotheses/{hypothesis_id}/evidence` | `catalog:read` | Return permitted aggregate comparisons and limitations for the requested version. |
+| `POST /api/profiling/hypotheses/{hypothesis_id}/definition_preview` | `catalog:edit` | Preview the contract and its hash for a supported reading and a term restricted to the participating tables. |
 | `POST /api/profiling/hypotheses/{hypothesis_id}/reviews` | `catalog:edit` | Record a version-specific approval, rejection or request for evidence. Reject stale decisions. |
 
 ## Discovery dashboard
 
-Open the dashboard from table details. Recheck access to all contributing
+Open **Data → table details → Table discovery**. Recheck access to all contributing
 sources on each read. Catalog permissions alone do not authorize disclosure
 of restricted evidence. A hidden input must not be recoverable from a total,
-comparison or review comment.
+comparison or review comment. The [viewer projection](../../../auto_ontology/server/profiling/privacy.py)
+withholds sensitive breakdowns with groups of 1–9, their complements and
+related totals. Viewer responses omit reviewer identities, free text and
+binding details. Changes in table eligibility or PII policy can also invalidate
+an older result for administrators.
 
 | View | Question answered |
 | --- | --- |

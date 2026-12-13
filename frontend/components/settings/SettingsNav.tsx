@@ -70,6 +70,7 @@ export const SettingsNav = ({ connectionsEnvManaged }: SettingsNavProps) => {
 		USERS_NAV_ITEM,
 		SSO_NAV_ITEM,
 		SEMANTIC_COMPILATION_NAV_ITEM,
+		{ label: 'Profiling & Discovery', href: '/settings/profiling' },
 		AGENT_SETTINGS_NAV_ITEM,
 		IMPORT_EXPORT_NAV_ITEM,
 	);
