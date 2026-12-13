@@ -994,7 +994,7 @@ def test_pii_removes_column_history_and_dependent_duplicate_counts(
             table_ids=[tagged.table],
             requester="test",
             mode=mode,
-            metric_version=2,
+            metric_version=3,
             status="succeeded",
         )
         tagged.link(
@@ -1005,7 +1005,8 @@ def test_pii_removes_column_history_and_dependent_duplicate_counts(
             fingerprint="test",
             snapshot_at=datetime.now(timezone.utc),
             row_count=3,
-            duplicate_row_count=2,
+            duplicate_row_count=2 if mode == "full" else None,
+            segments=[{"dimensions": [tagged.column], "population_count": 3}],
         )
         for col in (tagged.column, other):
             tagged.link(
@@ -1019,6 +1020,7 @@ def test_pii_removes_column_history_and_dependent_duplicate_counts(
                 distinct_count=1,
                 unavailable={},
                 sentinel_counts={},
+                statistics={"numeric": {"finite_count": 3}},
             )
 
     if path == "manual":
@@ -1046,6 +1048,7 @@ def test_pii_removes_column_history_and_dependent_duplicate_counts(
     assert len(tables) == 2
     assert all(
         t["duplicate_row_count"] is None
+        and t["segments"] is None
         and t["duplicate_unavailable_reason"] == "excluded_columns"
         for t in tables
     )

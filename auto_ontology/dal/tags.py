@@ -784,7 +784,8 @@ def _insert_targets(kind: str, statement: Insert) -> int:
                         s.column_profile.c.column_id.in_(ids)
                     )
                 )
-                # A whole-row count depends on every column in the table.
+                # A group may use the tagged field as a measure, a dimension
+                # or an exclusion. Remove the entire breakdown atomically.
                 store().query_write(
                     s.table_profile.update()
                     .where(
@@ -793,11 +794,15 @@ def _insert_targets(kind: str, statement: Insert) -> int:
                                 s.catalog_column.c.id.in_(ids)
                             )
                         ),
-                        s.table_profile.c.duplicate_row_count.is_not(None),
+                        or_(
+                            s.table_profile.c.duplicate_row_count.is_not(None),
+                            s.table_profile.c.segments.is_not(None),
+                        ),
                     )
                     .values(
                         duplicate_row_count=None,
                         duplicate_unavailable_reason="excluded_columns",
+                        segments=null(),
                     )
                 )
         return len(inserted)

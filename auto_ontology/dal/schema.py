@@ -402,6 +402,8 @@ profiling_run = Table(
         nullable=False,
     ),
     Column("table_ids", ARRAY(Text), nullable=False),
+    # Explicit catalog bindings only. Existing runs never request segments.
+    Column("segment_requests", JSONB),
     Column("requester", Text, nullable=False),
     Column("mode", Text, nullable=False),
     Column("metric_version", Integer, nullable=False),
@@ -450,6 +452,7 @@ table_profile = Table(
     Column("row_count", BigInteger),
     Column("duplicate_row_count", BigInteger),
     Column("duplicate_unavailable_reason", Text),
+    Column("segments", JSONB),
     Column("failure_category", Text),
     CheckConstraint(
         "status IN ('queued','running','succeeded','skipped','failed','cancelled')",
@@ -492,6 +495,8 @@ column_profile = Table(
     Column("unavailable", JSONB, nullable=False),
     # Counts keyed by assertion ID. Never persist a source literal here.
     Column("sentinel_counts", JSONB, nullable=False),
+    # Versioned aggregates only. Decimal values use exact strings inside JSON.
+    Column("statistics", JSONB),
     CheckConstraint(
         "null_count >= 0 AND blank_count >= 0 AND distinct_count >= 0 AND "
         "empty_count >= 0 AND whitespace_count >= 0 AND "

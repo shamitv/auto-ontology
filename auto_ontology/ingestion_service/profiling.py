@@ -311,6 +311,7 @@ def read_profiles(run_id: str) -> list[dict[str, Any]]:
             except _Skip as exc:
                 row.update(
                     row_count=None,
+                    segments=None,
                     duplicate_row_count=None,
                     status="withheld",
                     duplicate_unavailable_reason=str(exc),
