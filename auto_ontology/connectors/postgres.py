@@ -111,6 +111,7 @@ class ProfileSnapshot:
         columns: list[str],
         eligible: dict[str, str],
         sentinels: dict[str, dict[str, str]],
+        statistics: bool = True,
     ) -> dict[str, Any]:
         """Measure only eligible fields on one population in one statement."""
         snapshot_at, live = self._table_shape(schema, table, columns)
@@ -128,14 +129,22 @@ class ProfileSnapshot:
             fields,
             mode=mode,
             excluded=len(fields) != len(live),
+            statistics=statistics,
         )
         total, duplicates, *values = self._one(query, params)
+        measured = []
+        for field, raw in zip(fields, values, strict=True):
+            if statistics:
+                counts, stats = raw
+                measured.append(dict(field.unpack(counts), statistics=stats))
+            else:
+                measured.append(field.unpack(raw))
         return dict(
             snapshot_at=snapshot_at,
             row_count=total,
             duplicate_row_count=duplicates,
             duplicate_unavailable_reason=reason,
-            columns=[field.unpack(v) for field, v in zip(fields, values, strict=True)],
+            columns=measured,
         )
 
     def count_rows(

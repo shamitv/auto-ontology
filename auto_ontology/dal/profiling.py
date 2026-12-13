@@ -53,7 +53,7 @@ def submit_profile(
                 table_ids=table_ids,
                 requester=requester,
                 mode=mode,
-                metric_version=2,
+                metric_version=3,
             )
             .returning(run.c.id)
         )[0]["id"]

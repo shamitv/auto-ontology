@@ -32,6 +32,7 @@ from auto_ontology.dal.pii import pii_tagged_column_ids
 from auto_ontology.dal.profiling import submit_profile
 from auto_ontology.dal.session import store
 from auto_ontology.ingestion_service.completeness import column_measures
+from auto_ontology.ingestion_service.distributions import summarize, validate_statistics
 
 __all__ = ["cancel_profile", "execute_profile", "read_profiles", "submit_profile"]
 
@@ -235,7 +236,7 @@ def execute_profile(run_id: str) -> str:
                             columns=scope.columns,
                         )
                         measured = dict(snapshot_at=at, row_count=count)
-                    elif job["metric_version"] == 2:
+                    elif job["metric_version"] in (2, 3):
                         measured = snapshot.measure_table(
                             scope.schema,
                             scope.table,
@@ -243,11 +244,15 @@ def execute_profile(run_id: str) -> str:
                             columns=scope.columns,
                             eligible=scope.eligible,
                             sentinels=scope.sentinels(),
+                            statistics=job["metric_version"] == 3,
                         )
                     else:
                         raise _Skip("unsupported_metric_version")
                 if _scope(job["database_id"], table_id) != scope:
                     raise _Skip("scope_changed")
+                if job["metric_version"] == 3:
+                    for col in measured["columns"]:
+                        validate_statistics(measured["row_count"], col)
                 result = dict(
                     status="succeeded", fingerprint=scope.fingerprint, **measured
                 )
@@ -308,6 +313,9 @@ def read_profiles(run_id: str) -> list[dict[str, Any]]:
                     )
                     for col in counts
                 ]
+                if row["metric_version"] == 3:
+                    for col in row["columns"]:
+                        col["statistics"] = summarize(col, col["non_null_count"])
             except _Skip as exc:
                 row.update(
                     row_count=None,

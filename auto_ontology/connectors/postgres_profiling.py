@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""PostgreSQL aggregate plans. Only scalar counts leave the source."""
+"""PostgreSQL aggregate plans. Only bounded summaries leave the source."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from psycopg import sql
+
+from auto_ontology.connectors.postgres_statistics import distribution
 
 
 # COUNT(DISTINCT ...) needs an ordering operator. Avoid asking PostgreSQL to
@@ -20,6 +22,13 @@ TABLE_SHAPE = sql.SQL("""
            jsonb_agg(jsonb_build_object(
                'name', a.attname,
                'data_type', format_type(a.atttypid, a.atttypmod),
+               'kind', CASE
+                   WHEN base.typname IN ('int2','int4','int8','numeric','float4','float8')
+                        AND base.typnamespace = 'pg_catalog'::regnamespace THEN 'numeric'
+                   WHEN base.oid = 'date'::regtype THEN 'date'
+                   WHEN base.oid = 'timestamp'::regtype THEN 'timestamp'
+                   WHEN base.oid = 'timestamptz'::regtype THEN 'timestamptz'
+               END,
                'text_kind', CASE
                    WHEN base.oid IN ('text'::regtype, 'varchar'::regtype) THEN 'variable'
                    WHEN base.oid = 'bpchar'::regtype THEN 'padded'
@@ -52,6 +61,7 @@ class ProfileField:
     data_type: str
     text_kind: str | None
     comparable: bool
+    kind: str | None = None
     sentinels: dict[str, str] = field(default_factory=dict, repr=False)
 
     def counts(self, parameters: list[str]) -> sql.Composable:
@@ -120,7 +130,12 @@ class ProfileField:
 
 
 def aggregate_query(
-    relation: sql.Identifier, fields: list[ProfileField], *, mode: str, excluded: bool
+    relation: sql.Identifier,
+    fields: list[ProfileField],
+    *,
+    mode: str,
+    excluded: bool,
+    statistics: bool,
 ) -> tuple[sql.Composable, tuple[str, ...], str | None]:
     """Share a single sample across all aggregates, including duplicate groups."""
     if mode not in ("full", "sampled") or not fields:
@@ -148,7 +163,19 @@ def aggregate_query(
         ).format(population, projection)
 
     parameters: list[str] = []
-    aggregates = sql.SQL(", ").join(f.counts(parameters) for f in fields)
+    expressions = []
+    for f in fields:
+        counts = f.counts(parameters)
+        if statistics:
+            stats = distribution(
+                sql.Identifier(f.name),
+                population,
+                kind=f.kind or f.text_kind,
+                comparable=f.comparable,
+            )
+            counts = sql.SQL("jsonb_build_array({}, {})").format(counts, stats)
+        expressions.append(counts)
+    aggregates = sql.SQL(", ").join(expressions)
     query = prefix + sql.SQL("SELECT count(*), {}, {} FROM {}").format(
         duplicate, aggregates, population
     )

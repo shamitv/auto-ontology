@@ -121,13 +121,16 @@ def test_chinook(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert len(rows) == 11
                 assert all(
                     r["mode"] == "full"
-                    and r["metric_version"] == 2
+                    and r["metric_version"] == 3
                     and r["snapshot_at"]
                     for r in rows
                 )
                 counts = {r["table_id"]: r["row_count"] for r in rows}
                 assert counts[track] == 3503
                 assert counts[invoice] == 412
+                invoice_row = next(r for r in rows if r["table_id"] == invoice)
+                total = next(c for c in invoice_row["columns"] if c["name"] == "total")
+                assert total["statistics"]["numeric"]["sum"] == "2328.60"
                 assert store().query_read(select(s.term).order_by(s.term.c.id)) == terms
                 assert store().query_read(links) == before_links
                 assert (
