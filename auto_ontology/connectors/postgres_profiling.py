@@ -11,6 +11,8 @@ from typing import Any
 
 from psycopg import sql
 
+from auto_ontology.catalog.segments import Dimension, SegmentRequest
+from auto_ontology.connectors.postgres_segments import segment_expressions
 from auto_ontology.connectors.postgres_statistics import distribution
 
 
@@ -136,6 +138,8 @@ def aggregate_query(
     mode: str,
     excluded: bool,
     statistics: bool,
+    dimensions: dict[str, Dimension],
+    requests: list[SegmentRequest],
 ) -> tuple[sql.Composable, tuple[str, ...], str | None]:
     """Share a single sample across all aggregates, including duplicate groups."""
     if mode not in ("full", "sampled") or not fields:
@@ -162,6 +166,7 @@ def aggregate_query(
             "(SELECT count(*) AS copies FROM {} GROUP BY {} HAVING count(*) > 1) AS groups)"
         ).format(population, projection)
 
+    unit_guard, segments = segment_expressions(population, fields, dimensions, requests)
     parameters: list[str] = []
     expressions = []
     for f in fields:
@@ -172,11 +177,12 @@ def aggregate_query(
                 population,
                 kind=f.kind or f.text_kind,
                 comparable=f.comparable,
+                unit_guard=unit_guard,
             )
             counts = sql.SQL("jsonb_build_array({}, {})").format(counts, stats)
         expressions.append(counts)
     aggregates = sql.SQL(", ").join(expressions)
-    query = prefix + sql.SQL("SELECT count(*), {}, {} FROM {}").format(
-        duplicate, aggregates, population
+    query = prefix + sql.SQL("SELECT count(*), {}, {}, {} FROM {}").format(
+        duplicate, segments, aggregates, population
     )
     return query, tuple(parameters), reason

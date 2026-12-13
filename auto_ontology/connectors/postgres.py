@@ -20,6 +20,7 @@ from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
 
 from auto_ontology.catalog.constants import TableTypes
+from auto_ontology.catalog.segments import Dimension, SegmentRequest
 from auto_ontology.connectors.base import SQLDatabase, StatementTimeout
 from auto_ontology.connectors.postgres_profiling import (
     TABLE_SHAPE,
@@ -112,6 +113,8 @@ class ProfileSnapshot:
         eligible: dict[str, str],
         sentinels: dict[str, dict[str, str]],
         statistics: bool = True,
+        dimensions: dict[str, Dimension] | None = None,
+        requests: list[SegmentRequest] | None = None,
     ) -> dict[str, Any]:
         """Measure only eligible fields on one population in one statement."""
         snapshot_at, live = self._table_shape(schema, table, columns)
@@ -130,8 +133,10 @@ class ProfileSnapshot:
             mode=mode,
             excluded=len(fields) != len(live),
             statistics=statistics,
+            dimensions=dimensions or {},
+            requests=requests or [],
         )
-        total, duplicates, *values = self._one(query, params)
+        total, duplicates, segments, *values = self._one(query, params)
         measured = []
         for field, raw in zip(fields, values, strict=True):
             if statistics:
@@ -142,6 +147,7 @@ class ProfileSnapshot:
         return dict(
             snapshot_at=snapshot_at,
             row_count=total,
+            segments=segments,
             duplicate_row_count=duplicates,
             duplicate_unavailable_reason=reason,
             columns=measured,

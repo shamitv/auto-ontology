@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from sqlalchemy import func, select
 
+from auto_ontology.catalog.segments import SegmentRequest, validate_requests
 from auto_ontology.dal.pii import pii_tagged_column_ids
 from auto_ontology.dal.schema import (
     catalog_column,
@@ -32,6 +33,7 @@ def submit_profile(
     *,
     mode: Literal["sampled", "full"] = "sampled",
     requester: str,
+    segments: list[SegmentRequest] | None = None,
 ) -> str:
     """Queue explicit catalog IDs. Reject mixed sources before issuing any SQL there."""
     if not table_ids or len(set(table_ids)) != len(table_ids) or not requester.strip():
@@ -39,6 +41,7 @@ def submit_profile(
     if mode not in ("full", "sampled"):
         raise ValueError("Invalid profiling mode")
     with write_transaction():
+        validate_requests(table_ids, segments or [])
         rows = store().query_read(
             select(catalog_schema.c.database_id)
             .select_from(catalog_table.join(catalog_schema))
@@ -54,6 +57,7 @@ def submit_profile(
                 requester=requester,
                 mode=mode,
                 metric_version=3,
+                segment_requests=[request.model_dump() for request in segments or []],
             )
             .returning(run.c.id)
         )[0]["id"]

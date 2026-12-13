@@ -174,6 +174,7 @@ def distribution(
     *,
     kind: str | None,
     comparable: bool,
+    unit_guard: sql.Composable,
 ) -> sql.Composable:
     """Build a single bounded payload per column alongside its basic counts."""
     measures = [sql.SQL("'kind', {}::text").format(sql.Literal(kind))]
@@ -183,7 +184,21 @@ def distribution(
         )
     if kind == "numeric":
         inputs = sql.SQL("SELECT {} FROM {}").format(numeric_input(col), population)
-        measures.append(sql.SQL("'numeric', ({})").format(numeric_query(inputs)))
+        # PostgreSQL evaluates the scalar distribution subquery only for a
+        # compatible population. Physical sign counts do not require addition.
+        measures.append(
+            sql.SQL("""
+            'numeric', CASE WHEN {guard} THEN ({summary}) ELSE (
+                SELECT jsonb_build_object(
+                    'unavailable_reason', 'mixed_or_missing_units',
+                    'finite_count', count(v),
+                    'non_finite_count', count(*) FILTER (WHERE present AND v IS NULL),
+                    'negative_count', count(*) FILTER (WHERE v < 0),
+                    'zero_count', count(*) FILTER (WHERE v = 0)
+                ) FROM ({inputs}) physical
+            ) END
+        """).format(guard=unit_guard, summary=numeric_query(inputs), inputs=inputs)
+        )
     elif kind in ("variable", "padded"):
         measures.append(sql.SQL("'text', {}").format(_text(col)))
     elif kind in ("date", "timestamp", "timestamptz"):

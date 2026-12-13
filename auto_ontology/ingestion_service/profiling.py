@@ -21,6 +21,14 @@ from sqlalchemy import select
 
 from auto_ontology.catalog import table_filter
 from auto_ontology.catalog.constants import TableTypes
+from auto_ontology.catalog.segments import (
+    Dimension,
+    SegmentRequest,
+    UNIT_NAMES,
+    UNIT_ROLES,
+    approved_dimensions,
+    validate_bindings,
+)
 from auto_ontology.catalog.store.provenance import field_meanings
 from auto_ontology.connectors.connection_string_factory import build_connection_string
 from auto_ontology.connectors.postgres import PostgresDatabase, ProfileSnapshot
@@ -32,9 +40,20 @@ from auto_ontology.dal.pii import pii_tagged_column_ids
 from auto_ontology.dal.profiling import submit_profile
 from auto_ontology.dal.session import store
 from auto_ontology.ingestion_service.completeness import column_measures
-from auto_ontology.ingestion_service.distributions import summarize, validate_statistics
+from auto_ontology.ingestion_service.distributions import (
+    summarize,
+    summarize_segments,
+    validate_segments,
+    validate_statistics,
+)
 
-__all__ = ["cancel_profile", "execute_profile", "read_profiles", "submit_profile"]
+__all__ = [
+    "cancel_profile",
+    "execute_profile",
+    "read_profiles",
+    "submit_profile",
+    "SegmentRequest",
+]
 
 
 class _Skip(Exception):
@@ -51,6 +70,7 @@ class _Scope:
     fingerprint: str
     dsn: str = field(repr=False)
     meanings: dict[str, list[dict[str, Any]]] = field(repr=False)
+    dimensions: dict[str, Dimension]
 
     def sentinels(self) -> dict[str, dict[str, str]]:
         return {
@@ -96,7 +116,7 @@ def _connection(database: str, stored: Any) -> tuple[str, dict[str, Any]]:
     return configured, config
 
 
-def _scope(database_id: str, table_id: str) -> _Scope:
+def _scope(database_id: str, table_id: str, version: int) -> _Scope:
     db, schema, table, col = (
         s.catalog_database,
         s.catalog_schema,
@@ -159,11 +179,23 @@ def _scope(database_id: str, table_id: str) -> _Scope:
     eligible = {c["name"]: c["id"] for c in fields if c["id"] not in tagged}
     if not eligible:
         raise _Skip("no_eligible_columns")
+    try:
+        dimensions = approved_dimensions(table_id) if version == 3 else {}
+    except ValueError:
+        raise _Skip("ambiguous_dimension") from None
+    if version == 3 and any(
+        c["id"] in tagged and c["name"].lower() in UNIT_NAMES for c in fields
+    ):
+        raise _Skip("excluded_unit")
     params = conninfo_to_dict(dsn)
     identity = [params.get(k) for k in ("host", "port", "dbname", "user")]
     signature = json.dumps(
         [identity, namespace, relation, fields, sorted(tagged)], sort_keys=True
     )
+    if dimensions:
+        signature += json.dumps(
+            {k: vars(v) for k, v in dimensions.items()}, sort_keys=True
+        )
     return _Scope(
         database,
         namespace,
@@ -173,6 +205,7 @@ def _scope(database_id: str, table_id: str) -> _Scope:
         hashlib.sha256(signature.encode()).hexdigest(),
         dsn,
         field_meanings(table_id, list(eligible.values())),
+        dimensions,
     )
 
 
@@ -221,7 +254,30 @@ def execute_profile(run_id: str) -> str:
                     break
                 continue  # A selected table was dropped while queued.
             try:
-                scope = _scope(job["database_id"], table_id)
+                scope = _scope(job["database_id"], table_id, job["metric_version"])
+                requests = [
+                    SegmentRequest.model_validate(r)
+                    for r in job["segment_requests"] or []
+                    if r["table_id"] == table_id
+                ]
+                if requests:
+                    try:
+                        for request in requests:
+                            validate_bindings(
+                                request, set(scope.eligible.values()), scope.dimensions
+                            )
+                    except ValueError:
+                        raise _Skip("ineligible_segment") from None
+                    units = {
+                        col
+                        for col, dim in scope.dimensions.items()
+                        if dim.role in UNIT_ROLES
+                    }
+                    if not units.issubset(scope.eligible.values()) or any(
+                        name.lower() in UNIT_NAMES and col not in units
+                        for name, col in scope.eligible.items()
+                    ):
+                        raise _Skip("unresolved_units")
                 if source is None:
                     dsn = scope.dsn
                     source = PostgresDatabase(dsn)
@@ -245,14 +301,17 @@ def execute_profile(run_id: str) -> str:
                             eligible=scope.eligible,
                             sentinels=scope.sentinels(),
                             statistics=job["metric_version"] == 3,
+                            dimensions=scope.dimensions,
+                            requests=requests,
                         )
                     else:
                         raise _Skip("unsupported_metric_version")
-                if _scope(job["database_id"], table_id) != scope:
+                if _scope(job["database_id"], table_id, job["metric_version"]) != scope:
                     raise _Skip("scope_changed")
                 if job["metric_version"] == 3:
                     for col in measured["columns"]:
                         validate_statistics(measured["row_count"], col)
+                    validate_segments(measured["row_count"], measured["segments"])
                 result = dict(
                     status="succeeded", fingerprint=scope.fingerprint, **measured
                 )
@@ -298,7 +357,9 @@ def read_profiles(run_id: str) -> list[dict[str, Any]]:
         row["columns"] = []
         if row["status"] == "succeeded":
             try:
-                scope = _scope(row["database_id"], row["table_id"])
+                scope = _scope(
+                    row["database_id"], row["table_id"], row["metric_version"]
+                )
                 if scope.fingerprint != row["fingerprint"]:
                     raise _Skip("scope_changed")
                 if row["metric_version"] == 1:
@@ -314,6 +375,7 @@ def read_profiles(run_id: str) -> list[dict[str, Any]]:
                     for col in counts
                 ]
                 if row["metric_version"] == 3:
+                    row["segments"] = summarize_segments(row["segments"] or [])
                     for col in row["columns"]:
                         col["statistics"] = summarize(col, col["non_null_count"])
             except _Skip as exc:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from decimal import Decimal, localcontext
 from typing import Any
 
+from auto_ontology.connectors.postgres_segments import GROUP_LIMIT
 from auto_ontology.connectors.postgres_statistics import (
     BIN_COUNT,
     CATEGORY_LIMIT,
@@ -33,6 +34,9 @@ def validate_numeric(stats: dict[str, Any], observed: int) -> None:
     for key in ("zero_count", "negative_count"):
         _check(_count(stats[key], finite))
     _check(stats["negative_count"] + stats["zero_count"] <= finite)
+    if stats.get("unavailable_reason") == "mixed_or_missing_units":
+        _check("sum" not in stats and "bin_counts" not in stats)
+        return
     counts = stats["bin_counts"]
     _check(all(_count(n, finite) for n in counts) and sum(counts) == finite)
     ordered = ["min", *(f"p{p:02d}" for p in PERCENTILES), "max"]
@@ -82,17 +86,19 @@ def numeric_summary(stats: dict[str, Any]) -> dict[str, Any]:
     """Keep decimal strings exact even for bounds above binary64 precision."""
     result = dict(stats)
     finite = stats["finite_count"]
-    result["median"] = stats["p50"]
+    result["median"] = stats.get("p50")
     result["histogram"] = []
     for name in ("negative", "zero"):
         result[name + "_percentage"] = (
             100 * stats[name + "_count"] / finite if finite else None
         )
+    if stats.get("unavailable_reason"):
+        return result
+    bins = result.pop("bin_counts")
     if not finite:
         result["unavailable_reason"] = "no_finite_values"
         return result
     lo, hi = Decimal(stats["min"]), Decimal(stats["max"])
-    bins = result.pop("bin_counts")
     with localcontext() as context:
         context.prec = max(
             28,
@@ -112,6 +118,64 @@ def numeric_summary(stats: dict[str, Any]) -> dict[str, Any]:
                 )
             )
     return result
+
+
+def validate_segments(total: int, segments: list[dict[str, Any]]) -> None:
+    """Reconcile each requested population before its atomic table write."""
+    for segment in segments:
+        included = segment["included_count"]
+        groups = segment["groups"]
+        _check(_count(included, total))
+        segment["population_count"] = total
+        segment["excluded_count"] = total - included
+        if segment["group_count"] > GROUP_LIMIT:
+            _check(not groups and segment["unavailable_reason"] == "group_limit")
+            continue
+        _check(len(groups) == segment["group_count"])
+        _check(sum(g["population_count"] for g in groups) == included)
+        for group in groups:
+            stats = group["numeric_stats"]
+            observed = stats["finite_count"] + stats["non_finite_count"]
+            _check(_count(observed, group["population_count"]))
+            group["null_count"] = group["population_count"] - observed
+            validate_numeric(stats, observed)
+
+
+def summarize_segments(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compare consecutive observed periods within the same anonymous group."""
+    for segment in segments:
+        identity = [d["key"] for d in segment["dimensions"] if d["role"] != "period"]
+        previous: dict[tuple[int, ...], dict[str, Any]] = {}
+        for group in segment["groups"]:
+            stats = numeric_summary(group.pop("numeric_stats"))
+            group["numeric"] = stats
+            if "period_start" not in group:
+                continue
+            key = tuple(group[k] for k in identity)
+            earlier = previous.get(key)
+            group["previous_period_start"] = (
+                earlier["period_start"] if earlier else None
+            )
+            group["mean_change"] = None
+            if (
+                earlier
+                and earlier["numeric"]["mean"] is not None
+                and stats["mean"] is not None
+            ):
+                prior, current = (
+                    Decimal(earlier["numeric"]["mean"]),
+                    Decimal(stats["mean"]),
+                )
+                with localcontext() as ctx:
+                    ctx.prec = max(
+                        28,
+                        max(prior.adjusted(), current.adjusted())
+                        - min(prior.as_tuple().exponent, current.as_tuple().exponent)
+                        + 3,
+                    )
+                    group["mean_change"] = str(current - prior)
+            previous[key] = group
+    return segments
 
 
 def summarize(col: dict[str, Any], observed: int) -> dict[str, Any]:

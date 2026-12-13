@@ -15,6 +15,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 
+from auto_ontology.catalog.segments import DimensionRole
 from auto_ontology.catalog.store.schemas import _column_ids_by_name, _table_ids_by_name
 from auto_ontology.dal.schema import (
     catalog_column,
@@ -52,6 +53,7 @@ class SourceProperties(BaseModel):
     decimal_scale: int | None = None
     time_zone: str | None = None
     date_role: str | None = None
+    dimension_role: DimensionRole | None = None
     key_role: Literal["physical_load", "business", "shared_entity"] | None = None
     valid_from: date | None = None
     valid_until: date | None = None
@@ -75,11 +77,12 @@ def record_source_assertion(
     """Append a revision without overwriting other evidence or ontology fields."""
     values = properties.model_dump(mode="json", exclude_none=True)
     if column_id is None and values.keys() & {
+        "dimension_role",
         "null_meaning",
         "blank_meaning",
         "sentinel",
     }:
-        raise ValueError("Missing-value assertions require a column binding")
+        raise ValueError("Field assertions require a column binding")
     if (
         not values
         or not source.strip()
