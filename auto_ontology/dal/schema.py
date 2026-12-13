@@ -50,6 +50,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -447,6 +448,8 @@ table_profile = Table(
     Column("fingerprint", Text),
     Column("snapshot_at", DateTime(timezone=True)),
     Column("row_count", BigInteger),
+    Column("duplicate_row_count", BigInteger),
+    Column("duplicate_unavailable_reason", Text),
     Column("failure_category", Text),
     CheckConstraint(
         "status IN ('queued','running','succeeded','skipped','failed','cancelled')",
@@ -457,6 +460,43 @@ table_profile = Table(
         "AND snapshot_at IS NOT NULL AND fingerprint IS NOT NULL) OR "
         "(status <> 'succeeded' AND row_count IS NULL)",
         name="ck_table_profile_coverage",
+    ),
+)
+
+
+# Store primitive counts. Population, mode, snapshot and metric version are
+# inherited from the parent table profile and run, never copied or estimated.
+column_profile = Table(
+    "column_profile",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("table_id", Text, primary_key=True),
+    Column(
+        "column_id",
+        Text,
+        ForeignKey(catalog_column.c.id, ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    ForeignKeyConstraint(
+        ["run_id", "table_id"],
+        [table_profile.c.run_id, table_profile.c.table_id],
+        ondelete="CASCADE",
+    ),
+    Column("data_type", Text, nullable=False),
+    Column("null_count", BigInteger, nullable=False),
+    Column("blank_count", BigInteger, nullable=False),
+    Column("empty_count", BigInteger),
+    Column("whitespace_count", BigInteger),
+    Column("distinct_count", BigInteger),
+    Column("unavailable", JSONB, nullable=False),
+    # Counts keyed by assertion ID. Never persist a source literal here.
+    Column("sentinel_counts", JSONB, nullable=False),
+    CheckConstraint(
+        "null_count >= 0 AND blank_count >= 0 AND distinct_count >= 0 AND "
+        "empty_count >= 0 AND whitespace_count >= 0 AND "
+        "blank_count = empty_count + whitespace_count",
+        name="counts_consistent",
     ),
 )
 
@@ -1930,6 +1970,7 @@ __all__ = [
     "catalog_source_assertion",
     "profiling_run",
     "table_profile",
+    "column_profile",
     "custom_analysis",
     "custom_analysis__sql",
     "pql_analysis",

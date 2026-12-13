@@ -66,7 +66,7 @@ from sqlalchemy import (
     true,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.exc import IntegrityError
 
 from auto_ontology.dal import schema as s
@@ -767,6 +767,42 @@ def _attribute_without_a_term(kind: str, item_id: str) -> bool:
     return bool(rows) and not rows[0]["has_term"]
 
 
+def _insert_targets(kind: str, statement: Insert) -> int:
+    """Apply manual, automatic and rule labels together with privacy removal."""
+    if kind != TARGET_COLUMN:
+        return len(store().query_write(statement.returning(s.tag_target.c.id)))
+    with write_transaction():
+        inserted = store().query_write(
+            statement.returning(s.tag_target.c.tag_id, s.tag_target.c.column_id)
+        )
+        if inserted and (pii := get_tag_by_name(PII_TAG_NAME)):
+            restricted = [r["column_id"] for r in inserted if r["tag_id"] == pii["id"]]
+            for start in range(0, len(restricted), IN_QUERY_BATCH):
+                ids = restricted[start : start + IN_QUERY_BATCH]
+                store().query_write(
+                    s.column_profile.delete().where(
+                        s.column_profile.c.column_id.in_(ids)
+                    )
+                )
+                # A whole-row count depends on every column in the table.
+                store().query_write(
+                    s.table_profile.update()
+                    .where(
+                        s.table_profile.c.table_id.in_(
+                            select(s.catalog_column.c.table_id).where(
+                                s.catalog_column.c.id.in_(ids)
+                            )
+                        ),
+                        s.table_profile.c.duplicate_row_count.is_not(None),
+                    )
+                    .values(
+                        duplicate_row_count=None,
+                        duplicate_unavailable_reason="excluded_columns",
+                    )
+                )
+        return len(inserted)
+
+
 def attach_tag(
     *, tag_id: str, kind: str, item_id: str, tagged_by: str | None = None
 ) -> list[dict[str, Any]] | None:
@@ -806,14 +842,15 @@ def attach_tag(
             f"{kind} {item_id!r} is not a property of any term, so it cannot be tagged"
         )
     try:
-        store().query_write(
+        _insert_targets(
+            kind,
             insert(s.tag_target)
             .values(
                 tag_id=tag_id,
                 tagged_by=tagged_by,
                 **{column.name: item_id},
             )
-            .on_conflict_do_nothing()
+            .on_conflict_do_nothing(),
         )
     except IntegrityError as exc:
         # A foreign key is the only constraint left to fail here: the unique
@@ -869,13 +906,8 @@ def attach_tags_by_rule(
             for tag_id in dict.fromkeys(tag_ids)
             for item_id in dict.fromkeys(item_ids)
         ]
-        applied += len(
-            store().query_write(
-                insert(s.tag_target)
-                .values(rows)
-                .on_conflict_do_nothing()
-                .returning(s.tag_target.c.id)
-            )
+        applied += _insert_targets(
+            kind, insert(s.tag_target).values(rows).on_conflict_do_nothing()
         )
     return applied
 
@@ -977,37 +1009,35 @@ def apply_labels_now_matched(
         for kind, matched in targets.items():
             column = _target_column(kind)
             found = matched.subquery()
-            applied += len(
-                store().query_write(
-                    insert(s.tag_target)
-                    .from_select(
-                        ["tag_id", "rule_id", column.name],
-                        # ``ON true``: the cross product of the tags and the
-                        # match *is* what "apply these tags to these objects"
-                        # means. Spelled as a join rather than as two FROM
-                        # entries only so it reads as deliberate -- SQLAlchemy
-                        # warns about the latter, on the assumption that a
-                        # cartesian product is a forgotten condition.
-                        select(tags.c.tag_id, literal(rule_id), found.c.id)
-                        .select_from(found.join(tags, true()))
-                        .where(
-                            # Deliberately blind to `rule_id`: what the
-                            # constraint forbids is the tag twice on the
-                            # object, whoever put it there, so this has to ask
-                            # the same question.
-                            not_(
-                                exists(
-                                    select(literal(1)).where(
-                                        stored.c.tag_id == tags.c.tag_id,
-                                        stored.c[column.name] == found.c.id,
-                                    )
+            applied += _insert_targets(
+                kind,
+                insert(s.tag_target)
+                .from_select(
+                    ["tag_id", "rule_id", column.name],
+                    # ``ON true``: the cross product of the tags and the
+                    # match *is* what "apply these tags to these objects"
+                    # means. Spelled as a join rather than as two FROM
+                    # entries only so it reads as deliberate -- SQLAlchemy
+                    # warns about the latter, on the assumption that a
+                    # cartesian product is a forgotten condition.
+                    select(tags.c.tag_id, literal(rule_id), found.c.id)
+                    .select_from(found.join(tags, true()))
+                    .where(
+                        # Deliberately blind to `rule_id`: what the
+                        # constraint forbids is the tag twice on the
+                        # object, whoever put it there, so this has to ask
+                        # the same question.
+                        not_(
+                            exists(
+                                select(literal(1)).where(
+                                    stored.c.tag_id == tags.c.tag_id,
+                                    stored.c[column.name] == found.c.id,
                                 )
                             )
-                        ),
-                    )
-                    .on_conflict_do_nothing()
-                    .returning(s.tag_target.c.id)
+                        )
+                    ),
                 )
+                .on_conflict_do_nothing(),
             )
     return applied
 

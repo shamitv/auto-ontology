@@ -981,6 +981,76 @@ def test_pii_tagged_column_ids_returns_only_labelled_columns(
     assert pii_tagged_column_ids([*extras, tagged.column]) == {tagged.column}
 
 
+@pytest.mark.parametrize("path", ["manual", "rule", "replay"])
+def test_pii_removes_column_history_and_dependent_duplicate_counts(
+    tagged, path: str
+) -> None:
+    pii = get_or_create_tag(name=PII_TAG_NAME)["id"]
+    other = _add(s.catalog_column, table_id=tagged.table, name="other")
+    for mode in ("sampled", "full"):
+        run = _add(
+            s.profiling_run,
+            database_id=tagged.database,
+            table_ids=[tagged.table],
+            requester="test",
+            mode=mode,
+            metric_version=2,
+            status="succeeded",
+        )
+        tagged.link(
+            s.table_profile,
+            run_id=run,
+            table_id=tagged.table,
+            status="succeeded",
+            fingerprint="test",
+            snapshot_at=datetime.now(timezone.utc),
+            row_count=3,
+            duplicate_row_count=2,
+        )
+        for col in (tagged.column, other):
+            tagged.link(
+                s.column_profile,
+                run_id=run,
+                table_id=tagged.table,
+                column_id=col,
+                data_type="integer",
+                null_count=0,
+                blank_count=0,
+                distinct_count=1,
+                unavailable={},
+                sentinel_counts={},
+            )
+
+    if path == "manual":
+        attach_tag(tag_id=pii, kind=TARGET_COLUMN, item_id=tagged.column)
+    elif path == "rule":
+        attach_tags_by_rule(
+            rule_id=tagged.rule("pii"),
+            tag_ids=[pii],
+            targets=[(TARGET_COLUMN, tagged.column)],
+        )
+    else:
+        apply_labels_now_matched(
+            rule_id=tagged.rule("pii"),
+            tag_ids=[pii],
+            targets={TARGET_COLUMN: _columns_named("total", tagged.table)},
+        )
+
+    columns = store().query_read(
+        select(s.column_profile).where(s.column_profile.c.table_id == tagged.table)
+    )
+    assert [col["column_id"] for col in columns] == [other, other]
+    tables = store().query_read(
+        select(s.table_profile).where(s.table_profile.c.table_id == tagged.table)
+    )
+    assert len(tables) == 2
+    assert all(
+        t["duplicate_row_count"] is None
+        and t["duplicate_unavailable_reason"] == "excluded_columns"
+        for t in tables
+    )
+
+
 def test_clear_values_of_pii_columns_clears_tagged_columns_once(
     tagged, monkeypatch: pytest.MonkeyPatch
 ) -> None:
