@@ -20,7 +20,7 @@ from auto_ontology.dal import profiling as jobs, schema as s
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra.feature_flags import is_semantic_fk_db_query_prevented
 from ..profiling import _active_snapshot, _scope, _Scope, _Skip
-from . import compiler, reconcile, temporal
+from . import compiler, reconcile, temporal, experiments
 from .checks import (
     Check,
     Key,
@@ -35,6 +35,8 @@ from .checks import (
     Replay,
     Promotion,
     Inventory,
+    Experiment,
+    Operation,
 )
 
 run = s.profiling_run
@@ -119,7 +121,9 @@ def _defaults(scopes: dict[str, _Scope]) -> list[Check]:
     return checks
 
 
-def _compile(check: Check, scopes: dict[str, _Scope]) -> compiler.Query:
+def _compile(
+    check: Check, scopes: dict[str, _Scope], operations: list[Operation] | None = None
+) -> compiler.Query:
     q = compiler.Query(scopes)
     if isinstance(check, Quality):
         q.table(check.table)
@@ -139,13 +143,21 @@ def _compile(check: Check, scopes: dict[str, _Scope]) -> compiler.Query:
         reconcile.promotion(q, check)
     elif isinstance(check, Inventory):
         reconcile.inventory(q, check)
+    elif isinstance(check, Experiment):
+        experiments.compile_experiment(
+            q, check, operations or check.alternatives or ["sum", "latest"]
+        )
     else:
         raise ValueError("Unsupported check")
     return q
 
 
 def submit_discovery(
-    profile_id: str, *, requester: str, checks: list[Check] | None = None
+    profile_id: str,
+    *,
+    requester: str,
+    checks: list[Check] | None = None,
+    model_proposals: bool = False,
 ) -> str:
     if not requester.strip():
         raise ValueError("Requester required")
@@ -158,6 +170,12 @@ def submit_discovery(
     pending = []
     for position, item in enumerate(checks):
         check = validate_check(item)
+        if (
+            isinstance(check, Experiment)
+            and not check.alternatives
+            and not model_proposals
+        ):
+            raise ValueError("Alternatives or model proposals required")
         q = _compile(check, scopes)
         pending.append(
             dict(
@@ -172,6 +190,7 @@ def submit_discovery(
             run.insert()
             .values(
                 discovery_profile_id=profile_id,
+                model_proposals=model_proposals,
                 requester=requester,
                 database_id=next(iter(profiles.values()))["database_id"],
                 mode="full",
@@ -258,6 +277,10 @@ def _evaluate(
         observations = compiler.assess_keys(answers[0])
     elif isinstance(check, (Relationship, Overlap)):
         observations = compiler.assess_join(answers[0])
+    elif isinstance(check, Experiment):
+        observations, alternatives = experiments.decide(
+            check, item["operations"], answers, item["model_status"]
+        )
     else:
         observations = answers[0]
     return dict(
@@ -325,7 +348,21 @@ def execute_discovery(run_id: str) -> str:
                     and is_semantic_fk_db_query_prevented()
                 ):
                     raise _Skip("probes_disabled")
-                q = _compile(check, scopes)
+                operations = []
+                if isinstance(check, Experiment):
+                    operations = list(check.alternatives)
+                    item["model_status"] = "disabled"
+                    if job["model_proposals"]:
+                        proposed, item["model_status"] = experiments.propose(
+                            check, profiles, compiler.Query(scopes)
+                        )
+                        operations.extend(op for op in proposed if op not in operations)
+                        if _resolve(profiles) != scopes:
+                            raise _Skip("scope_changed")
+                    if not operations:
+                        raise _Skip(item["model_status"])
+                    item["operations"] = operations
+                q = _compile(check, scopes, operations)
                 cost = 2 * len(scopes) + len(q.statements) if q.statements else 0
                 if cost > remaining:
                     raise _Skip("statement_budget")

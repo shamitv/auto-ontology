@@ -217,3 +217,39 @@ def test_business_processes(monkeypatch: pytest.MonkeyPatch) -> None:
         assert issues["eligible"] > 0 and issues["violations"] == 0, issues
         assert cross["left"]["matched"] > 0
         assert refund["eligible"] > 0 and ledger["eligible"] > 0
+
+
+def test_paired_receiving_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    from auto_ontology.ingestion_service.discovery.checks import Experiment
+
+    outcomes = set()
+    for key in ("PROFILE_TEST_SQLTERRAIN_DSN", "PROFILE_TEST_PAIRED_DSN"):
+        if key not in os.environ:
+            pytest.skip("A second independent warehouse is required")
+        with _reference(key, monkeypatch) as db:
+            a, b, p = (
+                "supplier_shipment_update",
+                "goods_receipt_line",
+                "purchase_order_line",
+            )
+            f = Fixture(db, schema="warehouse", only=[a, b, p])
+            c = f.columns
+            experiment = Experiment(
+                left=f.side(a, "order_id order_line_no", "reported_qty", "each"),
+                right=f.side(b, "order_id order_line_no", "received_qty", "each"),
+                population=f.side(p, "order_id line_no"),
+                status=c[p, "line_status"],
+                completed="closed",
+                target_status="open",
+                cohort="target_month",
+                event_date=c[a, "reported_at"],
+                issuer=c[a, "source_id"],
+                sequence=c[a, "update_no"],
+                message=f.cols(a, "source_id message_id"),
+                independence_ref="Analyst guide, destination check-in",
+            )
+            (data,) = f.discover(experiment)
+            assert data["state"] == "supported" and data["prediction"] is not None, data
+            outcomes.add(data["operation"])
+    assert outcomes == {"sum", "latest"}

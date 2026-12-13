@@ -389,3 +389,108 @@ def test_process_reconciliation(source: PostgresDatabase) -> None:
         refund["missing_right"] == refund["shifted_periods"] == 1
         and not refund["agrees"]
     )
+
+
+def shipment_fixture(
+    source: PostgresDatabase, received: int = 8
+) -> tuple[Fixture, Any]:
+    from auto_ontology.ingestion_service.discovery.checks import Experiment
+
+    f = Fixture(
+        source,
+        f"""
+        CREATE TABLE updates AS
+        SELECT i AS id,CASE WHEN i=11 THEN 'other' ELSE 'main' END AS issuer,
+             i*10+s AS msg,s AS seq,CASE WHEN s=1 THEN 3 ELSE 5 END AS quantity
+        FROM generate_series(1,12) i, generate_series(1,2) s WHERE i<>1 OR s=1;
+        CREATE TABLE completed AS SELECT i AS id,CASE WHEN i=12 THEN 'open' ELSE 'closed' END AS state FROM generate_series(1,12) i;
+        CREATE TABLE receipts AS SELECT i AS id,CASE WHEN i=1 THEN 3 WHEN i=11 THEN 5 ELSE {received} END AS qty FROM generate_series(1,11) i;
+    """,
+    )
+    return f, Experiment(
+        left=f.side("updates", "id", "quantity", "each"),
+        right=f.side("receipts", "id", "qty", "each"),
+        population=f.side("completed", "id"),
+        status=f.columns["completed", "state"],
+        completed="closed",
+        target_status="open",
+        issuer=f.columns["updates", "issuer"],
+        sequence=f.columns["updates", "seq"],
+        message=f.cols("updates", "issuer msg"),
+        independence_ref="receiving v1",
+    )
+
+
+@pytest.mark.parametrize(
+    ("received", "expected", "prediction"),
+    [(8, "sum", "8"), (5, "latest", "5"), (99, None, None)],
+)
+def test_independent_controls(
+    source: PostgresDatabase,
+    received: int,
+    expected: str | None,
+    prediction: str | None,
+) -> None:
+    f, check = shipment_fixture(source, received)
+    (result,) = f.discover(check)
+    assert (
+        result.get("operation") == expected and result.get("prediction") == prediction
+    ), result
+    assert result["state"] == ("supported" if expected else "contradicted")
+    source.execute("DELETE FROM receipts WHERE id=1")
+    (incomplete,) = f.discover(check)
+    assert (
+        incomplete["state"] == "insufficient_evidence"
+        and "prediction" not in incomplete
+    )
+
+
+def test_proposals_and_timeout(
+    source: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.ingestion_service.discovery import experiments
+
+    f, check = shipment_fixture(source)
+    proposed = check.model_copy(update={"alternatives": []})
+    monkeypatch.setattr(experiments, "get_llm_client", lambda: object())
+
+    def propose(client: Any, messages: list[Any], schema: Any) -> Any:
+        assert not profiling._active
+        prompt = messages[1].content
+        assert "histogram" not in prompt and "main" not in prompt
+        return schema(
+            operations=["sum", "latest"],
+            predicted_column=check.left.amount,
+            independent_column=check.right.amount,
+            population_status=check.status,
+            disproof="nonzero_completed_residual",
+        )
+
+    monkeypatch.setattr(experiments, "invoke_with_structured_output", propose)
+    (result,) = f.discover(proposed, model_proposals=True)
+    assert result["operation"] == "sum" and result["model"] == "accepted"
+    monkeypatch.setattr(
+        experiments,
+        "invoke_with_structured_output",
+        lambda *_: {"operations": ["DELETE", "latest"]},
+    )
+    (fallback,) = f.discover(check, model_proposals=True)
+    assert fallback["operation"] == "sum" and fallback["model"] == "unavailable"
+    original = ProfileSnapshot._one
+    reads = 0
+
+    def timeout(self: ProfileSnapshot, statement: Any, params: tuple = ()) -> Any:
+        nonlocal reads
+        if "WITH updates" in statement.as_string():
+            reads += 1
+            if reads == 2:
+                raise TimeoutError
+        return original(self, statement, params)
+
+    monkeypatch.setattr(ProfileSnapshot, "_one", timeout)
+    assert f.discover(check, expected="failed") == [None]
+    assert not store().query_read(
+        select(s.discovery_hypothesis)
+        .join(s.discovery_comparison)
+        .where(s.discovery_comparison.c.run_id == f.run)
+    )

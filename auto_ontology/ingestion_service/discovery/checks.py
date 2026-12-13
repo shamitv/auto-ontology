@@ -144,6 +144,65 @@ class Inventory(Pair):
     mapped_id: str | None = None
 
 
+Operation = Literal["sum", "latest", "first", "maximum"]
+
+
+class Experiment(Pair):
+    """Left contains logical updates, right is independent receiving evidence.
+
+    Population records define completion independently of the measured updates.
+    The open population selects the issuer to test, never the winning formula.
+    """
+
+    kind: Literal["experiment"] = "experiment"
+    population: Side
+    status: str
+    completed: str
+    target_status: str
+    issuer: str
+    sequence: str
+    message: Columns
+    independence_ref: str
+    alternatives: list[Operation] = Field(
+        default_factory=lambda: ["sum", "latest"], max_length=4
+    )
+    event_date: str | None = None
+    cohort: Literal["all", "target_month"] = "all"
+    valid_from: date | None = None
+    valid_until: date | None = None
+
+    @model_validator(mode="after")
+    def validate_inputs(self) -> Experiment:
+        if len({self.left.table, self.right.table, self.population.table}) != 3:
+            raise ValueError("Independent sources required")
+        if (
+            len(self.population.keys) != len(self.left.keys)
+            or self.completed == self.target_status
+        ):
+            raise ValueError("Invalid grain or completion predicate")
+        if (
+            not self.left.amount
+            or not self.right.amount
+            or not self.left.unit
+            or self.left.unit != self.right.unit
+        ):
+            raise ValueError("Declare the same unit for predictions and controls")
+        if self.left.unit_column or self.right.unit_column:
+            raise ValueError("Experiments require a single documented unit")
+        if (
+            len(set(self.alternatives)) != len(self.alternatives)
+            or len(self.alternatives) == 1
+        ):
+            raise ValueError("Expected distinct competing alternatives")
+        if (
+            self.valid_from or self.valid_until or self.cohort != "all"
+        ) and not self.event_date:
+            raise ValueError("Effective window needs an event date")
+        if self.valid_from and self.valid_until and self.valid_from >= self.valid_until:
+            raise ValueError("Invalid validity window")
+        return self
+
+
 Check = Annotated[
     Quality
     | Key
@@ -155,7 +214,8 @@ Check = Annotated[
     | Calendar
     | Replay
     | Promotion
-    | Inventory,
+    | Inventory
+    | Experiment,
     Field(discriminator="kind"),
 ]
 validate_check = TypeAdapter(Check).validate_python
