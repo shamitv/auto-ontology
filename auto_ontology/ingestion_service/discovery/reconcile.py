@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from .checks import History, Reconcile, Side, Promotion, Inventory
+from typing import Any
+from .checks import History, Reconcile, Side, Promotion, Inventory, Allocation
 from .compiler import Query, complete, measure, present
 
 
@@ -219,3 +220,87 @@ def inventory(q: Query, check: Inventory) -> None:
         'signed_error',CASE WHEN count(DISTINCT basis)=1 THEN sum(error)::text END,
         'absolute_error',CASE WHEN count(DISTINCT basis)=1 THEN sum(abs(error))::text END)
         FROM totals""")
+
+
+def allocation(q: Query, check: Allocation) -> None:
+    """Construct two feasible allocations, ordered by line ID, inside PostgreSQL."""
+    lines, payments = check.left, check.right
+    if (
+        lines.table == payments.table
+        or check.reverse_right
+        or check.left_date
+        or check.right_date
+    ):
+        raise ValueError("Independent basket settlements required")
+    cols = q.cols(lines.table, lines.keys)
+    unit = q.guard_units(lines)
+    line = q.col(lines.table, check.line_id)
+    amount = measure(q.col(lines.table, lines.amount))
+    discount = q.col(lines.table, check.discount)
+    paid = aggregate(q, payments, check.right_deduction)
+    keys = ",".join(key_names(lines))
+    join = ""
+    observed = "r.total"
+    if check.subtract:
+        sub = check.subtract
+        if len(sub.keys) != len(lines.keys) or sub.table in (
+            lines.table,
+            payments.table,
+        ):
+            raise ValueError("Expected tax at the basket grain")
+        join = f" JOIN ({aggregate(q, sub)}) t USING ({keys})"
+        observed = "CASE WHEN t.basis=l.basis AND t.ok THEN r.total-t.total END"
+    q.add(f"""WITH lines AS (
+        SELECT {project(cols)}, min({unit}) AS basis,
+            sum({amount})-coalesce(sum({measure(discount)}),0) AS subtotal,
+            (array_agg({amount} ORDER BY {line}) FILTER(WHERE {discount} IS NULL)) AS capacities
+        FROM {q.table(lines.table)}
+        WHERE {complete(cols)}
+        GROUP BY {",".join(cols)}
+        HAVING count(*) FILTER(WHERE {discount} IS NULL)=2
+            AND count(DISTINCT {line})=count(*) AND count({amount})=count(*)
+            AND count({discount})=count({measure(discount)})
+            AND count(DISTINCT {unit})=1 AND bool_and({present(unit)})
+    ), settlements AS ({paid}), evidence AS (
+        SELECT capacities, {observed} AS net, subtotal-({observed}) AS remaining
+        FROM lines l JOIN settlements r USING ({keys}) {join} WHERE r.ok AND l.basis=r.basis
+    ), bounds AS (
+        SELECT *,greatest(0,remaining-capacities[2]) AS lo,least(capacities[1],remaining) AS hi
+        FROM evidence WHERE remaining IS NOT NULL
+    ) SELECT jsonb_build_object('population',(SELECT count(*) FROM lines),
+        'eligible',count(*),'two_solutions',count(*) FILTER(WHERE lo<hi),
+        'impossible',count(*) FILTER(WHERE lo>hi),
+        'net',CASE WHEN count(*)=1 THEN min(net)::text END,
+        'unallocated',CASE WHEN count(*)=1 THEN min(remaining)::text END,
+        'solutions',CASE WHEN count(*)=1 AND bool_and(lo<hi) THEN jsonb_build_array(
+            jsonb_build_array(min(lo)::text,min(remaining-lo)::text),
+            jsonb_build_array(min(hi)::text,min(remaining-hi)::text)) END)
+        FROM bounds""")
+
+
+def witnesses(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    solutions = data.pop("solutions")
+    alternatives = []
+    if solutions and data["population"] == 1:
+        data.update(
+            state="ambiguous",
+            limitation="line_allocation_not_identifiable",
+            basket="supported",
+        )
+        for amounts in solutions:
+            alternatives.append(
+                dict(
+                    origin="predefined",
+                    formula={"operation": "allocate", "line_discounts": amounts},
+                    verdict="ambiguous",
+                    evidence={
+                        "basket_net": data["net"],
+                        "remaining": data["unallocated"],
+                    },
+                )
+            )
+    else:
+        data.update(
+            state="contradicted" if data["impossible"] else "insufficient_evidence"
+        )
+    return data, alternatives

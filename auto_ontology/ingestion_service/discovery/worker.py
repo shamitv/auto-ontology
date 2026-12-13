@@ -35,6 +35,7 @@ from .checks import (
     Replay,
     Promotion,
     Inventory,
+    Allocation,
     Experiment,
     Operation,
 )
@@ -131,6 +132,8 @@ def _compile(
         compiler.keys(q, check)
     elif isinstance(check, (Relationship, Overlap)):
         compiler.relationship(q, check)
+    elif isinstance(check, Allocation):
+        reconcile.allocation(q, check)
     elif isinstance(check, Reconcile):
         reconcile.compare(q, check)
     elif isinstance(check, Effective):
@@ -277,6 +280,8 @@ def _evaluate(
         observations = compiler.assess_keys(answers[0])
     elif isinstance(check, (Relationship, Overlap)):
         observations = compiler.assess_join(answers[0])
+    elif isinstance(check, Allocation):
+        observations, alternatives = reconcile.witnesses(answers[0])
     elif isinstance(check, Experiment):
         observations, alternatives = experiments.decide(
             check, item["operations"], answers, item["model_status"]

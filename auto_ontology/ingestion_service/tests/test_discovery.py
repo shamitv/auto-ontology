@@ -494,3 +494,95 @@ def test_proposals_and_timeout(
         .join(s.discovery_comparison)
         .where(s.discovery_comparison.c.run_id == f.run)
     )
+
+
+def test_missing_allocation_and_review_log(source: PostgresDatabase) -> None:
+    from auto_ontology.ingestion_service.discovery import (
+        read_hypotheses,
+        review_hypothesis,
+    )
+    from auto_ontology.ingestion_service.discovery.checks import Allocation
+
+    f = Fixture(
+        source,
+        """
+        CREATE TABLE basket(id int,line int,amount int,discount int);
+        INSERT INTO basket VALUES (1,1,12,NULL),(1,2,10,NULL);
+        CREATE TABLE tenders(id int,paid int);
+        INSERT INTO tenders VALUES (1,7);
+    """,
+    )
+    (data,) = f.discover(
+        Allocation(
+            left=f.side("basket", "id", "amount"),
+            right=f.side("tenders", "id", "paid"),
+            discount=f.columns["basket", "discount"],
+            line_id=f.columns["basket", "line"],
+            constraint_ref="discount between zero and price",
+        )
+    )
+    assert (
+        data["net"] == "7"
+        and data["unallocated"] == "15"
+        and data["state"] == "ambiguous"
+    )
+    a, b = read_hypotheses(f.run)
+    assert {tuple(r["formula"]["line_discounts"]) for r in (a, b)} == {
+        ("5", "10"),
+        ("12", "3"),
+    }
+    with pytest.raises(ValueError, match="supported"):
+        review_hypothesis(a["id"], action="approve", reviewer="r", rationale="guess")
+    for row, action in [(a, "reject"), (b, "request_evidence")]:
+        review_hypothesis(
+            row["id"], reviewer="r", action=action, rationale="unverified"
+        )
+    assert {r["reviews"][0]["action"] for r in read_hypotheses(f.run)} == {
+        "request_evidence",
+        "reject",
+    }
+
+
+def test_versioned_approval_and_privacy(source: PostgresDatabase) -> None:
+    from auto_ontology.ingestion_service.discovery import (
+        read_hypotheses,
+        review_hypothesis,
+    )
+    from auto_ontology.dal.tags import (
+        attach_tag,
+        PII_TAG_NAME,
+        get_or_create_tag,
+        TARGET_COLUMN,
+    )
+
+    f, check = shipment_fixture(source)
+
+    def supported() -> str:
+        f.discover(check)
+        return next(
+            r["id"] for r in read_hypotheses(f.run) if r["verdict"] == "supported"
+        )
+
+    stale = supported()
+    old = supported()
+    first = f.run
+    with pytest.raises(ValueError, match="Newer"):
+        review_hypothesis(stale, action="approve", reviewer="r", rationale="old")
+    review_hypothesis(old, action="approve", reviewer="r", rationale="controls agree")
+    new = supported()
+    review_hypothesis(new, action="approve", reviewer="r", rationale="rechecked")
+    review_hypothesis(
+        old, action="supersede", reviewer="r", rationale="refreshed", successor_id=new
+    )
+    record = next(r for r in read_hypotheses(first) if r["id"] == old)
+    assert record["verdict"] == "supported" and [
+        r["action"] for r in record["reviews"]
+    ] == ["approve", "supersede"]
+    pii = get_or_create_tag(name=PII_TAG_NAME)["id"]
+    attach_tag(tag_id=pii, kind=TARGET_COLUMN, item_id=check.right.amount)
+    assert not read_hypotheses(first) and not read_findings(f.run)
+    assert not store().query_read(
+        select(s.discovery_review).where(
+            s.discovery_review.c.hypothesis_id.in_([old, new])
+        )
+    )

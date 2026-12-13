@@ -88,6 +88,15 @@ class Reconcile(Pair):
     ] = "transaction"
 
 
+class Allocation(Reconcile):
+    """Locate two missing line discounts with a known basket settlement."""
+
+    kind: Literal["allocation"] = "allocation"
+    discount: str
+    line_id: str
+    constraint_ref: str
+
+
 class History(Reconcile):
     """Compare gross and discounted readings by issuer and local trading day."""
 
@@ -215,6 +224,7 @@ Check = Annotated[
     | Replay
     | Promotion
     | Inventory
+    | Allocation
     | Experiment,
     Field(discriminator="kind"),
 ]

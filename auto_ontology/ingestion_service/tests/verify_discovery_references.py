@@ -47,13 +47,15 @@ def test_identity_join_and_feeds(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_original_and_acquired_tills(monkeypatch: pytest.MonkeyPatch) -> None:
-    from auto_ontology.ingestion_service.discovery.checks import History
+    from auto_ontology.ingestion_service.discovery.checks import History, Allocation
+    from auto_ontology.ingestion_service.discovery import read_hypotheses
+    from decimal import Decimal
 
     with _reference("PROFILE_TEST_SQLTERRAIN_DSN", monkeypatch) as db:
         a, b, tax = "store_sale_line", "store_receipt_tender", "store_receipt_tax"
         f = Fixture(db, schema="warehouse", only=[a, b, tax])
         grain = "source_id store_id till_no trading_date receipt_no"
-        (data,) = f.discover(
+        data, allocation = f.discover(
             History(
                 left=f.side(a, grain, "line_amount"),
                 right=f.side(b, grain, "settled_amount"),
@@ -63,7 +65,26 @@ def test_original_and_acquired_tills(monkeypatch: pytest.MonkeyPatch) -> None:
                 right_deduction=f.columns[b, "change_amount"],
                 subtract=f.side(tax, grain, "tax_amount"),
                 time_basis="trading",
-            )
+            ),
+            Allocation(
+                left=f.side(a, grain, "line_amount"),
+                right=f.side(b, grain, "settled_amount"),
+                right_deduction=f.columns[b, "change_amount"],
+                subtract=f.side(tax, grain, "tax_amount"),
+                line_id=f.columns[a, "line_no"],
+                discount=f.columns[a, "discount_amount"],
+                constraint_ref="non-negative line discount up to line amount",
+            ),
+        )
+        assert (
+            allocation["state"] == "ambiguous" and allocation["basket"] == "supported"
+        ), allocation
+        witnesses = read_hypotheses(f.run)
+        assert len(witnesses) == 2
+        assert all(
+            sum(map(Decimal, r["formula"]["line_discounts"]))
+            == Decimal(allocation["unallocated"])
+            for r in witnesses
         )
         assert data["controls"] > 0
         spans = data["spans"]
