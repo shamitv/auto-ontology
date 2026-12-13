@@ -221,3 +221,43 @@ def test_worker_safety(
         .join(s.discovery_comparison)
         .where(s.discovery_comparison.c.run_id == f.run)
     )
+
+
+def test_history_and_independent_totals(source: PostgresDatabase) -> None:
+    from auto_ontology.ingestion_service.discovery.checks import History, Reconcile
+
+    f = Fixture(
+        source,
+        """
+    CREATE TABLE lines(issuer text,d date,id int,amount numeric,discount numeric);
+    INSERT INTO lines VALUES ('A','2020-01-01',1,100,5),('A','2020-01-02',2,100,0),
+        ('A','2020-01-05',3,100,5),('B','2020-01-05',4,100,5);
+    CREATE TABLE settlements AS SELECT issuer,d,id,CASE WHEN id=3 THEN 95 ELSE 100 END paid FROM lines;
+    CREATE TABLE journal(id int,debit numeric,credit numeric);
+    INSERT INTO journal VALUES (1,90,100),(2,100,90);
+    """,
+    )
+    hist = History(
+        left=f.side("lines", "issuer d id", "amount"),
+        right=f.side("settlements", "issuer d id", "paid"),
+        issuer=f.columns["lines", "issuer"],
+        day=f.columns["lines", "d"],
+        adjustment=f.columns["lines", "discount"],
+    )
+    journal = Reconcile(
+        left=f.side("journal", "id", "debit"), right=f.side("journal", "id", "credit")
+    )
+    result, errors = f.discover(hist, journal)
+    assert result["controls"] == 1
+    assert [r["reading"] for r in result["spans"]] == [
+        "original",
+        "subtract",
+        "original",
+    ]
+    assert result["spans"][1]["previous_support"] == "2020-01-01"
+    assert result["spans"][1]["first_support"] == "2020-01-05"
+    assert (
+        errors["signed_error"] == "0"
+        and errors["absolute_error"] == "20"
+        and not errors["agrees"]
+    )

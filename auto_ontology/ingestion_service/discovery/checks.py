@@ -73,5 +73,28 @@ class Overlap(Pair):
     right_payload: Columns
 
 
-Check = Annotated[Quality | Key | Relationship | Overlap, Field(discriminator="kind")]
+class Reconcile(Pair):
+    """Compare independent totals after aggregating each side to its key."""
+
+    kind: Literal["reconcile"] = "reconcile"
+    right_deduction: str | None = None
+    subtract: Side | None = None
+    time_basis: Literal[
+        "transaction", "posting", "settlement", "effective", "trading", "arrival"
+    ] = "transaction"
+
+
+class History(Reconcile):
+    """Compare gross and discounted readings by issuer and local trading day."""
+
+    kind: Literal["history"] = "history"
+    adjustment: str
+    issuer: str
+    day: str
+
+
+Check = Annotated[
+    Quality | Key | Relationship | Overlap | History | Reconcile,
+    Field(discriminator="kind"),
+]
 validate_check = TypeAdapter(Check).validate_python

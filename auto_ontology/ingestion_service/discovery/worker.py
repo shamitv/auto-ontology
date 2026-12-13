@@ -20,8 +20,17 @@ from auto_ontology.dal import profiling as jobs, schema as s
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra.feature_flags import is_semantic_fk_db_query_prevented
 from ..profiling import _active_snapshot, _scope, _Scope, _Skip
-from . import compiler
-from .checks import Check, Key, Overlap, Quality, Relationship, Side, validate_check
+from . import compiler, reconcile
+from .checks import (
+    Check,
+    Key,
+    Overlap,
+    Quality,
+    Relationship,
+    Side,
+    validate_check,
+    Reconcile,
+)
 
 run = s.profiling_run
 comparison = s.discovery_comparison
@@ -113,6 +122,8 @@ def _compile(check: Check, scopes: dict[str, _Scope]) -> compiler.Query:
         compiler.keys(q, check)
     elif isinstance(check, (Relationship, Overlap)):
         compiler.relationship(q, check)
+    elif isinstance(check, Reconcile):
+        reconcile.compare(q, check)
     else:
         raise ValueError("Unsupported check")
     return q
