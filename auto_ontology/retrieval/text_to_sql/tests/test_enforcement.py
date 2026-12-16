@@ -282,6 +282,28 @@ def test_guidance_respects_access_and_review_scope(ctx: ToolContext) -> None:
     assert not enforcement.guidance(ctx, {"t"}, set())
 
 
+def test_protected_probe_requires_fresh_execution_on_submit(ctx: ToolContext) -> None:
+    assert "37" in run_sql.run_sql(ctx, SAFE)
+    assert ctx.last_run is None
+    assert loop.submit(ctx, SAFE)[1] is not None
+    assert ctx.connectors[0].executed == [SAFE, SAFE]
+
+
+def test_protected_probe_cannot_replace_query_budget(ctx: ToolContext) -> None:
+    assert "37" in run_sql.run_sql(ctx, SAFE)
+    ctx.can_run_queries = lambda: False
+    assert loop.submit(ctx, SAFE) == (enforcement.NO_BUDGET, None)
+    assert ctx.connectors[0].executed == [SAFE]
+
+
+def test_protected_probe_rejects_changed_rule_on_submit(ctx: ToolContext) -> None:
+    assert "37" in run_sql.run_sql(ctx, SAFE)
+    db = ctx.connectors[0]
+    db.rules = [RULE.model_copy(update={"version": "new-version"})]
+    assert loop.submit(ctx, SAFE)[1] is None
+    assert db.executed == [SAFE]
+
+
 def test_no_unrelated_final_after_protected_rows(ctx: ToolContext) -> None:
     assert "37" in run_sql.run_sql(ctx, SAFE)
     assert not loop.submit(

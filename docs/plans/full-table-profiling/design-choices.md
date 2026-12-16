@@ -149,8 +149,10 @@ different currencies or units without an approved conversion rule.
 | Comparable full scans | Report row-count changes, percentage-point changes in missingness and changes in median and P95. Flag a missingness increase of at least five percentage points for review. |
 
 Restrict relationship checks to selected, readable tables on the same
-connection. Check both sides in the comparison's snapshot. Honor
-[`PREVENT_SEMANTIC_FK_DB_QUERIES`](../../../auto_ontology/infra/feature_flags.py).
+connection. Check both sides in the comparison's snapshot. Skip relationship
+probes when [`semantic_fk_validation_enabled`](../../../auto_ontology/infra/feature_flags.py)
+is off. The stored setting takes precedence over `SEMANTIC_FK_VALIDATION_ENABLED`.
+If neither is set, `PREVENT_SEMANTIC_FK_DB_QUERIES=true` still disables probes.
 Compare runs only when source, table, column, schema fingerprint, coverage
 and metric version agree. Keep individual findings explainable. A negative
 invoice total, for example, warrants investigation before anyone calls it

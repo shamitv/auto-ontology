@@ -645,8 +645,10 @@ approvals remained unpublished.
 ## Phase 6A. Semantic integration and SQL enforcement
 
 **Available for PostgreSQL, off by default.** Migrate the shared catalog
-with `alembic upgrade head` (revision `5466c2f22017`). Deploy the API, ingestion
-service and frontend together. Enable `ENABLE_SEMANTIC_CONSTRAINTS=true`
+with `alembic upgrade head`. The merge revision `65b67e67d05e` includes both
+semantic constraints (`5466c2f22017`) and catalog partition columns
+(`16e650fb237e`). Deploy the API, ingestion service and frontend together.
+Enable `ENABLE_SEMANTIC_CONSTRAINTS=true`
 on the backend and ingestion service, or set `enableSemanticConstraints: true`
 in Helm. Restart the services, including prewarmed chat workers, after
 changing this flag. It is independent of profile summaries and Phase 5.

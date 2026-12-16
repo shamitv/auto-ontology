@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # Native pip package design choices
 
 *Proposed design*

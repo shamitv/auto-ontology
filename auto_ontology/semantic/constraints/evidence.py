@@ -18,7 +18,7 @@ from auto_ontology.connectors.postgres import PostgresDatabase
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store
 from auto_ontology.dal.tags import PII_TAG_NAME
-from auto_ontology.infra.feature_flags import is_semantic_fk_db_query_prevented
+from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.ingestion_service.discovery.checks import (
     Effective,
     Relationship,
@@ -369,7 +369,7 @@ def contract(draft: ConstraintDraft, ev: Evidence, *, lock: bool = False) -> Row
 
 def verify(ev: Evidence) -> None:
     """Re-probe the ordered keys, including unmatched rows in older discoveries."""
-    if is_semantic_fk_db_query_prevented():
+    if not is_flag_enabled("semantic_fk_validation_enabled"):
         raise Conflict("probes_disabled")
     query = _compile(ev.check, ev.scopes)
     cp = s.column_profile

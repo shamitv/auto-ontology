@@ -18,7 +18,7 @@ from sqlalchemy import select
 from auto_ontology.connectors.postgres import PostgresDatabase
 from auto_ontology.dal import profiling as jobs, schema as s
 from auto_ontology.dal.session import store, write_transaction
-from auto_ontology.infra.feature_flags import is_semantic_fk_db_query_prevented
+from auto_ontology.infra.feature_flags import is_flag_enabled
 from ..profiling import _active_snapshot, _scope, _Scope, _Skip
 from . import compiler, reconcile, temporal, experiments
 from .checks import (
@@ -410,9 +410,8 @@ def _run_discovery(job: Row) -> str:
                 profiles = _profiles(job["discovery_profile_id"], item["table_ids"])
                 scopes = _resolve(profiles)
                 check = validate_check(item["request"])
-                if (
-                    not isinstance(check, Quality)
-                    and is_semantic_fk_db_query_prevented()
+                if not isinstance(check, Quality) and not is_flag_enabled(
+                    "semantic_fk_validation_enabled"
                 ):
                     raise _Skip("probes_disabled")
                 operations = []

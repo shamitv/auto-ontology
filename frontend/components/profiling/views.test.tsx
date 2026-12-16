@@ -180,7 +180,7 @@ describe('table discovery', () => {
 	it('provides chart data controls and focusable measurement tables', () => {
 		for (const view of ['overview', 'quality', 'history'] as const) {
 			const page = render(view);
-			expect(page).toMatch(/<button [^>]*aria-expanded="false"[^>]*>Show data<\/button>/);
+			expect(page).toMatch(/<button [^>]*aria-expanded="false"[^>]*>Show Data<\/button>/);
 			expect(page).toMatch(/role="region" aria-label="[^"]+" tabindex="0"/i);
 		}
 		expect(render('overview')).toContain('9007199254740993.01');
@@ -193,7 +193,7 @@ describe('table discovery', () => {
 			expect(page).toContain('Restricted');
 			expect(page).not.toContain('9007199254740993.01');
 			expect(page).not.toContain('415');
-			expect(page).not.toContain('Show data');
+			expect(page).not.toContain('Show Data');
 		}
 	});
 	it('shows ordered keys and precise monetary effects by direction', () => {

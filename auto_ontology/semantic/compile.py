@@ -11,11 +11,13 @@ import os
 import time
 
 from auto_ontology.dal.terms import fetch_fallback_term_names_for_database
+from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.attribute_descriptions import describe_column_attributes
 from auto_ontology.semantic.bridge_tables import build_bridge_tables_sql_attributes
 from auto_ontology.semantic.cancellation import is_cancelled
 from auto_ontology.semantic.domain import DomainSummary, load_domain_summary
 from auto_ontology.semantic.embed import build_semantic_embedder
+from auto_ontology.semantic.extension_tables import resolve_extension_tables
 from auto_ontology.semantic.semantic_fk import resolve_semantic_fks
 from auto_ontology.semantic.term_families import resolve_term_families
 from auto_ontology.semantic.unmatched_fks import attach_unmatched_fk_columns
@@ -82,7 +84,7 @@ def _run_semantic_compilation(
     summary = domain_summary or load_domain_summary(database_name)
 
     started = time.monotonic()
-    embedder = build_semantic_embedder(database_name, reset=False)
+    embedder = build_semantic_embedder(database_name)
 
     logger.info("=" * 60)
     logger.info(
@@ -105,6 +107,7 @@ def _run_semantic_compilation(
     except TableCompilationError as exc:
         table_failure = exc
         count = exc.compiled
+    failed_table_ids = table_failure.failed_table_ids if table_failure else frozenset()
 
     logger.info("=" * 60)
     logger.info("Semantic compilation finished — %d table visits", count)
@@ -118,7 +121,7 @@ def _run_semantic_compilation(
         _report_fallback_terms(database_name)
         logger.info(
             "Semantic compilation cancelled (database=%r) — skipping the term "
-            "family, FK, unmatched-FK, SqlAttribute, bridge-table and "
+            "family, extension-table, FK, unmatched-FK, SqlAttribute, bridge-table and "
             "attribute-description stages; "
             "%d table(s) "
             "compiled in %.1fs",
@@ -132,17 +135,32 @@ def _run_semantic_compilation(
 
     later_stage = "term family resolution"
     try:
+        family_count = 0
+        if is_flag_enabled("term_families_enabled"):
+            logger.info("=" * 60)
+            logger.info("Resolving term families…")
+            logger.info("=" * 60)
+            family_count = resolve_term_families(database_name, embedder)
+            logger.info("Term families found: %d", family_count)
+        else:
+            logger.info("Skipping term families — term_families_enabled is off")
+
+        later_stage = "extension-table resolution"
+        # Must precede FK resolution, which would otherwise link the demoted
+        # keys' columns again from scratch.
         logger.info("=" * 60)
-        logger.info("Resolving term families…")
+        logger.info("Resolving extension tables…")
         logger.info("=" * 60)
-        family_count = resolve_term_families(database_name, embedder)
-        logger.info("Term families found: %d", family_count)
+        extension_count = resolve_extension_tables(database_name, embedder)
+        logger.info("Extension tables demoted: %d", extension_count)
 
         later_stage = "semantic FK resolution"
         logger.info("=" * 60)
         logger.info("Resolving semantic FK edges…")
         logger.info("=" * 60)
-        fk_count = resolve_semantic_fks(database_name)
+        fk_count = resolve_semantic_fks(
+            database_name, excluded_table_ids=failed_table_ids
+        )
         logger.info("Semantic FK edges created: %d", fk_count)
 
         later_stage = "unmatched FK attachment"
@@ -150,34 +168,55 @@ def _run_semantic_compilation(
         logger.info("Attaching unmatched FK columns…")
         logger.info("=" * 60)
         unmatched_count = attach_unmatched_fk_columns(
-            database_name, embedder, domain_summary=summary
+            database_name,
+            embedder,
+            domain_summary=summary,
+            excluded_table_ids=failed_table_ids,
         )
         logger.info("Unmatched FK columns attached: %d", unmatched_count)
 
         later_stage = "SqlAttribute suggestion"
-        from auto_ontology.semantic.sql_attribute_suggester import (
-            suggest_sql_attributes,
-        )
+        attr_count = 0
+        if is_flag_enabled("sql_attributes_from_history_enabled"):
+            from auto_ontology.semantic.sql_attribute_suggester import (
+                suggest_sql_attributes,
+            )
 
-        logger.info("=" * 60)
-        logger.info("Suggesting SqlAttributes from query history…")
-        logger.info("=" * 60)
-        attr_count = suggest_sql_attributes(database_name)
-        logger.info("New SqlAttribute nodes written: %d", attr_count)
+            logger.info("=" * 60)
+            logger.info("Suggesting SqlAttributes from query history…")
+            logger.info("=" * 60)
+            attr_count = suggest_sql_attributes(database_name)
+            logger.info("New SqlAttribute nodes written: %d", attr_count)
+        else:
+            logger.info(
+                "Skipping SqlAttributes from query history — "
+                "sql_attributes_from_history_enabled is off"
+            )
 
         later_stage = "bridge-table SqlAttribute construction"
-        logger.info("=" * 60)
-        logger.info("Building bridge tables sql attributes")
-        logger.info("=" * 60)
-        bridge_table_count = build_bridge_tables_sql_attributes(database_name)
-        logger.info("Bridge tables built: %d", bridge_table_count)
+        bridge_table_count = 0
+        if is_flag_enabled("bridge_tables_enabled"):
+            logger.info("=" * 60)
+            logger.info("Building bridge tables sql attributes")
+            logger.info("=" * 60)
+            bridge_table_count = build_bridge_tables_sql_attributes(database_name)
+            logger.info("Bridge tables built: %d", bridge_table_count)
+        else:
+            logger.info("Skipping bridge tables — bridge_tables_enabled is off")
 
         later_stage = "ColumnAttribute description"
-        logger.info("=" * 60)
-        logger.info("Describing ColumnAttributes…")
-        logger.info("=" * 60)
-        described_count = describe_column_attributes(database_name)
-        logger.info("ColumnAttributes described: %d", described_count)
+        described_count = 0
+        if is_flag_enabled("description_generation_enabled"):
+            logger.info("=" * 60)
+            logger.info("Describing ColumnAttributes…")
+            logger.info("=" * 60)
+            described_count = describe_column_attributes(database_name)
+            logger.info("ColumnAttributes described: %d", described_count)
+        else:
+            logger.info(
+                "Skipping ColumnAttribute descriptions — "
+                "description_generation_enabled is off"
+            )
     except Exception as later_error:
         if table_failure is not None:
             logger.exception(
@@ -210,14 +249,15 @@ def _run_semantic_compilation(
     logger.log(
         logging.INFO if table_failure is None else logging.ERROR,
         "Semantic calculation finished %s (database=%r) — "
-        "%d table(s), %d term family(ies), %d semantic FK edge(s), "
-        "%d unmatched FK column(s) attached, "
+        "%d table(s), %d term family(ies), %d extension table(s), "
+        "%d semantic FK edge(s), %d unmatched FK column(s) attached, "
         "%d SqlAttribute(s), %d bridge table(s), "
         "%d ColumnAttribute(s) described in %.1fs",
         verdict,
         database_name,
         count,
         family_count,
+        extension_count,
         fk_count,
         unmatched_count,
         attr_count,

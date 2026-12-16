@@ -29,7 +29,6 @@ from auto_ontology.catalog.store.schemas import _column_ids_by_name, _table_ids_
 from auto_ontology.connectors.postgres import PostgresDatabase
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store
-from auto_ontology.ingestion_service import config
 from auto_ontology.ingestion_service.completeness import (
     MissingPopulation,
     missing_populations,
@@ -89,9 +88,7 @@ def test_chinook(monkeypatch: pytest.MonkeyPatch) -> None:
         try:
             for existing in (False, True):
                 if existing:
-                    monkeypatch.setattr(
-                        config, "is_semantic_compilation_enabled", lambda: False
-                    )
+                    monkeypatch.setenv("SEMANTIC_COMPILATION_ENABLED", "false")
                     store().query_write(
                         s.term.insert().values(id=term_id, name=term_id)
                     )

@@ -226,7 +226,9 @@ def test_multiple_lines_are_not_aggregated_or_sent_to_a_chart_model(
     assert "2 separate quantity estimates" in answer["response"]
     assert "9 each" not in answer["response"]
     monkeypatch.setattr(router, "_non_reasoning_llm", object())
-    monkeypatch.setattr(router, "is_visualization_enabled", lambda: True)
+    monkeypatch.setattr(
+        router, "is_flag_enabled", lambda key: key == "visualization_enabled"
+    )
     monkeypatch.setattr(
         router, "analyze_and_visualize", lambda **kw: pytest.fail("Chart model")
     )

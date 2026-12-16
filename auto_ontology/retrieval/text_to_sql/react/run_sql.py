@@ -44,8 +44,13 @@ from auto_ontology.retrieval.text_to_sql.connector_routing import (
     resolve_connector_for_sql,
     wildcard_for,
 )
-from auto_ontology.retrieval.text_to_sql.react import config, fanout, enforcement
-from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
+from auto_ontology.retrieval.text_to_sql.react import (
+    config,
+    enforcement,
+    fanout,
+    replayable,
+)
+from auto_ontology.retrieval.text_to_sql.react.context import SqlRun, ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -395,12 +400,35 @@ def check_query(
     if bound := bound_catalog(connector):
         if problems := foreign_catalogs(check.statement, bound):
             return CheckResult(problems, check.statement)
+    if problems := _stale_reviewed_sql(ctx, connector, sql):
+        return CheckResult(problems, check.statement)
     if problems := tables_not_shown(check.statement, ctx, catalog):
         return CheckResult(problems, check.statement)
     decision, problems = enforcement.check(
         ctx, connector, check.statement, sql, final=final
     )
     return CheckResult(problems, check.statement, decision)
+
+
+def _stale_reviewed_sql(
+    ctx: ToolContext, connector: SQLDatabase, sql: str
+) -> list[str]:
+    """Remembered per episode, so submit does not repeat the run_sql lookup.
+
+    A store failure skips the guard instead of failing the tool; the warehouse
+    still rejects SQL that no longer binds. Failures are not remembered.
+    """
+    database_name = getattr(connector, "database_name", None)
+    if not database_name or ctx.incompatible_reviewed_sql is None:
+        return []
+    key = (database_name, sql.strip(" ;\r\n\t"))
+    if key not in ctx.reviewed_sql_checks:
+        try:
+            ctx.reviewed_sql_checks[key] = ctx.incompatible_reviewed_sql(*key)
+        except Exception:  # noqa: BLE001 — the store must not end the episode
+            logger.warning("Reviewed SQL drift check failed", exc_info=True)
+            return []
+    return ctx.reviewed_sql_checks[key]
 
 
 def join_fanouts(
@@ -531,6 +559,17 @@ def run_sql(ctx: ToolContext, sql: str) -> str:
             return ctx.constraint_failure
         if check.decision.rules:
             ctx.protected_versions.update(check.decision.versions)
+    if (
+        config.empty_result_check_enabled()
+        and replayable.found_nothing(replayable.frame_rows(frame))
+        and replayable.reads_data(check.statement) is True
+    ):
+        ctx.saw_empty_source_probe = True
+    ctx.last_run = (
+        None
+        if check.decision and check.decision.rules
+        else SqlRun(sql, connector, frame)
+    )
     frame = _deduplicate_result_columns(frame)
     hint = fanout.run_sql_hint(
         join_fanouts(ctx, connector, check.statement),

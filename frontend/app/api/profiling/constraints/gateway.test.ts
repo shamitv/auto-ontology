@@ -33,7 +33,10 @@ describe('constraint gateway', () => {
 			const request = new Request('https://example.test' + url, {
 				method,
 				body,
-				headers: { [INTERNAL_USER_HEADER]: 'untrusted' },
+				headers: {
+					[INTERNAL_USER_HEADER]: 'untrusted',
+					'Content-Type': 'application/json',
+				},
 			});
 			resolveUser.mockResolvedValue(null);
 			expect((await handler(request)).status).toBe(401);
@@ -49,8 +52,9 @@ describe('constraint gateway', () => {
 				expect.stringContaining(url),
 				expect.objectContaining({
 					method,
-					body,
+					body: body === undefined ? undefined : new TextEncoder().encode(body).buffer,
 					headers: expect.objectContaining({
+						'Content-Type': 'application/json',
 						[INTERNAL_USER_HEADER]: method === 'GET' ? 'reader' : 'author',
 					}),
 				}),
