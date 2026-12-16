@@ -14,7 +14,10 @@ from importlib.resources import files
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+from sqlalchemy.exc import SQLAlchemyError
+from auto_ontology.dal.schema_version import schema_state
+from py_ontology._storage import open_storage
 from fastapi.responses import HTMLResponse
 
 from py_ontology import __version__
@@ -24,7 +27,7 @@ from py_ontology.service import QUERY_UNAVAILABLE
 
 
 def create_app() -> FastAPI:
-    """Keep the development API independent of database and model clients."""
+    """Keep the development API independent of model and source clients."""
     app = FastAPI(title="Py-Ontology", version=__version__)
     page = (files("py_ontology") / "static" / "index.html").read_text(encoding="utf-8")
 
@@ -37,7 +40,14 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/api/health")
-    def health() -> dict[str, str | bool]:
+    def health(response: Response) -> dict[str, str | bool]:
+        if not schema_state().current:
+            response.status_code = 503
+            return {
+                "status": "degraded",
+                "queryable": False,
+                "detail": "SQLite schema unavailable",
+            }
         return {
             "status": "ok",
             "version": __version__,
@@ -95,6 +105,7 @@ def main(control: socket.socket) -> int:
             socket.create_server(
                 (settings.host, settings.port), family=family
             ) as listener,
+            open_storage(settings.data_dir),
         ):
             config = uvicorn.Config(
                 create_app(),
@@ -104,8 +115,12 @@ def main(control: socket.socket) -> int:
                 timeout_graceful_shutdown=3,
             )
             _Server(config, control, listener.getsockname()[1]).run(sockets=[listener])
-    except (OSError, RuntimeError) as error:
-        message = str(error)
+    except (OSError, RuntimeError, SQLAlchemyError) as error:
+        message = (
+            "SQLite storage unavailable. Check directory permissions and restore a verified backup if needed."
+            if isinstance(error, SQLAlchemyError)
+            else str(error)
+        )
         if isinstance(error, OSError) and error.errno == errno.EADDRINUSE:
             message = f"Port {settings.port} is already in use"
         try:

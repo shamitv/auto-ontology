@@ -21,7 +21,7 @@ _START_TIMEOUT = 30.0
 _STOP_TIMEOUT = 5.0
 QUERY_UNAVAILABLE = (
     "Querying is unavailable in this development build. "
-    "Storage, ingestion and chat are not connected yet."
+    "Ingestion and chat are not connected yet."
 )
 
 

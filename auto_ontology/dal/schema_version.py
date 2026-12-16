@@ -31,7 +31,7 @@ from pathlib import Path
 
 from sqlalchemy import text
 
-from auto_ontology.dal.session import get_engine
+from auto_ontology.dal.session import get_engine, is_local
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,11 @@ def applied_revision() -> tuple[str | None, str | None]:
     try:
         with get_engine().connect() as connection:
             revision = connection.execute(
-                text("SELECT version_num FROM public.alembic_version")
+                text(
+                    "SELECT version_num FROM alembic_version"
+                    if is_local()
+                    else "SELECT version_num FROM public.alembic_version"
+                )
             ).scalar()
         return revision, None
     except Exception as exc:
@@ -154,9 +158,13 @@ def _is_missing_table(exc: BaseException) -> bool:
 
 def schema_state() -> SchemaState:
     """Compare what the database has against what this build expects."""
+    from auto_ontology.dal import local_migrations
+
     applied, unreachable = applied_revision()
     return SchemaState(
-        expected=head_revision(), applied=applied, unreachable=unreachable
+        expected=local_migrations.head() if is_local() else head_revision(),
+        applied=applied,
+        unreachable=unreachable,
     )
 
 
