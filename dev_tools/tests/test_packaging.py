@@ -6,28 +6,35 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
 from alembic.script import ScriptDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 PERMISSION_RESOURCE = "auto_ontology/server/users/access.json"
 
 
-def test_wheel_carries_runtime_resources(tmp_path: Path) -> None:
+@pytest.fixture(scope="module")
+def built_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    output = tmp_path_factory.mktemp("wheel")
     subprocess.run(
-        ["uv", "build", "--wheel", "--out-dir", str(tmp_path)],
+        ["uv", "build", "--wheel", "--out-dir", str(output)],
         cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
     )
-    wheels = list(tmp_path.glob("*.whl"))
-    assert len(wheels) == 1
+    (path,) = output.glob("py_ontology-*.whl")
+    return path
 
-    with ZipFile(wheels[0]) as wheel:
+
+def test_wheel_carries_runtime_resources(tmp_path: Path, built_wheel: Path) -> None:
+    with ZipFile(built_wheel) as wheel:
         packaged = wheel.read(PERMISSION_RESOURCE)
         assert not any(
             name.startswith("alembic/")
@@ -40,6 +47,7 @@ def test_wheel_carries_runtime_resources(tmp_path: Path) -> None:
             "auto_ontology/semantic/prompts/system_prompt.txt",
             "auto_ontology/_vendor/ossie/LICENSE",
             "auto_ontology/_vendor/ossie/NOTICE",
+            "py_ontology/static/index.html",
         ):
             assert wheel.read(path) == (ROOT / path).read_bytes()
         assert (
@@ -56,3 +64,48 @@ def test_wheel_carries_runtime_resources(tmp_path: Path) -> None:
 
     source = (ROOT / "frontend" / "auth" / "access.json").read_bytes()
     assert packaged == source
+
+
+def test_wheel_installs_and_serves_outside_checkout(
+    tmp_path: Path, built_wheel: Path
+) -> None:
+    # Install the locked production dependency set in a new environment.
+    # pip must then satisfy all wheel requirements without Git or an index.
+    prefix = tmp_path / "venv"
+    subprocess.run(
+        [
+            "uv",
+            "sync",
+            "--locked",
+            "--no-install-project",
+            "--no-dev",
+            "--python",
+            sys.executable,
+        ],
+        env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(prefix)},
+        cwd=ROOT,
+        check=True,
+    )
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    def run(*args: str) -> str:
+        return subprocess.run(
+            args,
+            cwd=outside,
+            env={"PATH": str(prefix / "bin"), "HOME": str(outside)},
+            stdout=subprocess.PIPE,
+            check=True,
+            text=True,
+            timeout=60,
+        ).stdout
+
+    run("python", "-m", "ensurepip")
+    run("python", "-m", "pip", "install", "--no-index", str(built_wheel))
+    run("python", "-m", "pip", "check")
+    assert "start" in run("py-ontology", "--help")
+    assert "--config" in run("py-ontology", "start", "--help")
+    version = run("py-ontology", "--version").strip()
+    assert (
+        version == run("python", "-I", str(ROOT / "dev_tools/check_wheel.py")).strip()
+    )

@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Proposed · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phase 1 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -72,6 +72,56 @@ Check CLI help and version, import the service and test directory creation,
 an occupied port, a second instance using the same directory, interrupted
 startup and repeated shutdown. The early wheel is a development artifact
 until later phases provide the full application.
+
+### Try the Phase 1 wheel
+
+This development build starts a loopback FastAPI server and serves a status
+page, `/api/health/live`, `/api/health` and `/api/version`. It reports
+`queryable: false`. SQLite application storage, sign-in, API permissions,
+the compiled browser UI and its source tarball, ingestion and queries are
+scheduled for later phases. Existing deployments continue to use their
+current API and database.
+
+On Linux with CPython 3.12, build the wheel at the repository root with
+`uv`. Install it from an empty directory with just Python and pip.
+
+```bash
+uv build --wheel
+wheel="$(realpath dist/py_ontology-1.4.0-py3-none-any.whl)"
+cd "$(mktemp -d)"
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install "$wheel"
+py-ontology --version
+py-ontology start --data-dir ./data --port 0
+```
+
+Open the printed URL. Press Ctrl+C to stop the instance and release its
+directory lock. Omit `--port` for port 3010. The service creates its data
+directory with mode `0700`. If the directory already exists, it must be
+private and owned by the current user. Use a separate directory per instance.
+
+The Python interface owns the same process and stops it on context exit.
+
+```python
+from py_ontology import OntologyService
+
+with OntologyService(data_dir="./data", port=0) as service:
+    print(service.url, flush=True)
+    service.wait()
+```
+
+Use `--config ontology.toml` or `OntologyService(config="ontology.toml")`
+for the [configuration example and environment variables](architecture.md#configuration).
+Arguments override environment values, which override TOML. Model,
+administrator and source settings are validated for structure only. This
+build makes no model or database connections and needs no credentials.
+`wait_until_queryable()` raises immediately with an explanation.
+
+The [wheel test](../../../dev_tools/tests/test_packaging.py) uses the
+locked runtime dependencies in a fresh virtual environment. It installs
+the wheel with pip, checks dependencies and exercises the installed service
+outside the checkout with only the virtual environment on `PATH`.
 
 ### Baseline API inventory
 
