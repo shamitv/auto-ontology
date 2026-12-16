@@ -5767,6 +5767,231 @@
         "x-auto-ontology-proxied": true
       }
     },
+    "/api/profiling/constraints": {
+      "get": {
+        "description": "Inspect reviewed constraints and evidence eligible for a new version.",
+        "operationId": "get_api_profiling_constraints",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Constraints",
+        "tags": ["profiling"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/profiling/constraints/route.ts",
+        "x-auto-ontology-permissions": {
+          "catalog": ["read"]
+        },
+        "x-auto-ontology-proxied": true
+      }
+    },
+    "/api/profiling/constraints/preview": {
+      "post": {
+        "description": "Resolve catalog bindings and preview the exact version under review.",
+        "operationId": "post_api_profiling_constraints_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConstraintDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Constraint",
+        "tags": ["profiling"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/profiling/constraints/preview/route.ts",
+        "x-auto-ontology-permissions": {
+          "catalog": ["edit"]
+        },
+        "x-auto-ontology-proxied": true
+      }
+    },
+    "/api/profiling/constraints/publications": {
+      "post": {
+        "description": "Stage, verify, activate or withdraw a reviewed semantic constraint.",
+        "operationId": "post_api_profiling_constraints_publications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConstraintPublication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Constraint",
+        "tags": ["profiling"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/profiling/constraints/publications/route.ts",
+        "x-auto-ontology-permissions": {
+          "analysis": ["manage"]
+        },
+        "x-auto-ontology-proxied": true
+      }
+    },
+    "/api/profiling/constraints/reviews": {
+      "post": {
+        "description": "Record a review decision for an unchanged constraint and its evidence.",
+        "operationId": "post_api_profiling_constraints_reviews",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConstraintReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConstraintView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No authenticated caller could be resolved"
+          },
+          "403": {
+            "description": "The caller lacks the required permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Constraint",
+        "tags": ["profiling"],
+        "security": [
+          {
+            "ApiToken": []
+          }
+        ],
+        "x-auto-ontology-source": "frontend/app/api/profiling/constraints/reviews/route.ts",
+        "x-auto-ontology-permissions": {
+          "catalog": ["edit"]
+        },
+        "x-auto-ontology-proxied": true
+      }
+    },
     "/api/profiling/discovery_runs": {
       "post": {
         "description": "Queue typed checks or automatic checks against selected full-profile tables.",
@@ -10662,6 +10887,459 @@
         "title": "ConnectionTestResponse",
         "type": "object"
       },
+      "ConstraintBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "title": "ConstraintBinding",
+        "type": "object"
+      },
+      "ConstraintCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "cardinality": {
+            "enum": ["one_to_one", "one_to_many"],
+            "title": "Cardinality",
+            "type": "string"
+          },
+          "child": {
+            "$ref": "#/components/schemas/ConstraintBinding"
+          },
+          "child_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Child Keys",
+            "type": "array"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintBinding"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "comparison_id": {
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintMeasure"
+            },
+            "title": "Measures",
+            "type": "array"
+          },
+          "parent": {
+            "$ref": "#/components/schemas/ConstraintBinding"
+          },
+          "parent_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Parent Keys",
+            "type": "array"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comparison_id",
+          "profile_id",
+          "parent",
+          "child",
+          "parent_keys",
+          "child_keys",
+          "cardinality",
+          "measures",
+          "columns"
+        ],
+        "title": "ConstraintCandidate",
+        "type": "object"
+      },
+      "ConstraintDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregations": {
+            "items": {
+              "enum": ["sum", "avg", "min", "max", "count"],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Aggregations",
+            "type": "array"
+          },
+          "comparison_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "date_column_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Column Id"
+          },
+          "issuer_column_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Column Id"
+          },
+          "issuer_value": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Value"
+          },
+          "join_policy": {
+            "enum": ["preaggregate", "prohibit", "allow"],
+            "title": "Join Policy",
+            "type": "string"
+          },
+          "measure_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Measure Id",
+            "type": "string"
+          },
+          "population": {
+            "enum": ["all_parents", "matched"],
+            "title": "Population",
+            "type": "string"
+          },
+          "term_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Term Id",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_column_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Column Id"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "comparison_id",
+          "term_id",
+          "measure_id",
+          "unit",
+          "aggregations",
+          "join_policy",
+          "population"
+        ],
+        "title": "ConstraintDraft",
+        "type": "object"
+      },
+      "ConstraintEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          }
+        },
+        "required": ["action", "at"],
+        "title": "ConstraintEvent",
+        "type": "object"
+      },
+      "ConstraintList": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "constraints": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintView"
+            },
+            "title": "Constraints",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": ["enabled", "constraints", "candidates"],
+        "title": "ConstraintList",
+        "type": "object"
+      },
+      "ConstraintMeasure": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintBinding"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": ["id", "name", "terms"],
+        "title": "ConstraintMeasure",
+        "type": "object"
+      },
+      "ConstraintPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/SqlConstraint"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": ["version", "rule"],
+        "title": "ConstraintPreview",
+        "type": "object"
+      },
+      "ConstraintPublication": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": ["stage", "verify", "activate", "withdraw"],
+            "title": "Action",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": ["id", "version", "action"],
+        "title": "ConstraintPublication",
+        "type": "object"
+      },
+      "ConstraintReview": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": ["approve", "reject", "request_evidence"],
+            "title": "Action",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/ConstraintDraft"
+          },
+          "rationale": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Rationale",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": ["draft", "version", "action", "rationale"],
+        "title": "ConstraintReview",
+        "type": "object"
+      },
+      "ConstraintView": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison_id": {
+            "title": "Comparison Id",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ConstraintEvent"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SqlConstraint"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "rejected",
+              "evidence_requested",
+              "staged",
+              "verified",
+              "active",
+              "suspended",
+              "withdrawn",
+              "superseded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "term": {
+            "$ref": "#/components/schemas/ConstraintBinding"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "comparison_id",
+          "profile_id",
+          "term",
+          "rule",
+          "status",
+          "updated_at",
+          "history"
+        ],
+        "title": "ConstraintView",
+        "type": "object"
+      },
       "CustomAnalysis": {
         "additionalProperties": true,
         "description": "A verified SQL example, joined with the text of its ``Sql`` node.",
@@ -15518,6 +16196,226 @@
         },
         "required": ["expression"],
         "title": "SqlAttributeValidate",
+        "type": "object"
+      },
+      "SqlConstraint": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregations": {
+            "items": {
+              "enum": ["sum", "avg", "min", "max", "count"],
+              "type": "string"
+            },
+            "title": "Aggregations",
+            "type": "array"
+          },
+          "blocked": {
+            "default": false,
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "cardinality": {
+            "enum": ["one_to_one", "one_to_many"],
+            "title": "Cardinality",
+            "type": "string"
+          },
+          "child_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Child Keys",
+            "type": "array"
+          },
+          "child_schema": {
+            "title": "Child Schema",
+            "type": "string"
+          },
+          "child_table": {
+            "title": "Child Table",
+            "type": "string"
+          },
+          "date_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Column"
+          },
+          "end_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Column"
+          },
+          "event_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Column"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issuer_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Column"
+          },
+          "issuer_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Value"
+          },
+          "join_policy": {
+            "enum": ["preaggregate", "prohibit", "allow"],
+            "title": "Join Policy",
+            "type": "string"
+          },
+          "measure": {
+            "title": "Measure",
+            "type": "string"
+          },
+          "parent_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Parent Keys",
+            "type": "array"
+          },
+          "parent_schema": {
+            "title": "Parent Schema",
+            "type": "string"
+          },
+          "parent_table": {
+            "title": "Parent Table",
+            "type": "string"
+          },
+          "population": {
+            "enum": ["all_parents", "matched"],
+            "title": "Population",
+            "type": "string"
+          },
+          "start_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Column"
+          },
+          "term_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Term Id"
+          },
+          "term_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Term Name"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Column"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "parent_schema",
+          "parent_table",
+          "child_schema",
+          "child_table",
+          "measure",
+          "unit",
+          "parent_keys",
+          "child_keys",
+          "cardinality",
+          "aggregations",
+          "join_policy",
+          "population"
+        ],
+        "title": "SqlConstraint",
         "type": "object"
       },
       "SqlExplorationColumn": {

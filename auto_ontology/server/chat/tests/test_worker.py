@@ -80,7 +80,9 @@ def _run_loop(
         "auto_ontology.retrieval.text_to_sql.main.stream_agent_response", fake_stream
     )
 
-    in_q = _FakeQueue([(worker_module._MSG_ASK, ("q", None, None, None, [], evidence))])
+    in_q = _FakeQueue(
+        [(worker_module._MSG_ASK, ("q", None, None, None, [], evidence, "caller"))]
+    )
     worker_module._worker_loop(in_q, _FakeQueue())
     return captured
 
@@ -108,6 +110,7 @@ def test_worker_reuses_the_boot_connectors_when_they_are_present(
     assert payload["connectors"] == ["boot-connector"]
     assert payload["question"] == "q"
     assert payload["evidence"] == ""
+    assert payload["user_id"] == "caller"
 
 
 def test_worker_forwards_evidence_without_changing_question(

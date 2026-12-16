@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Architecture for full-table profiling and business rule discovery
 
-*Phases 1–6 implemented · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
+*Phases 1–6A implemented · Phase 7 planned · [Design choices](design-choices.md) · [Implementation plan](implementation-plan.md)*
 
 An analyst investigating a shipment quantity needs to know what one row
 represents. Adding updates makes sense for individual dispatches. A running
@@ -33,7 +33,9 @@ service runs profiling separately. [Phase 5](implementation-plan.md#phase-5-use-
 adds two independent options. The compiler can use eligible profile summaries
 and reviewers can inspect existing terms without resetting them. Chat can
 run a separately approved and activated calculation. [Phase 6](implementation-plan.md#phase-6-expose-the-dashboard-and-authenticated-apis)
-adds a dashboard and authenticated operations. Scheduling remains in Phase 7.
+adds a dashboard and authenticated operations. [Phase 6A](#enforcement-in-phase-6a)
+applies reviewed constraints to generated SQL and new SQL attributes. Scheduling
+remains in Phase 7.
 
 ```mermaid
 flowchart TD
@@ -43,7 +45,7 @@ flowchart TD
     ui["Discovery dashboard"]
     web["Next.js authorization gateway"]
     api["FastAPI backend"]
-    schedule["Optional refresh schedule"]
+    schedule["Phase 7 schedule"]
     worker["Profiling and discovery jobs in the ingestion service"]
     checks["Key, time and reconciliation checks"]
     review["Human review and governed publication"]
@@ -51,22 +53,21 @@ flowchart TD
     ontology["Ontology and question answering"]
 
     source -->|schema and keys| ingest
-    ingest -->|ordered keys, tags and source documentation| catalog
-    ui -->|select tables and coverage| web
-    web -->|authorized request| api
-    api -->|queue a run| catalog
-    schedule -->|queue due tables| catalog
-    catalog -->|claim work and verify scope| worker
-    worker -->|read-only aggregate SQL| source
-    source -->|aggregate results| worker
+    ingest -->|keys, tags and documentation| catalog
+    ui <-->|requests and results| web
+    web <-->|authorized operations| api
+    api <-->|jobs and history| catalog
+    schedule -.->|due tables| catalog
+    catalog -->|queued work| worker
+    worker <-->|read-only aggregates| source
     worker --> checks
-    checks -->|profiles, findings and evidence| catalog
-    catalog -->|profiles and history| api
-    api -->|results through gateway| web
-    web --> ui
+    checks -->|profiles and findings| catalog
     catalog -->|eligible observations| compiler
     catalog -->|supported proposals| review
     review -->|activated calculations| ontology
+    review --> constraints["Phase 6A active constraints"]
+    constraints -->|check SQL attributes| compiler
+    constraints -->|retrieval and validation| ontology
     compiler --> ontology
 ```
 
@@ -159,6 +160,57 @@ Changes in scope, newer evidence or withdrawal prevent reuse. A PII purge
 removes dependent definitions and leaves [question and alias digests](../../../auto_ontology/utils/discovery_intents.py)
 scoped to the source so the same request cannot fall through to generated SQL.
 
+### Enforcement in Phase 6A
+
+A reviewed calculation answers a particular question. A reviewed constraint
+can protect a measure across many questions. For example, a request for
+merchandise totals by month and a request for those totals by product both
+need to count each web order line once when combining orders with shipments.
+
+```mermaid
+flowchart TD
+    question["Question or follow-up"] --> route{"Governed question?"}
+    route -->|Yes| governed["Return governed answer, clarification or refusal"]
+    route -->|No| retrieve["Retrieve authorized terms, measures and join paths"]
+    rules[("Versioned constraints and scope")] --> retrieve
+    retrieve --> generate["Generate SQL at the requested grain"]
+    generate --> validate{"Check SQL against current bindings and rules"}
+    rules --> validate
+    validate -->|Pass| execute["Execute read-only SQL"]
+    execute -->|Exploratory rows| generate
+    execute -->|Final rows| answer["Return answer with permitted provenance"]
+    validate -->|Correctable violation| retry{"Budget remaining?"}
+    retry -->|Yes| fix["Explain required keys, grain or filters"]
+    fix --> generate
+    retry -->|No| block["Withhold result and explain the limitation"]
+    validate -->|Unresolved scope or invalid rule| block
+```
+
+The diagram shows the enabled path. Each constraint version links the
+catalog bindings and evidence to its review and publication history. The
+validator resolves the statement's actual references independently of the
+model's retrieval choices. It applies the [same policy](design-choices.md#semantic-enforcement-in-phase-6a)
+to exploration and final submission. A failed check returns no source rows.
+The [Phase 6A workflow](implementation-plan.md#phase-6a-semantic-integration-and-sql-enforcement)
+defines the correction loop and release tests.
+
+The [catalog service](../../../auto_ontology/semantic/constraints/service.py)
+stores the reviewed definition separately from the term. The [compiler](../../../auto_ontology/semantic/sql_attribute_suggester.py)
+rechecks bindings on incremental passes, filters unsafe query history before
+ranking expressions and supplies active guidance to the linked term. It
+checks the generated SQL again before storing an automatic attribute from
+query history, a table or a bridge. No certified text or existing attribute
+is overwritten. The [retrieval path](../../../auto_ontology/retrieval/text_to_sql/react/enforcement.py)
+gets current rules as terms and join paths come into view.
+
+The [SQL validator](../../../auto_ontology/retrieval/text_to_sql/react/constraint_sql.py)
+tracks source columns separately from aliases and transformed expressions.
+The execution check binds the caller, connector, SQL and applicable versions.
+The worker rechecks them before execution and before returning rows.
+A correction must preserve the requested measures, grouping, filters and
+units. Chat uses the executed rows and identifies the applicable version.
+Follow-ups retrieve current evidence again.
+
 ## Catalog and job lifecycle
 
 Extend the [SQLAlchemy Core catalog](../../../auto_ontology/dal/schema.py)
@@ -178,6 +230,7 @@ sample estimates and full counts can coexist.
 | Reconciliation and evidence | Snapshot, participating IDs, check version, query fingerprint, units, controls, signed and absolute discrepancies, counterexamples and limitations |
 | Review decision | Exact hypothesis version, reviewer, rationale, action, time, successor and optional definition ID and hash |
 | Definition and publication | Immutable scoped interpretation, reviewed version, SQL hash, status and verification, activation or withdrawal receipt |
+| Semantic constraint (Phase 6A) | Versioned relationship and measure bindings, applicability, allowed grain and joins, dependencies, evidence, review and publication receipts, suspension reason |
 
 Use the run and table IDs for profile writes and the run and comparison IDs
 for discovery writes. Publish one comparison and all its alternatives
@@ -229,6 +282,17 @@ The worker remains private and MCP remains read-only.
 | `GET /api/profiling/hypotheses/{hypothesis_id}/evidence` | `catalog:read` | Return permitted aggregate comparisons and limitations for the requested version. |
 | `POST /api/profiling/hypotheses/{hypothesis_id}/definition_preview` | `catalog:edit` | Preview the contract and its hash for a supported reading and a term restricted to the participating tables. |
 | `POST /api/profiling/hypotheses/{hypothesis_id}/reviews` | `catalog:edit` | Record a version-specific approval, rejection or request for evidence. Reject stale decisions. |
+| `GET /api/profiling/constraints?table_id=…` | `catalog:read` | List permitted versions, enforcement status and review candidates for administrators. |
+| `POST /api/profiling/constraints/preview` | `catalog:edit` | Resolve evidence, keys, conditions, term and measure into a versioned preview. |
+| `POST /api/profiling/constraints/reviews` | `catalog:edit` | Record approval, rejection or a request for evidence against an unchanged preview. |
+| `POST /api/profiling/constraints/publications` | `analysis:manage` | Stage, verify, activate or withdraw the specified version. |
+
+The gateway supplies the caller's identity for both stateless and conversational
+requests. Administrators have catalog-wide access subject to source and PII
+eligibility. Viewer access to a constraint requires all participating tables
+to be covered by enabled zones. This installation shares enabled zones across
+viewers. Missing identity, a revoked role or an empty grant cannot authorize
+a protected query. MCP remains read-only.
 
 ## Discovery dashboard
 
@@ -254,6 +318,9 @@ Display full and sampled results separately, defaulting to full when both
 exist. Show sample size, last successful snapshot and latest attempt,
 including failed refreshes. Permit comparisons only between compatible runs.
 
-Use the [metric definitions and safeguards](design-choices.md) for both the UI
-and model summaries. The [seven phases](implementation-plan.md) introduce
-the worker and tests before exposing these routes or enabling schedules.
+**Relationships** distinguishes observed cardinality from
+active join and aggregation requirements. **Review Queue** shows the
+evidence, affected measures and reasons for suspension. Chat explains
+which rule required a correction or prevented an answer. Apply the same
+[privacy safeguards](design-choices.md#privacy-and-semantic-use) to all
+three views, including any explanation sent back to the model.

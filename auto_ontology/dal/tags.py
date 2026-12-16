@@ -769,16 +769,33 @@ def _attribute_without_a_term(kind: str, item_id: str) -> bool:
 
 def _insert_targets(kind: str, statement: Insert) -> int:
     """Apply manual, automatic and rule labels together with privacy removal."""
-    if kind != TARGET_COLUMN:
+    if kind not in (TARGET_COLUMN, TARGET_TABLE, TARGET_TERM):
         return len(store().query_write(statement.returning(s.tag_target.c.id)))
     with write_transaction():
         inserted = store().query_write(
-            statement.returning(s.tag_target.c.tag_id, s.tag_target.c.column_id)
+            statement.returning(
+                s.tag_target.c.tag_id, _target_column(kind).label("target")
+            )
         )
         if inserted and (pii := get_tag_by_name(PII_TAG_NAME)):
-            restricted = [r["column_id"] for r in inserted if r["tag_id"] == pii["id"]]
+            restricted = [r["target"] for r in inserted if r["tag_id"] == pii["id"]]
             for start in range(0, len(restricted), IN_QUERY_BATCH):
                 ids = restricted[start : start + IN_QUERY_BATCH]
+                if kind != TARGET_COLUMN:
+                    # The reviewed contract contains a copy of the term and
+                    # its table bindings. Only its opaque reservation survives.
+                    v = s.semantic_constraint
+                    predicate = (
+                        v.c.contract["term"]["id"].astext.in_(ids)
+                        if kind == TARGET_TERM
+                        else v.c.comparison_id.in_(
+                            select(s.discovery_comparison.c.id).where(
+                                s.discovery_comparison.c.table_ids.op("&&")(ids)
+                            )
+                        )
+                    )
+                    store().query_write(v.delete().where(predicate))
+                    continue
                 # Comparisons can depend on exclusions and controls from any
                 # participating table. Cascade through verdicts and reviews.
                 comparison = s.discovery_comparison

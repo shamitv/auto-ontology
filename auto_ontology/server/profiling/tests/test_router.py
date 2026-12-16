@@ -50,8 +50,50 @@ def test_gateway_identity_and_permissions(client: TestClient) -> None:
         "/runs/id/cancel",
         "/hypotheses/id/definition_preview",
         "/hypotheses/id/reviews",
+        "/constraints/preview",
+        "/constraints/reviews",
+        "/constraints/publications",
     ):
         assert client.post(BASE + path, json={}).status_code == 403
+
+
+def test_constraint_identity_and_privacy(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = BASE + "/constraints"
+    assert client.get(url, params={"table_id": "t"}).status_code == 401
+    calls = []
+
+    def inspect(
+        table_id: str, *, zone_ids: list[str] | None, admin: bool
+    ) -> tuple[list, list]:
+        calls.append((table_id, zone_ids, admin))
+        return [], []
+
+    monkeypatch.setattr(router.service, "inspect_constraints", inspect)
+    monkeypatch.setattr(router.integration, "viewer_zones", lambda: ["permitted"])
+    monkeypatch.delenv("ENABLE_SEMANTIC_CONSTRAINTS", raising=False)
+    result = client.get(
+        url, params={"table_id": "t", "zone_ids": "all"}, headers=VIEWER
+    )
+    assert result.json() == dict(enabled=False, candidates=[], constraints=[])
+    assert "no-store" in result.headers["Cache-Control"]
+    monkeypatch.setenv("ENABLE_SEMANTIC_CONSTRAINTS", "true")
+    assert client.get(url, params={"table_id": "t"}, headers=ADMIN).json()["enabled"]
+    assert calls == [("t", ["permitted"], False), ("t", None, True)]
+
+    def conflict(body: router.constraints.ConstraintPublication, *, actor: str) -> None:
+        assert actor == "operator"
+        raise router.constraints.Conflict("canary")
+
+    monkeypatch.setattr(router.service, "publish", conflict)
+    payload = dict(id="c", version="v", action="activate")
+    result = client.post(url + "/publications", json=payload, headers=ADMIN)
+    assert result.status_code == 409 and "canary" not in result.text
+    result = client.post(
+        url + "/publications", json={**payload, "actor": "canary"}, headers=ADMIN
+    )
+    assert result.status_code == 422 and "canary" not in result.text
 
 
 def test_sanitized_errors(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

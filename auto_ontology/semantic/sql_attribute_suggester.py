@@ -28,6 +28,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
 
 from auto_ontology.dal.terms import fetch_table_schema_map, fetch_terms_with_sqls
+from auto_ontology.semantic.constraints import integration
 from auto_ontology.semantic.constants import SEMANTIC_SOURCE, SQL_ATTR_SOURCE_SQL
 from auto_ontology.server.sql_attributes.service import (
     SqlAttributeExpressionConflict,
@@ -596,6 +597,7 @@ def suggest_sql_attributes(database_name: str) -> int:
     Returns the total number of new SqlAttribute nodes written.
     """
     logger.info("Collecting SQL expressions per term…")
+    rules = integration.compilation_rules(database_name)
     term_rows = fetch_terms_with_sqls(SEMANTIC_SOURCE, database_name=database_name)
 
     if not term_rows:
@@ -634,6 +636,14 @@ def suggest_sql_attributes(database_name: str) -> int:
         term_description: str = row.get("term_description") or ""
         sqls: list[dict] = row.get("sqls") or []
 
+        if rules:
+            # A term may predate discovery. Screen its query history against
+            # active versions before giving any examples to the model.
+            sqls = [
+                q
+                for q in sqls
+                if integration.permitted_attribute(q.get("sql_text") or "", rules)
+            ]
         ranked = _rank_expressions(sqls)
         top = ranked[:_TOP_N]
         if not top:
@@ -648,6 +658,9 @@ def suggest_sql_attributes(database_name: str) -> int:
             len(top),
         )
 
+        guidance = integration.guidance([r for r in rules if r.term_id == term_id])
+        if guidance:
+            term_description += "\n" + guidance
         # _judge_with_llm only needs (expr, score) pairs.
         suggestions = _judge_with_llm(
             term_name,

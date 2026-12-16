@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement full-table profiling and business rule discovery
 
-*Phases 1–6 implemented · [Architecture](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–6A implemented · Phase 7 planned · [Architecture](architecture.md) · [Design choices](design-choices.md)*
 
 Give analysts exact counts of NULLs, blanks and repeated values, plus useful
 statistics for numeric and other columns. Then test what the records mean.
@@ -18,8 +18,9 @@ Deliver the phases in order. Each phase builds on the preceding acceptance
 tests. Phases 1–3 measure data. Phases 4A–4G test business interpretations.
 Deterministic checks work without an LLM. Phase 4F adds optional model
 proposals. Phase 5 adds optional semantic reuse and governed calculations.
-Phase 6 adds the dashboard and authenticated operations. Evaluation,
-monitoring and scheduling remain in Phase 7.
+Phase 6 adds the dashboard and authenticated operations. [Phase 6A](#phase-6a-semantic-integration-and-sql-enforcement)
+applies reviewed constraints to ordinary generated SQL before [Phase 7](#phase-7-benchmark-monitor-and-expand)
+evaluates the results and adds monitoring and scheduling.
 
 Use PostgreSQL for the application, Chinook for fast regression checks and
 SQLTerrain 1.2.0 for semantic discovery. Use SQLite only to verify benchmark
@@ -641,15 +642,142 @@ matched the independent SQLite checks. The first fixture had zero sum violations
 and four latest-value violations. The second reversed those counts. Both
 approvals remained unpublished.
 
+## Phase 6A. Semantic integration and SQL enforcement
+
+**Available for PostgreSQL, off by default.** Migrate the shared catalog
+with `alembic upgrade head` (revision `5466c2f22017`). Deploy the API, ingestion
+service and frontend together. Enable `ENABLE_SEMANTIC_CONSTRAINTS=true`
+on the backend and ingestion service, or set `enableSemanticConstraints: true`
+in Helm. Restart the services, including prewarmed chat workers, after
+changing this flag. It is independent of profile summaries and Phase 5.
+The [Phase 5 resolver](#publish-and-withdraw) retains precedence, including
+clarifications and refusals. Other requests follow the
+[general SQL path](architecture.md#enforcement-in-phase-6a).
+
+**Apply a reviewed measure to an existing term**
+
+1. Compile the glossary if necessary. Follow [Phase 6](#phase-6-expose-the-dashboard-and-authenticated-apis)
+   to run one full profile and discover a relationship between the detail
+   and parent tables. The parent must have a linked term and an eligible
+   numeric measure. A sample or an inferred key alone cannot authorize a join.
+2. In **Table discovery → Relationships** or **Review Queue**, select
+   **Review a SQL constraint** on the comparison. Choose the parent measure,
+   linked term, units, population, aggregation and join policy. Set any
+   required issuer, unit column and half-open date range. Inspect the
+   resolved keys and version, enter a rationale and record a decision.
+3. **Stage** an approved version, then **Verify**. Verification uses a
+   bounded read-only source snapshot. **Activate** only after checking
+   the result. With enforcement enabled the next question uses the active
+   version without a semantic reset or a fresh embedding.
+4. Ask for totals across both tables and inspect the emitted SQL and rows.
+   Check the version and history in either view. **Withdraw** keeps the
+   formerly active scope protected. A suspended version needs fresh
+   evidence and a newly reviewed, verified and activated replacement.
+
+### 6A.1. Persist reviewed semantic constraints
+
+Add immutable constraint versions to the catalog. Bind each to source and
+catalog IDs, a term and measure, the population, effective dates, units,
+row grain and allowed aggregations. Record ordered key pairs, join direction,
+cardinality, permitted and prohibited joins, and any required pre-aggregation.
+Capture conditions such as issuer or accounting period explicitly.
+
+Link each version to the discovery evidence, reviewer decision and publication
+receipt. Extend the existing review and publication workflow to verify and
+activate these constraints separately from Phase 5 calculations. Preserve
+certified definitions and keep unreviewed findings advisory.
+
+### 6A.2. Retrieve constraints with semantic context
+
+Resolve applicable versions by database, tables, terms and measures as
+retrieval expands the join path. Give the model authorized guidance on
+keys, aggregation and the risk of repeating rows. Apply source permissions,
+zone restrictions and PII rules to every contributing binding. Recheck the
+actual SQL against the catalog even when retrieval omitted a relevant rule.
+
+### 6A.3. Generate SQL at the requested grain
+
+For a question covering all web order lines, group `outbound_shipment_line`
+by `(web_order_id, order_line_no)` and sum `shipped_qty`. Start from
+`web_order_line` and left join those totals on `(web_order_id, line_no)`.
+This preserves lines without shipments and counts each line's
+`net_merchandise_amount` once. When combining several detail tables,
+aggregate each independently to the shared grain. Apply the reviewed
+time interval and unit rules before combining records.
+
+### 6A.4. Correct or block unsafe SQL
+
+Extend the [SQLGlot checks](../../../auto_ontology/retrieval/text_to_sql/react/run_sql.py)
+for exploratory `run_sql`, final `submit` and `run_sql(final=true)`. Trace
+aliases, subqueries and common table expressions back to source columns.
+Validate the statement that would execute against the
+[enforcement policy](design-choices.md#semantic-enforcement-in-phase-6a).
+On a violation, tell the agent which permitted keys, filters or aggregation
+would resolve it. Have it regenerate the query and revalidate every revision
+within the existing tool and SQL budgets.
+If safety remains unresolved, withhold the answer. Neither resubmission
+nor a final attempt can waive a rule or return an unvalidated draft.
+
+### 6A.5. Revalidate when evidence changes
+
+Track dependent versions across schema changes, loss of key uniqueness,
+changes in source scope and evidence that contradicts approved cardinality.
+Suspend affected rules, record the reason and return them to review. Keep
+their scope protected against unrestricted SQL until a replacement passes
+verification and activation. Recheck each caller's access independently.
+
+### 6A.6. Explain decisions in the dashboard and chat
+
+Extend the [authenticated gateway](architecture.md#authenticated-web-interface)
+to inspect, review, stage, verify, activate and withdraw constraint versions.
+Show the required grain, joins, evidence, version and validation status in
+**Relationships** and **Review Queue**. Explain corrections and blocks in
+chat, including the applicable rule and any required pre-aggregation, subject
+to the caller's access. Show reviewers why a version became invalid.
+
+### Phase 6A acceptance criteria
+
+The [SQLTerrain regression](../../../auto_ontology/ingestion_service/tests/verify_constraint_references.py)
+uses scripted model turns, live PostgreSQL retrieval and a read-only source.
+Run against a migrated scratch catalog with no existing entry for the source.
+Set `PROFILE_TEST_SQLTERRAIN_DSN` to the small PostgreSQL release and run
+`uv run pytest auto_ontology/ingestion_service/tests/verify_constraint_references.py -q`.
+The test exercises the authenticated backend, captures statements at the
+connector and checks both the returned rows and chat text. The [catalog
+tests](../../../auto_ontology/ingestion_service/tests/test_semantic_constraints.py)
+cover suspension and restoration. [SQL tests](../../../auto_ontology/retrieval/text_to_sql/tests/test_constraint_sql.py)
+and [tool tests](../../../auto_ontology/retrieval/text_to_sql/tests/test_enforcement.py)
+cover permitted shapes, corrections, budgets and access changes.
+Live-model coverage across the full question set belongs to Phase 7.
+
+Use the SQLTerrain 1.2.0 small warehouse for the split-shipment regression.
+Keep the following expected values in the independent evaluator, away from
+generation prompts, retrieval and rule definitions. Check both the SQL
+sent to the connector and the result returned to the user.
+
+| Case | Required outcome |
+| --- | --- |
+| Split shipments | Identify 742 order lines with multiple shipment rows. Count net merchandise once per order line for USD 2,670,665.00. Prevent the raw left join that produces USD 2,856,677.25. |
+| Unmatched orders | For the all-orders population, retain three lines with five ordered units and no shipment. Verify 31,453 units ordered and 31,448 shipped. |
+| Composite keys and multiple details | Reject a missing key component even if it appears constant in the sample. Accept independently aggregated details joined on complete keys. |
+| Conditional rules | Exercise both sides of an effective date boundary, a different issuer and incompatible units. Require an applicable rule for conversion. |
+| Equivalent questions | Exercise paraphrases and follow-ups outside the Phase 5 alias list. Verify the same constraints and totals at the same grain. |
+| Correction and refusal | Accept a validated correction. Block an unchanged retry, a disguised violation through a subquery and an unsafe final attempt even with no budget left. |
+| Drift and access | Break uniqueness or change a binding. Verify suspension and no unrestricted fallback. Revoke one caller's access and check that explanations reveal no restricted details. |
+| Compatibility | With enforcement disabled, preserve prior query behavior and publication records. With it enabled, preserve unrelated queries and Phase 5 decisions. |
+
 ## Phase 7. Benchmark, monitor and expand
+
+**Planned after Phase 6A.**
 
 ### Independent evaluation
 
 Use isolated PostgreSQL catalogs for each configuration and dataset.
 Run all 100 example questions, ten per level, with the same model version,
 settings, source grants and budgets in fresh sessions. Keep each question
-fixed across both variants. Start with small profiles and repeat on full profiles
-before release. Use SQLite as an independent reference following the
+fixed across all four configurations and both warehouse variants.
+Start with small profiles and repeat on full profiles before release.
+Use SQLite as an independent reference following the
 [type and unit conventions](design-choices.md#portability).
 
 | Configuration | Enabled capabilities |
@@ -657,6 +785,7 @@ before release. Use SQLite as an independent reference following the
 | Baseline | Current Auto-Ontology ingestion, sampling and answering, with all new features disabled |
 | Statistical profiling | Baseline plus Phases 1–3 and eligible factual summaries, without business rule discovery |
 | Business discovery | Statistical profiling plus Phase 4 checks, model proposals and reviewed, verified definitions |
+| Semantic enforcement | Business discovery plus active Phase 6A constraints in retrieval, generation and pre-execution validation |
 
 Record the unreviewed findings before human intervention. Log the scope
 of review and report reviewed results separately. For restricted evidence,
@@ -670,6 +799,7 @@ model behavior. Never remove suppression to improve a benchmark score.
 | Levels 7–8 | Verify sequences, windows, effective histories and as-of populations. |
 | Levels 9–10 | Verify aggregation grain, conflicting records, independent reconciliation and appropriate uncertainty. |
 | Maintainer discovery cases | Cover all 12 historical cases and both expansion cases across 4A–4G, including the paired supplier test and irrecoverable detail. |
+| Semantic enforcement | Run the [Phase 6A regressions](#phase-6a-acceptance-criteria) with unsafe queries and compliant controls, including legitimate detail-level questions. |
 
 Use a separate evaluator to supply questions and score results. Only the
 analyst database and ordinary documentation enter the system under test.
@@ -682,11 +812,17 @@ from blind discovery. Never tune against the held-out answers.
 Score value, SQL correctness, population, grain, units, time basis, evidence
 and appropriate uncertainty per question. Inspect generated SQL and returned
 rows independently. Record unsupported claims, skipped questions, truncation,
-elapsed time, statement counts and source query cost. Compare paired outcomes
-for all three configurations. Publish denominators and regressions for each
-suite, including unsuccessful attempts.
+elapsed time, statement counts and source query cost. Compare enforcement
+against each of the other three configurations on the same questions.
+Report how often the answer uses the correct aggregation grain, how many
+unsafe joins the validator prevents, how many corrections yield a verified
+answer and how many compliant queries it blocks. Publish denominators and
+regressions for each suite, including unsuccessful attempts. Count a refusal
+separately from a successful correction.
 
-**Release gate.** Pass the deterministic checks and all maintained case
+**Release gate.** With enforcement enabled, require zero executions of SQL
+that violates a known active constraint in the deterministic suite, including
+exploratory queries. Pass the deterministic checks and all maintained case
 expectations for each profile against the private reference. Require correct
 paired conclusions with supporting evidence and an explicit limit on
 unrecoverable detail. Require more fully correct answers on levels 7–10
@@ -742,11 +878,17 @@ The expected row is **3,503 tracks, 412 invoices and 2,328.60 in sales**.
 | Change data during a multi-query scan or comparison | All participating measurements use one snapshot. A subsequent run sees the change. |
 | Remove a table from scope or tag a column as PII | No subsequent read, prompt or scheduled job exposes restricted metrics. |
 | Fail one table in a multi-table run | Other tables complete. The run reports a partial result and identifies the failure. |
+| Disable Phase 6A independently | Ordinary queries resume their previous behavior. Phase 5 routing and all reviewed versions and publication receipts remain intact. |
 | Disable the feature after rollout | Schedules and discovery stop, outstanding work drains or cancels and the compiler resumes its existing behavior. |
 
 Roll out first to Chinook, then validate SQLTerrain before enabling manual
-scans on selected PostgreSQL tables. Enable schedules only after measuring
-cost and latency. To roll back, disable profiling, summaries and discovery,
+scans on selected PostgreSQL tables. Enable enforcement separately after
+the Phase 6A checks pass. To roll back enforcement alone, disable its flag
+and repeat an ordinary question and a Phase 5 governed question. Verify the
+previous behavior and unchanged publication receipts.
+
+Enable schedules only after measuring cost and latency. For a full rollback,
+disable enforcement, profiling, summaries and discovery,
 stop new dispatches and cancel outstanding work. Leave the additive catalog
 tables in place. Disabling discovery does not revert published definitions.
 Restore affected definitions from their verified prior versions through the

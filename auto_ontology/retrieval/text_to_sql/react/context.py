@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from auto_ontology.connectors.base import SQLDatabase
+from .enforcement import Decision
 
 
 @dataclass
@@ -122,6 +123,14 @@ class ToolContext:
     empty_result_checked: set[str] = field(default_factory=set)
     last_answer_attempt: bool = False
     fanout_refused: set[str] = field(default_factory=set)
+
+    # Reviewed measures are mandatory even when an advisory warning expires.
+    user_id: str | None = None
+    constraint_failure: str = ""
+    rejected: Decision | None = None
+    rejected_final: bool = False
+    accepted: Decision | None = None
+    protected_versions: set[tuple[str, str]] = field(default_factory=set)
 
     def show_table(self, schema: str | None, name: str | None) -> None:
         if name:

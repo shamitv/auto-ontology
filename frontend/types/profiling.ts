@@ -184,3 +184,96 @@ export type ReviewReceipt = {
 	definition_id: string | null;
 	definition_hash: string | null;
 };
+
+type Relationship = {
+	parent_keys: string[];
+	child_keys: string[];
+	cardinality: 'one_to_one' | 'one_to_many';
+};
+
+export type ConstraintCandidate = Relationship & {
+	comparison_id: string;
+	profile_id: string;
+	parent: Entity;
+	child: Entity;
+	measures: (Entity & { terms: Entity[] })[];
+	columns: Entity[];
+};
+
+type ConstraintPolicy = {
+	unit: string;
+	aggregations: ('sum' | 'avg' | 'min' | 'max' | 'count')[];
+	join_policy: 'preaggregate' | 'prohibit' | 'allow';
+	population: 'all_parents' | 'matched';
+	issuer_value: string | null;
+	valid_from: string | null;
+	valid_until: string | null;
+};
+
+export type ConstraintDraft = ConstraintPolicy & {
+	comparison_id: string;
+	term_id: string;
+	measure_id: string;
+	issuer_column_id: string | null;
+	date_column_id: string | null;
+	unit_column_id: string | null;
+};
+
+export type SqlConstraint = Relationship &
+	ConstraintPolicy & {
+		id: string;
+		version: string;
+		parent_schema: string;
+		parent_table: string;
+		child_schema: string;
+		child_table: string;
+		measure: string;
+		issuer_column: string | null;
+		date_column: string | null;
+		unit_column: string | null;
+		event_column: string | null;
+		start_column: string | null;
+		end_column: string | null;
+		blocked: boolean;
+	};
+
+export type ConstraintPreview = { version: string; rule: SqlConstraint };
+
+export type ConstraintView = ConstraintPreview & {
+	id: string;
+	comparison_id: string;
+	profile_id: string;
+	term: Entity;
+	status:
+		| 'approved'
+		| 'rejected'
+		| 'evidence_requested'
+		| 'staged'
+		| 'verified'
+		| 'active'
+		| 'suspended'
+		| 'withdrawn'
+		| 'superseded';
+	reason: string | null;
+	updated_at: string;
+	history: { action: string; at: string; actor?: string | null; rationale?: string | null }[];
+};
+
+export type ConstraintList = {
+	enabled: boolean;
+	constraints: ConstraintView[];
+	candidates: ConstraintCandidate[];
+};
+
+export type ConstraintReview = {
+	draft: ConstraintDraft;
+	version: string;
+	action: ReviewRequest['action'];
+	rationale: string;
+};
+
+export type ConstraintPublication = {
+	id: string;
+	version: string;
+	action: 'stage' | 'verify' | 'activate' | 'withdraw';
+};

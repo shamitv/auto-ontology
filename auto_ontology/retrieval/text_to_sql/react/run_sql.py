@@ -28,6 +28,7 @@ import sqlglot
 from sqlglot import exp
 
 from auto_ontology.connectors.base import SQLDatabase
+from auto_ontology.semantic.constraints import integration
 from auto_ontology.dal.datasources import (
     fetch_all_schema_ids,
     fetch_schema_ids_for_database,
@@ -43,7 +44,7 @@ from auto_ontology.retrieval.text_to_sql.connector_routing import (
     resolve_connector_for_sql,
     wildcard_for,
 )
-from auto_ontology.retrieval.text_to_sql.react import config, fanout
+from auto_ontology.retrieval.text_to_sql.react import config, fanout, enforcement
 from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,7 @@ class CheckResult:
 
     problems: list[str]
     statement: exp.Expression | None = None
+    decision: enforcement.Decision | None = None
 
 
 def _derived_names(statement: exp.Expression) -> set[str]:
@@ -379,16 +381,26 @@ def foreign_catalogs(statement: exp.Expression, catalog: str) -> list[str]:
     return list(dict.fromkeys(problems))[:_MAX_PROBLEMS]
 
 
-def check_query(ctx: ToolContext, connector: SQLDatabase, sql: str) -> CheckResult:
+def check_query(
+    ctx: ToolContext, connector: SQLDatabase, sql: str, *, final: bool = False
+) -> CheckResult:
     """:func:`check_sql` against *connector*'s catalog, then against what is in view."""
     catalog = catalog_for(ctx, connector)
-    check = check_sql(sql, getattr(connector, "dialect", None), catalog)
+    dialect = getattr(connector, "dialect", None)
+    if dialect == "postgres" and integration.enabled():
+        sql = _sanitize_sql_for_dialect(sql, dialect)
+    check = check_sql(sql, dialect, catalog)
     if check.problems or check.statement is None:
         return check
     if bound := bound_catalog(connector):
         if problems := foreign_catalogs(check.statement, bound):
             return CheckResult(problems, check.statement)
-    return CheckResult(tables_not_shown(check.statement, ctx, catalog), check.statement)
+    if problems := tables_not_shown(check.statement, ctx, catalog):
+        return CheckResult(problems, check.statement)
+    decision, problems = enforcement.check(
+        ctx, connector, check.statement, sql, final=final
+    )
+    return CheckResult(problems, check.statement, decision)
 
 
 def join_fanouts(
@@ -501,19 +513,31 @@ def run_sql(ctx: ToolContext, sql: str) -> str:
     try:
         frame = execute_chat_sql(
             connector,
-            _sanitize_sql_for_dialect(sql, dialect or ""),
+            check.decision.sql
+            if check.decision
+            else _sanitize_sql_for_dialect(sql, dialect or ""),
+            decision=check.decision,
             kind="ReAct agent SQL",
         )
     except Exception as error:  # noqa: BLE001 — the model must see the failure
+        if check.decision and check.decision.rules:
+            ctx.constraint_failure = enforcement.UNAVAILABLE
+            return "Error running the reviewed calculation. Check the SQL and retry."
         logger.info("ReAct run_sql failed: %s", error)
         return _clip(f"Error from the database: {' '.join(str(error).split())}")
+    if check.decision:
+        if not check.decision.current(ctx.user_id):
+            ctx.constraint_failure = enforcement.UNAVAILABLE
+            return ctx.constraint_failure
+        if check.decision.rules:
+            ctx.protected_versions.update(check.decision.versions)
     frame = _deduplicate_result_columns(frame)
     hint = fanout.run_sql_hint(
         join_fanouts(ctx, connector, check.statement),
         config.max_observation_chars() // 2,
     )
     text = render_rows(frame)
-    if config.grep_enabled():
+    if config.grep_enabled() and not (check.decision and check.decision.rules):
         text = _save_page(ctx, frame, text, reserve=len(hint))
     return _clip(text, reserve=len(hint)) + hint
 

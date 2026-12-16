@@ -188,7 +188,12 @@ def resolve_question(
 
 def is_governed_answer(text: str | None) -> bool:
     """Persisted provenance marker, also used to exclude prior SQL from prompts."""
-    return bool(re.search(r"Verified rule [a-f0-9]{64}\.$", text or ""))
+    return bool(
+        re.search(
+            r"Verified rule [a-f0-9]{64}\.$|\bConstraint [a-f0-9]{12} requires ",
+            text or "",
+        )
+    )
 
 
 def render_answer(

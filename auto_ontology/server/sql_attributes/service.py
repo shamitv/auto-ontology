@@ -38,7 +38,13 @@ from auto_ontology.dal.sql_attributes import (
 )
 from auto_ontology.dal.tags import PII_TAG_NAME, get_tag_by_name
 from auto_ontology.dal.terms import get_slim_term_by_id
-from auto_ontology.semantic.constants import LABEL_SQL_ATTRIBUTE
+from auto_ontology.semantic.constraints import integration
+from auto_ontology.semantic.constants import (
+    LABEL_SQL_ATTRIBUTE,
+    SQL_ATTR_SOURCE_SQL,
+    SQL_ATTR_SOURCE_TABLE,
+    SQL_ATTR_SOURCE_BRIDGE,
+)
 from auto_ontology.server.sql_attributes.description_suggester import (
     suggest_sql_attribute_description,
 )
@@ -236,6 +242,15 @@ def create_sql_attribute(
     Raises ``ValueError`` when the Term doesn't exist.
     """
     database_name = _resolve_database_name(connector)
+
+    if source in (SQL_ATTR_SOURCE_SQL, SQL_ATTR_SOURCE_TABLE, SQL_ATTR_SOURCE_BRIDGE):
+        # Validate the final generated expression as well as its source SQL.
+        if not integration.permitted_attribute(
+            expression, integration.compilation_rules(database_name)
+        ):
+            raise SqlAttributeSqlError(
+                "The suggested calculation conflicts with a reviewed measure."
+            )
 
     conflict = find_attr_by_name(name, exclude_id=None)
     if conflict is not None:

@@ -86,6 +86,7 @@ from fastapi.responses import StreamingResponse
 
 from auto_ontology.dal import datasources as datasources_dal
 from auto_ontology.dal.terms import semantic_layer_calculated
+from auto_ontology.semantic.constraints import integration
 from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.visualization import analyze_and_visualize
 from auto_ontology.server.chat.helpers import (
@@ -564,7 +565,7 @@ async def chat_completions(
     runs the question statelessly: no history, no persisted turn, and no chart
     step (``_build_charts_event`` needs a conversation to save into).
     """
-    if not governed.enabled():
+    if not governed.enabled() and not integration.enabled():
         logger.info("Chat completions request: %s", request.model_dump())
 
     # Block chat when the semantic layer hasn't been built — no connectors/graph
@@ -665,6 +666,7 @@ async def chat_completions(
         subject_token=subject_token,
         conversation_history=conversation_history,
         evidence=request.evidence,
+        user_id=user_id,
     )
     threading.Thread(target=_pump, args=(slot,), daemon=True).start()
     asyncio.create_task(_watch_disconnect(http_request, slot))

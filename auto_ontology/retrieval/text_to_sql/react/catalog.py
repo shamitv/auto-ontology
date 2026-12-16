@@ -63,7 +63,7 @@ from auto_ontology.dal.datasources import (
 from auto_ontology.dal.search import fetch_global_search, search_tokens
 from auto_ontology.dal.terms import fetch_semantic_coverage, fetch_term_table_pairs
 from auto_ontology.retrieval.data_access.candidates import _get_candidates_information
-from auto_ontology.retrieval.text_to_sql.react import config
+from auto_ontology.retrieval.text_to_sql.react import config, enforcement
 from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
 from auto_ontology.retrieval.text_to_sql.react.siblings import sibling_lines
 from auto_ontology.utils.column_types import is_string_type
@@ -796,6 +796,15 @@ def retrieve(ctx: ToolContext, query: str, kinds: list[str] | None = None) -> st
         )
         for t in new_tables
     }
+    guidance = enforcement.guidance(
+        ctx,
+        {str(hit.get("id")) for hit in hits},
+        {pair for _, tables in named for pair in tables},
+    )
+    if guidance:
+        # Reserve space through the same cap that determines which tables and
+        # custom analyses actually reached the model.
+        named.insert(0, (guidance, set()))
     result, kept = _cap(
         [block for block, _ in named],
         short_blocks,

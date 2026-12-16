@@ -9,6 +9,7 @@ import re
 from typing import Any, Optional
 
 from auto_ontology.retrieval.text_to_sql.chat_sql import execute_chat_sql
+from auto_ontology.retrieval.text_to_sql.react.enforcement import Decision, UNAVAILABLE
 from auto_ontology.retrieval.text_to_sql.numeric_types import (
     cast_jsonb_numeric_projections,
     numeric_column_kinds,
@@ -116,6 +117,7 @@ def _run_sql(
     connector: SQLDatabase | None,
     *,
     record_numeric_kinds: bool = False,
+    decision: Decision | None = None,
 ) -> QueryResponse:
     """Execute SQL against the supplied ``connector``.
 
@@ -130,8 +132,11 @@ def _run_sql(
     try:
         original_sql = sql
         dialect = getattr(connector, "dialect", "")
-        sql = _sanitize_sql_for_dialect(sql, dialect)
-        df = execute_chat_sql(connector, sql)
+        if decision is None:
+            sql = _sanitize_sql_for_dialect(sql, dialect)
+            df = execute_chat_sql(connector, sql)
+        else:
+            df = execute_chat_sql(connector, sql, decision=decision)
         sql_correction = _sql_correction_for(
             original_sql, sql, dialect, df, record_numeric_kinds
         )
@@ -144,6 +149,8 @@ def _run_sql(
             else "[]"
         )
     except Exception as e:
+        if decision and decision.rules:
+            return QueryResponse(result=None, sliced=False, error=UNAVAILABLE)
         logger.exception("SQL execution failed (injected connector)")
         return QueryResponse(result=None, sliced=False, error=str(e), statement=sql)
     return QueryResponse(

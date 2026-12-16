@@ -4,6 +4,12 @@
 
 import type {
 	Binding,
+	ConstraintDraft,
+	ConstraintList,
+	ConstraintPreview,
+	ConstraintPublication,
+	ConstraintReview,
+	ConstraintView,
 	DefinitionPreview,
 	Evidence,
 	Finding,
@@ -18,6 +24,7 @@ import type { ResponseWithError } from './types';
 
 const table = (id: string) => `profiling/tables/${encodeURIComponent(id)}`;
 const hypothesis = (id: string) => `profiling/hypotheses/${encodeURIComponent(id)}`;
+const constraints = 'profiling/constraints';
 
 const checked = async <T>(request: Promise<ResponseWithError<T>>): Promise<T> => {
 	const result = await request;
@@ -32,6 +39,14 @@ export const profilingApi = {
 		checked(requests.get<HistoryEntry[]>(`${table(tableId)}/history`)),
 	relationships: (tableId: string, runId: string) =>
 		checked(requests.get<Finding[]>(`${table(tableId)}/relationships`, { run_id: runId })),
+	constraints: (tableId: string) =>
+		checked(requests.get<ConstraintList>(constraints, { table_id: tableId })),
+	previewConstraint: (draft: ConstraintDraft) =>
+		checked(requests.post<ConstraintPreview>(`${constraints}/preview`, draft)),
+	reviewConstraint: (decision: ConstraintReview) =>
+		checked(requests.post<ConstraintView>(`${constraints}/reviews`, decision)),
+	publishConstraint: (request: ConstraintPublication) =>
+		checked(requests.post<ConstraintView>(`${constraints}/publications`, request)),
 	hypotheses: (tableId: string, profileId: string) =>
 		checked(
 			requests.get<Hypothesis[]>('profiling/hypotheses', {

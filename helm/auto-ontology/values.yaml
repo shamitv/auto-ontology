@@ -62,6 +62,8 @@ connectionStrings: ""
 # Opt into Phase 5 independently. Neither option starts profiling or discovery.
 enableProfileSummaries: false
 enableGovernedRules: false
+# Apply activated measure constraints to semantic compilation and general SQL.
+enableSemanticConstraints: false
 # HashiCorp Vault (AppRole) credentials for pulling secrets at runtime.
 vaultAddr: ""
 vaultNamespace: ""
@@ -137,7 +139,7 @@ backend:
   # wait-for-catalog-schema init container blocks until public.alembic_version
   # matches it, so new Pods never serve against a schema the migration Job has
   # not finished applying. Bump this with the migration, in the same commit.
-  alembicRevision: 25e8b78fb0f2
+  alembicRevision: 5466c2f22017
   # The images' published paths, not where the release pushes them. Releases
   # are staged in nvcr.io/nvstaging/gsf and NGC Catalog publishing copies this
   # chart to nvidia unmodified, so it has to name the registry customers

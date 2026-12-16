@@ -710,6 +710,57 @@ discovery_publication = Table(
 )
 
 
+# A review binds an immutable contract digest. Publication changes only the
+# status and appends dated receipts. Purging discovery evidence must also
+# purge qualifiers, analyst comments and all copies of the reviewed bindings.
+semantic_constraint = Table(
+    "semantic_constraint",
+    METADATA,
+    _id(),
+    Column(
+        "comparison_id",
+        Text,
+        ForeignKey(discovery_comparison.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("version", Text, nullable=False, unique=True),
+    Column("contract", JSONB, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("reason", Text),
+    Column("history", JSONB, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint(
+        "status IN ('approved','rejected','evidence_requested','staged','verified',"
+        "'active','suspended','withdrawn','superseded')",
+        name="status",
+    ),
+)
+
+# Only activation reserves a scope. A privacy purge clears the pointer but
+# leaves enough opaque metadata to withhold the measure on the SQL path,
+# even if it is later re-imported under a different catalog id.
+semantic_constraint_scope = Table(
+    "semantic_constraint_scope",
+    METADATA,
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("scope_hash", Text, primary_key=True),
+    Column("measure_id", Text, nullable=False),
+    Column("measure_hash", Text, nullable=False),
+    Column(
+        "constraint_id",
+        Text,
+        ForeignKey(semantic_constraint.c.id, ondelete="SET NULL"),
+        unique=True,
+    ),
+)
+
+
 # JOIN / UNION: Column <-> Column, carrying the statements that observed them.
 #
 # Distinct from `table__join` below, and both are real. This one is written by
@@ -2187,6 +2238,8 @@ __all__ = [
     "discovery_intent",
     "discovery_review",
     "discovery_publication",
+    "semantic_constraint",
+    "semantic_constraint_scope",
     "custom_analysis",
     "custom_analysis__sql",
     "pql_analysis",

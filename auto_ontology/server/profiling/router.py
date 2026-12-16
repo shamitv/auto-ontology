@@ -23,6 +23,11 @@ from auto_ontology.dal.session import store
 from auto_ontology.ingestion_service import profiling, profiling_jobs as jobs
 from auto_ontology.ingestion_service.discovery import worker
 from auto_ontology.ingestion_service.discovery.checks import Check
+from auto_ontology.semantic.constraints import (
+    integration,
+    models as constraints,
+    service,
+)
 from auto_ontology.server.identity import resolve_internal_user
 from auto_ontology.server.users.postgres_dal import get_user_role
 from . import read_models as models, reads
@@ -41,7 +46,7 @@ class ProfilingRoute(APIRoute):
                 return response
             except HTTPException:
                 raise
-            except reads.Conflict:
+            except (reads.Conflict, constraints.Conflict):
                 raise HTTPException(
                     409, "Evidence or decision changed. Refresh before reviewing."
                 ) from None
@@ -336,3 +341,42 @@ def review(
 ) -> models.ReviewReceipt:
     """Record a decision against current evidence. Approval requires an exact preview."""
     return reads.review(hypothesis_id, body, actor=caller.id)
+
+
+@router.get("/constraints")
+def inspect_constraints(table_id: str, caller: Reader) -> constraints.ConstraintList:
+    """Inspect reviewed constraints and evidence eligible for a new version."""
+    versions, candidates = service.inspect_constraints(
+        table_id,
+        zone_ids=None if caller.admin else integration.viewer_zones(),
+        admin=caller.admin,
+    )
+    return constraints.ConstraintList(
+        enabled=integration.enabled(),
+        constraints=versions,
+        candidates=candidates if caller.admin else [],
+    )
+
+
+@router.post("/constraints/preview")
+def preview_constraint(
+    body: constraints.ConstraintDraft, caller: Manager
+) -> constraints.ConstraintPreview:
+    """Resolve catalog bindings and preview the exact version under review."""
+    return service.preview(body)
+
+
+@router.post("/constraints/reviews")
+def review_constraint(
+    body: constraints.ConstraintReview, caller: Manager
+) -> constraints.ConstraintView:
+    """Record a review decision for an unchanged constraint and its evidence."""
+    return service.review(body, actor=caller.id)
+
+
+@router.post("/constraints/publications")
+def publish_constraint(
+    body: constraints.ConstraintPublication, caller: Manager
+) -> constraints.ConstraintView:
+    """Stage, verify, activate or withdraw a reviewed semantic constraint."""
+    return service.publish(body, actor=caller.id)

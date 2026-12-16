@@ -2,6 +2,7 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ReactNode } from 'react';
 import type { Aggregate, Finding } from '@/types/profiling';
 import { Grid, Notice, Status, Values, cardClass } from './Elements';
 import { display, label, names, object, percent, records, time } from './presentation';
@@ -309,11 +310,19 @@ const Summary = ({ item }: { item: Finding }) => {
 	);
 };
 
-export const Findings = ({ items, empty }: { items: Finding[]; empty: string }) =>
+export const Findings = ({
+	items,
+	empty,
+	actions,
+}: {
+	items: Finding[];
+	empty: string;
+	actions?: (item: Finding) => ReactNode;
+}) =>
 	items.length ? (
 		<>
 			{items.map((item) => (
-				<article key={item.id} className={cardClass}>
+				<article key={item.id} id={'finding-' + item.id} className={cardClass}>
 					<div className="flex flex-wrap items-start justify-between gap-2">
 						<div className="min-w-0">
 							<h3 className="font-semibold text-heading dark:text-zinc-100">
@@ -335,6 +344,7 @@ export const Findings = ({ items, empty }: { items: Finding[]; empty: string }) 
 					{item.status === 'succeeded' &&
 						item.kind !== 'relationship' &&
 						item.kind !== 'overlap' && <Inputs data={item.observations} />}
+					{actions?.(item)}
 				</article>
 			))}
 		</>

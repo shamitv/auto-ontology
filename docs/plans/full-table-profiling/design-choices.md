@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Design choices for profiling and business rule discovery
 
-*Proposed design · [Architecture](architecture.md) · [Implementation plan](implementation-plan.md)*
+*Phases 1–6A implemented · Phase 7 planned · [Architecture](architecture.md) · [Implementation plan](implementation-plan.md)*
 
 ## Coverage and cost
 
@@ -266,6 +266,65 @@ an uncalibrated confidence score.
   when there is no eligible summary. Never promote a suggested key to a
   constraint, overwrite certified content or treat past counts as live
   answers. Re-query the source for current business questions.
+
+## Semantic enforcement in Phase 6A
+
+**PostgreSQL policy.** The independent `ENABLE_SEMANTIC_CONSTRAINTS` flag
+defaults to off. Preserve the [Phase 5 governed calculation](architecture.md#governed-calculations-in-phase-5)
+when its resolver handles a request. For ordinary generated SQL, apply
+the [Phase 6A checks](implementation-plan.md#phase-6a-semantic-integration-and-sql-enforcement)
+according to the following rules.
+
+| Evidence or decision | Effect on a query |
+| --- | --- |
+| Sample, profile, inferred key or unreviewed finding | May guide a suggestion or prompt review. A measured frequency alone cannot authorize or prohibit a join. |
+| Approved but unpublished version | Keep the decision for review. Continue enforcing any active predecessor in its scope. |
+| Verified and activated version | Apply all compatible requirements for the bound source, measures, population, units and effective period. |
+| Conflicting rules or unclear population | Reject conflicting activation. At query time, ask for the missing qualification or withhold the affected answer. Never choose by retrieval rank. |
+| Suspended or withdrawn rule | Retain the protected scope and withhold affected calculations until a verified replacement applies. Respect privacy purges. |
+| Caller lacks access to a required binding | Withhold the calculation for that caller without disclosing restricted details or changing the rule for others. |
+| No applicable or reserved scope | Keep existing query checks and behavior. |
+
+**Validate the grain.** Trace the columns each aggregate reads through
+aliases and nested queries. Check each join against the full ordered key,
+direction, cardinality and time predicates. A line amount can repeat even
+when every shipment has a matching order. Require at most one matching
+detail row per parent key before summing that parent measure. Aggregate
+independent details separately. `SUM(DISTINCT amount)` would collapse two
+different lines with the same price. A valid shipment-level count may
+still use shipment detail directly.
+
+**Correct or block.** The current [fanout check](../../../auto_ontology/retrieval/text_to_sql/react/fanout.py)
+can warn about repeated values on a sampled single-column join and accept
+an unchanged retry. Keep that behavior for advisory evidence. For active
+constraints, check the final SQL after any dialect rewrite and before any
+source execution. Require corrections to preserve the requested population,
+grouping and units. If the validator cannot resolve protected lineage or
+verify a correction, withhold the result. Never use a draft answer or a
+second execution path to bypass the decision.
+
+**Revalidate dependencies.** Recheck version and access at execution and
+before returning results. A refresh can trigger review without changing
+an approved definition. Suspend affected versions when schema, key,
+cardinality or source policy changes invalidate their assumptions. Preserve
+unaffected historical scopes. Require new evidence, review, verification
+and activation to restore affected coverage. Keep only permitted audit
+metadata when access or PII policy changes.
+
+**Scope and limitations.** Version checks use catalog bindings, current
+source settings and newly published full profiles and discovery evidence.
+They do not rescan the warehouse on every question. After changing source
+data, rerun the key or relationship check. Column counts alone cannot
+detect all composite-key collisions. A withdrawn or suspended binding
+keeps its reservation, even when a privacy purge removes the definition.
+
+The supported path includes direct projections, grouped details, aliases,
+subqueries and common table expressions. Effective-dated detail joins use
+a grouped `LATERAL` subquery with an inclusive start and an exclusive or
+open end. The validator withholds protected calculations with unresolved
+lineage, unsupported set operations, windowed aggregation, arbitrary unit
+conversion or joins outside the reviewed relationships. Unrelated queries
+and other dialects keep their existing behavior.
 
 ## Portability
 

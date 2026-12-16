@@ -81,6 +81,7 @@ def _worker_loop(
             stream_agent_response,
         )
         from auto_ontology.retrieval.text_to_sql.follow_up import resolve_follow_up
+        from auto_ontology.semantic.constraints import integration
         from auto_ontology.retrieval.text_to_sql import governed
 
         from auto_ontology.connectors import get_connectors
@@ -143,6 +144,7 @@ def _worker_loop(
             subject_token,
             conversation_history,
             evidence,
+            user_id,
         ) = payload
         try:
             # Connections are resolved once at worker init. If that
@@ -181,12 +183,15 @@ def _worker_loop(
             logger.info(
                 "Conversation context resolution: follow_up=%s processing_question=%s",
                 is_follow_up,
-                "[withheld]" if governed.enabled() else processing_question,
+                "[withheld]"
+                if governed.enabled() or integration.enabled()
+                else processing_question,
             )
             custom_prompts = fetch_custom_prompts()
 
             agent_payload = {
                 "question": question,
+                "user_id": user_id,
                 "evidence": evidence or "",
                 "processing_question": processing_question,
                 "prediction": prediction,
@@ -256,6 +261,7 @@ class PrewarmedWorker:
         subject_token: str | None = None,
         conversation_history: list[dict[str, str | None]] | None = None,
         evidence: str | None = None,
+        user_id: str | None = None,
     ) -> None:
         """Ask *question*, optionally forcing the prediction/SQL branch.
 
@@ -283,6 +289,7 @@ class PrewarmedWorker:
                     subject_token,
                     conversation_history or [],
                     evidence,
+                    user_id,
                 ),
             )
         )

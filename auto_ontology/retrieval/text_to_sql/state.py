@@ -33,6 +33,7 @@ class AgentRequest(TypedDict):
     """
 
     question: str
+    user_id: NotRequired[str | None]
     evidence: NotRequired[str]
     # For graders that compare numbers exactly: rewrite explicit float casts in
     # the generated Postgres SQL to NUMERIC (see ``numeric_types``).
@@ -88,6 +89,7 @@ class AgentState(TypedDict):
     llm: ChatNVIDIA
     reasoning_llm: NotRequired[ChatNVIDIA]
     initial_question: str
+    user_id: NotRequired[str | None]
     evidence: NotRequired[str]
     numeric_type_alignment: NotRequired[bool]
     messages: list[HumanMessage]

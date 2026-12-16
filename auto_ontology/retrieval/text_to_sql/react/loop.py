@@ -34,7 +34,12 @@ from auto_ontology.retrieval.text_to_sql.agents.sql_execution import (
     _run_sql,
 )
 from auto_ontology.retrieval.text_to_sql.prompts import format_dialect_rules
-from auto_ontology.retrieval.text_to_sql.react import config, fanout, prompts
+from auto_ontology.retrieval.text_to_sql.react import (
+    config,
+    fanout,
+    prompts,
+    enforcement,
+)
 from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
 from auto_ontology.retrieval.text_to_sql.react.conversation import conversation
 from auto_ontology.retrieval.text_to_sql.react.empty_result import (
@@ -113,10 +118,14 @@ def submit(
     """
     if isinstance(assumptions, list):
         assumptions = " ".join(
-            item.strip() for item in assumptions if isinstance(item, str) and item.strip()
+            item.strip()
+            for item in assumptions
+            if isinstance(item, str) and item.strip()
         )
     sql = (sql or "").strip().rstrip(";")
     if not sql:
+        if ctx.constraint_failure or ctx.protected_versions:
+            return "A reviewed calculation requires validated SQL.", None
         if not prompts.prose_answers_offered(
             ctx.information_answers, ctx.conversation_answers
         ):
@@ -138,22 +147,41 @@ def submit(
     connector = connector_for(ctx, sql)
     if connector is None:
         return no_database_error(ctx, sql), None
-    check = check_query(ctx, connector, sql)
+    check = check_query(ctx, connector, sql, final=True)
     if check.problems:
         return "Not accepted. Fix these first:\n- " + "\n- ".join(check.problems), None
+    if check.decision:
+        sql = check.decision.sql
     fanouts = join_fanouts(ctx, connector, check.statement)
     if refusal := fanout.submit_refusal(ctx, fanouts, sql, resubmit):
         return refusal, None
+    protected = bool(check.decision and check.decision.rules)
+    if protected:
+        ctx.protected_versions.update(check.decision.versions)
     if not _can_run_queries(ctx):
+        if protected or ctx.constraint_failure or ctx.protected_versions:
+            ctx.constraint_failure = enforcement.NO_BUDGET
+            return ctx.constraint_failure, None
         # Running it would be refused, and a refusal is not a wrong query.
         unrun = QueryResponse(result=[], sliced=False)
         submission = Submission(sql, (response or "").strip(), assumptions, unrun)
         ctx.submitted_database = getattr(connector, "database_name", None)
         return "Accepted without running it: no budget left for a query.", submission
     db_response = _run_sql(
-        sql, connector, record_numeric_kinds=ctx.numeric_type_alignment
+        sql,
+        connector,
+        record_numeric_kinds=ctx.numeric_type_alignment,
+        decision=check.decision,
     )
+    if check.decision and not check.decision.current(ctx.user_id):
+        ctx.constraint_failure = enforcement.UNAVAILABLE
+        return ctx.constraint_failure, None
     if db_response.error:
+        if protected:
+            return (
+                "Error running the reviewed calculation. Check the SQL and retry.",
+                None,
+            )
         return (
             f"Not accepted. The database returned an error: {db_response.error}",
             None,
@@ -163,11 +191,16 @@ def submit(
             f"Not accepted. The query only runs as rewritten here; {resubmit} "
             f"instead:\n{db_response.sql_correction}"
         ), None
-    if rejection := empty_result_rejection(
-        ctx, connector, check.statement, db_response, resubmit
+    # Empty-result diagnostics issue additional queries with isolated filters.
+    # They cannot inherit proof of the original SQL's required conditions.
+    if not protected and (
+        rejection := empty_result_rejection(
+            ctx, connector, check.statement, db_response, resubmit
+        )
     ):
         return rejection, None
     response = (response or "").strip()
+    ctx.accepted = check.decision
     submission = Submission(sql, response, assumptions, db_response)
     ctx.submitted_database = getattr(connector, "database_name", None)
     return "Accepted.", submission
@@ -293,6 +326,8 @@ def _dispatch(
         if name == ToolName.RUN_SQL and not config.submit_tool_enabled():
             args = {k: v for k, v in args.items() if k == "sql"}
         if name == ToolName.PREDICT:
+            if ctx.constraint_failure or ctx.protected_versions:
+                return "A reviewed calculation requires validated SQL.", None
             return predict(ctx, **args)
         return handlers[name](**args), None
     except TypeError as error:

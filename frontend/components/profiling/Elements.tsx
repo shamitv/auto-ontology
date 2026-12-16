@@ -35,15 +35,32 @@ export const Notice = ({ children, retry }: { children: ReactNode; retry?: () =>
 );
 
 export const Status = ({ value }: { value: string }) => {
-	const tone = ['succeeded', 'supported', 'verified', 'approve', 'full'].includes(value)
+	const tone = [
+		'succeeded',
+		'supported',
+		'verified',
+		'approve',
+		'approved',
+		'active',
+		'full',
+	].includes(value)
 		? 'bg-[#76b900]/10 text-[#426e00] dark:text-[#a3d63a]'
-		: ['failed', 'contradicted', 'reject', 'revoked'].includes(value)
+		: [
+					'failed',
+					'contradicted',
+					'reject',
+					'rejected',
+					'revoked',
+					'suspended',
+					'blocked',
+			  ].includes(value)
 			? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300'
 			: [
 						'ambiguous',
 						'partial',
 						'insufficient_evidence',
 						'request_evidence',
+						'evidence_requested',
 						'sampled',
 				  ].includes(value)
 				? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'

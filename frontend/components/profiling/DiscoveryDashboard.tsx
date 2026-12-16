@@ -17,7 +17,7 @@ import { Icon, IconName } from '@/common/icons';
 import { ProfilingActions } from '@/components/profiling/ProfilingActions';
 import { DataProfile, DataQuality } from './ProfileViews';
 import { History } from './History';
-import { Findings } from './Findings';
+import { Constraints } from './Constraints';
 import { Rules } from './Rules';
 import { Loading, Notice, Status, fieldClass, linkClass } from './Elements';
 import {
@@ -122,6 +122,7 @@ const DashboardBody = ({
 	tablePath,
 	owner,
 	canReview,
+	canPublish,
 }: {
 	view: View;
 	data: TableProfile;
@@ -129,46 +130,54 @@ const DashboardBody = ({
 	tablePath: string;
 	owner: string;
 	canReview: boolean;
+	canPublish: boolean;
 }) => {
 	const { profile } = data;
 	const profileId = profile?.run_id;
 	const discoverable = profile?.mode === 'full' && profile.metric_version === 3;
-	const links = useQuery({
-		queryKey: ['profiling', owner, data.table_id, 'relationships', profileId],
-		queryFn: () => profilingApi.relationships(data.table_id, profileId!),
-		enabled: view === 'relationships' && discoverable,
-		gcTime: 0,
-		retry: false,
-	});
+	const constraints = (view === 'relationships' || view === 'review') && (
+		<Constraints
+			owner={owner}
+			tableId={data.table_id}
+			tablePath={tablePath}
+			profileId={discoverable ? profileId : undefined}
+			effective={data.findings.filter((f) => f.kind === 'effective')}
+			review={view === 'review'}
+			canReview={canReview}
+			canPublish={canPublish}
+		/>
+	);
 	if (view === 'history') return <History data={data} history={history} tablePath={tablePath} />;
 	if (!profile)
 		return (
-			<Notice>
-				{unavailability[data.unavailable_reason ?? 'no_profile'] ??
-					'This profile is unavailable.'}
-			</Notice>
+			<>
+				{constraints}
+				<Notice>
+					{unavailability[data.unavailable_reason ?? 'no_profile'] ??
+						'This profile is unavailable.'}
+				</Notice>
+			</>
 		);
 	if (view === 'overview') return <DataProfile data={data} />;
 	if (view === 'quality') return <DataQuality data={data} />;
 	if (!discoverable)
 		return (
-			<Notice>
-				Discovery requires a full version 3 profile. Select one from the snapshot menu or
-				request a full scan.
-			</Notice>
+			<>
+				{constraints}
+				<Notice>
+					Discovery requires a full version 3 profile. Select one from the snapshot menu
+					or request a full scan.
+				</Notice>
+			</>
 		);
-	if (view === 'relationships') {
-		if (links.isError)
-			return <Notice retry={links.refetch}>Unable to load relationships.</Notice>;
-		if (!links.data) return <Loading />;
-		return (
-			<Findings
-				items={links.data}
-				empty="No key or relationship checks are available for this snapshot."
-			/>
-		);
-	}
-	return <Rules data={data} review={view === 'review'} canReview={canReview} owner={owner} />;
+	return (
+		<>
+			{constraints}
+			{view !== 'relationships' && (
+				<Rules data={data} review={view === 'review'} canReview={canReview} owner={owner} />
+			)}
+		</>
+	);
 };
 
 export const DiscoveryDashboard = ({
@@ -188,6 +197,7 @@ export const DiscoveryDashboard = ({
 	const owner = JSON.stringify([user?.id, user?.role]);
 	const readable = !!user && userCan(user, { catalog: ['read'] });
 	const canReview = !!user && userCan(user, { catalog: ['edit'] });
+	const canPublish = !!user && userCan(user, { analysis: ['manage'] });
 	const profile = useQuery({
 		queryKey: ['profiling', owner, table.id, 'profile', runId],
 		queryFn: () => profilingApi.table(table.id, runId),
@@ -326,6 +336,7 @@ export const DiscoveryDashboard = ({
 							tablePath={tablePath}
 							owner={owner}
 							canReview={canReview}
+							canPublish={canPublish}
 						/>
 					)}
 				</>

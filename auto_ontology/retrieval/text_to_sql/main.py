@@ -8,6 +8,7 @@ from typing import Generator
 
 from langchain_core.messages import HumanMessage
 
+from auto_ontology.semantic.constraints import integration
 from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.pipeline import create_steps, run_steps
 from auto_ontology.retrieval.text_to_sql.connector_routing import (
@@ -121,6 +122,7 @@ def _build_state(payload: AgentRequest) -> AgentState:
         "llm": llm_client,
         "reasoning_llm": reasoning_llm_client,
         "initial_question": submitted_question,
+        "user_id": payload.get("user_id"),
         "evidence": payload.get("evidence") or "",
         "numeric_type_alignment": payload.get("numeric_type_alignment", False),
         "calculation": sources["calculation"],
@@ -224,7 +226,7 @@ def stream_agent_response(
     On error yields ``{"type": "error", "message": ...}``."""
     t0 = time.perf_counter()
 
-    if not governed.enabled():
+    if not governed.enabled() and not integration.enabled():
         logger.info("Text-to-SQL agent started for question: %s", payload["question"])
 
     state = _build_state(payload)
@@ -276,7 +278,7 @@ def stream_agent_response(
         if isinstance(answer, dict) and thoughts_summary:
             answer["thoughts"] = thoughts_summary
         elapsed = time.perf_counter() - t0
-        if not governed.enabled():
+        if not governed.enabled() and not integration.enabled():
             logger.debug("Final answer (%.2fs):\n%s", elapsed, answer)
         yield {"type": "result", "answer": answer}
 

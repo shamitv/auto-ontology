@@ -198,6 +198,7 @@ def _impact(side: Side, a: str, b: str) -> str:
         'orphan',{total(a + ".ok AND " + k + "=0")},
         'matched',{total(k + ">0")},'one',{total(k + "=1")},'multiple',{total(k + ">1")},
         'max_matches',coalesce(max({k}) FILTER(WHERE {a}.n>0),0),
+        'duplicate_keys',coalesce(bool_or({a}.ok AND {a}.n>1),false),
         'many_to_many',{total(a + ".n>1 AND " + k + ">1")} {amounts})"""
 
 

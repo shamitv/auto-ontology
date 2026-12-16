@@ -16,6 +16,7 @@ from typing import Any, Dict
 from langchain_core.messages import AIMessage
 
 from auto_ontology.retrieval.text_to_sql import governed
+from auto_ontology.retrieval.text_to_sql.react import enforcement
 from auto_ontology.retrieval.text_to_sql.base import BaseAgent, record_thought
 from auto_ontology.retrieval.text_to_sql.models import SQLGenerationModel
 from auto_ontology.retrieval.text_to_sql.react.answer_synthesis import (
@@ -101,6 +102,7 @@ class ReactSQLAgent(BaseAgent):
         sources = resolve_sources(state)
         ctx = ToolContext(
             connectors=list(state.get("connectors") or []),
+            user_id=state.get("user_id"),
             database_name=path_state.get("target_db"),
             numeric_type_alignment=bool(state.get("numeric_type_alignment")),
             calculation_answers=sources["calculation"],
@@ -160,7 +162,7 @@ class ReactSQLAgent(BaseAgent):
         if submission is None:
             self.logger.info("ReAct episode ended without an answer: %s", result.reason)
             path_state["unconstructable_explanation"] = (
-                ctx.prediction_refusal or _UNANSWERED
+                enforcement.feedback(ctx) or ctx.prediction_refusal or _UNANSWERED
             )
             path_state["custom_analyses_used"] = custom_analyses_used(
                 ctx, None, dialect
@@ -189,7 +191,24 @@ class ReactSQLAgent(BaseAgent):
             )
         path_state["sql_code"] = submission.sql
         analyses_used = custom_analyses_used(ctx, submission.sql, dialect)
-        if answer_synthesis_enabled():
+        if ctx.accepted and ctx.accepted.rules:
+            # The model drafts its response before execution. Show the real
+            # result table and a deterministic explanation, never stale totals.
+            if not ctx.accepted.current(ctx.user_id):
+                path_state.pop("sql_code", None)
+                path_state["unconstructable_explanation"] = enforcement.UNAVAILABLE
+                return {"decision": "unconstructable", "path_state": path_state}
+            prefix = (
+                "I corrected the query before returning these results. "
+                if ctx.rejected
+                else "I verified the query. "
+            )
+            explanation = prefix + ctx.accepted.summary()
+            answer = (
+                enforcement.result_summary(submission.db_response.result) + explanation
+            )
+            record_thought(path_state, STEP_NAME, explanation)
+        elif answer_synthesis_enabled():
             # ``state["llm"]`` is the non-reasoning client (``text_to_sql.main``
             # builds it with ``get_non_reasoning_llm_client``); the reasoning model
             # is ``state["reasoning_llm"]`` and stays on the loop. If the

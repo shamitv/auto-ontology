@@ -21,6 +21,8 @@ from typing import Any
 
 import pandas as pd
 
+from auto_ontology.semantic.constraints import integration
+from auto_ontology.retrieval.text_to_sql.react.enforcement import Decision, UNAVAILABLE
 from auto_ontology.infra.feature_flags import get_sql_query_timeout_seconds
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,10 @@ def log_chat_sql(connector: Any, sql: str, *, kind: str = "chat SQL") -> None:
     database = getattr(connector, "database_name", None) or "unknown"
     auth_mode = getattr(connector, "auth_mode", None)
 
+    if integration.enabled() and getattr(connector, "dialect", None) == "postgres":
+        logger.info("[%s] Executing %s (statement withheld)", database, kind)
+        return
+
     if auth_mode:
         logger.info(
             "[%s] Executing %s as %s:\n%s", database, kind, auth_mode, truncate_sql(sql)
@@ -62,6 +68,7 @@ def execute_chat_sql(
     *,
     kind: str = "chat SQL",
     timeout_s: float | None = None,
+    decision: Decision | None = None,
 ) -> pd.DataFrame:
     """Log and run one agent-issued statement, capped in time.
 
@@ -81,6 +88,23 @@ def execute_chat_sql(
     ``supports_read_only``: the SQL is model-written, and no parse-level check
     can see what a function it calls does.
     """
+    if integration.enabled() and getattr(connector, "dialect", None) == "postgres":
+        if decision is not None:
+            if (
+                connector is not decision.connector
+                or sql != decision.sql
+                or not decision.current(decision.user_id)
+            ):
+                raise ValueError(UNAVAILABLE)
+        else:
+            # Diagnostics, prediction entity selection and benchmark rewrites
+            # have no caller-bound decision. They cannot reuse a prior proof.
+            try:
+                rules = integration.resolve(connector.database_name, None, connector)
+                if not integration.permitted_attribute(sql, rules):
+                    raise ValueError(UNAVAILABLE)
+            except Exception:
+                raise ValueError(UNAVAILABLE) from None
     log_chat_sql(connector, sql, kind=kind)
 
     kwargs: dict[str, Any] = {}
