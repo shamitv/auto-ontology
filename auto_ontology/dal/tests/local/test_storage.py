@@ -16,11 +16,14 @@ from py_ontology._storage import open_storage
 
 
 def test_open_and_reopen(tmp_path: Path) -> None:
+    postgres = schema_version.head_revision()
     with open_storage(tmp_path):
+        assert schema_version.head_revision() == local_migrations.head() != postgres
         session.store().query_write("INSERT INTO term (name) VALUES ('bus')")
         assert schema_version.schema_state().current
     with open_storage(tmp_path):
         assert session.store().query_read("SELECT name FROM term") == [{"name": "bus"}]
+    assert schema_version.head_revision() == postgres
     assert not (tmp_path / "backups").exists()
     assert (tmp_path / "ontology.sqlite3").stat().st_mode & 0o777 == 0o600
 

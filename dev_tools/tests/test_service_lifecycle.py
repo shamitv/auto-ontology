@@ -6,6 +6,8 @@
 import json
 import os
 import socket
+import sqlite3
+from contextlib import closing
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -57,10 +59,25 @@ def test_service_owns_listener_and_keeps_secrets_private(tmp_path, monkeypatch):
         assert error.value.code == 404
     assert dict(os.environ) == before
     service.stop()
+    for file in directory.glob("ontology.sqlite3*"):
+        for secret in (b"private-password", b"private-key", b"private-source"):
+            assert secret not in file.read_bytes()
     with pytest.raises(RuntimeError, match="not started"):
         _ = service.url
     with service:
         assert _read(service.url)
+
+
+def test_health_detects_revision_drift(tmp_path):
+    directory = tmp_path / "instance"
+    with OntologyService(data_dir=directory, port=0) as service:
+        with closing(sqlite3.connect(directory / "ontology.sqlite3")) as db, db:
+            db.execute("UPDATE alembic_version SET version_num='future'")
+        with pytest.raises(HTTPError) as error:
+            _read(service.url + "/api/health")
+        assert error.value.code == 503
+        assert json.load(error.value)["status"] == "degraded"
+        assert json.loads(_read(service.url + "/api/health/live")) == {"status": "ok"}
 
 
 def test_directory_lock_released_even_on_exception(tmp_path):

@@ -74,6 +74,11 @@ class SchemaState:
 
     @property
     def detail(self) -> str:
+        if is_local() and not self.current:
+            return (
+                f"SQLite revision {self.applied!r} does not match {self.expected!r}. "
+                "Restart with the matching package or restore a verified backup."
+            )
         if self.unreachable is not None:
             return f"could not read the applied revision: {self.unreachable}"
         if self.expected is None:
@@ -92,8 +97,21 @@ class SchemaState:
         )
 
 
-@lru_cache(maxsize=1)
 def head_revision() -> str | None:
+    """Resolve the packaged migration tree for the active store."""
+    if is_local():
+        from auto_ontology.dal import local_migrations
+
+        try:
+            return local_migrations.head()
+        except Exception:
+            logger.warning("Could not read the SQLite head revision", exc_info=True)
+            return None
+    return _postgres_head()
+
+
+@lru_cache(maxsize=1)
+def _postgres_head() -> str | None:
     """The revision this build's migrations end at, or ``None`` if unreadable.
 
     Cached: the migration scripts cannot change under a running process, and
@@ -158,11 +176,9 @@ def _is_missing_table(exc: BaseException) -> bool:
 
 def schema_state() -> SchemaState:
     """Compare what the database has against what this build expects."""
-    from auto_ontology.dal import local_migrations
-
     applied, unreachable = applied_revision()
     return SchemaState(
-        expected=local_migrations.head() if is_local() else head_revision(),
+        expected=head_revision(),
         applied=applied,
         unreachable=unreachable,
     )

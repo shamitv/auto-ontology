@@ -4,6 +4,7 @@
 """Independent packaged SQLite history, run inside a single explicit transaction."""
 
 from contextlib import contextmanager
+from functools import cache
 from importlib.resources import as_file, files
 from collections.abc import Iterator
 
@@ -24,6 +25,11 @@ def history() -> Iterator[Config]:
 
 
 def head() -> str:
+    return _packaged_revision()
+
+
+@cache
+def _packaged_revision() -> str:
     with history() as config:
         revision = ScriptDirectory.from_config(config).get_current_head()
         if revision is None:

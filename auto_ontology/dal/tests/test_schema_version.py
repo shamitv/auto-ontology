@@ -97,7 +97,7 @@ def test_reports_the_real_revision(monkeypatch) -> None:
     """Against a live migrated store, expected and applied agree."""
     if not os.environ.get("POSTGRES_USER"):
         pytest.skip("POSTGRES_* not set")
-    sv.head_revision.cache_clear()
+    sv._postgres_head.cache_clear()
     state = sv.schema_state()
     if state.unreachable is not None:
         pytest.skip(f"store unreachable: {state.unreachable}")
