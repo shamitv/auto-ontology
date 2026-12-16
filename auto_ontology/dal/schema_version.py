@@ -25,6 +25,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib.resources import as_file, files
+from importlib.resources.abc import Traversable
 from pathlib import Path
 
 from sqlalchemy import text
@@ -33,12 +35,18 @@ from auto_ontology.dal.session import get_engine
 
 logger = logging.getLogger(__name__)
 
-#: Where the migrations live, relative to the installed package. The image
-#: copies `alembic/` and `alembic.ini` next to `auto_ontology/` (see the Dockerfile), and
-#: a source checkout has the same shape, so one path serves both.
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
 _UPGRADE_COMMAND = "uv run alembic upgrade head"
+
+
+def _migrations() -> Traversable:
+    packaged = files("auto_ontology").joinpath("_postgres")
+    if packaged.is_dir():
+        return packaged / "alembic"
+    # Source checkouts and the existing backend image share this layout.
+    root = Path(__file__).resolve().parents[2]
+    if (root / "alembic.ini").is_file():
+        return root / "alembic"
+    return packaged / "alembic"
 
 
 @dataclass(frozen=True)
@@ -71,7 +79,7 @@ class SchemaState:
         if self.expected is None:
             return (
                 "cannot determine the expected revision — no alembic migrations "
-                f"found under {_REPO_ROOT / 'alembic'}"
+                f"found under {_migrations()}"
             )
         if self.applied is None:
             return (
@@ -92,12 +100,10 @@ def head_revision() -> str | None:
     reading them costs a directory scan plus an import of every version file.
     """
     try:
-        from alembic.config import Config
         from alembic.script import ScriptDirectory
 
-        config = Config(str(_REPO_ROOT / "alembic.ini"))
-        config.set_main_option("script_location", str(_REPO_ROOT / "alembic"))
-        heads = ScriptDirectory.from_config(config).get_heads()
+        with as_file(_migrations()) as directory:
+            heads = ScriptDirectory(str(directory)).get_heads()
     except Exception:
         logger.warning("Could not read the alembic head revision", exc_info=True)
         return None

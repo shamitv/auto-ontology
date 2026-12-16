@@ -22,7 +22,8 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from pathlib import Path
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 
 import psycopg
 
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 # next to this module. It is the single source of truth: the frontend's
 # ``lib/featureFlags.generated.ts`` is generated from it by
 # ``dev_tools/generate_frontend_feature_flags.py`` and CI fails on drift.
-REGISTRY_PATH = Path(__file__).with_name("feature_flags.json")
+REGISTRY_PATH = files(__package__) / "feature_flags.json"
 _KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]*_enabled$")
 _ENV_TRUE = {"1", "true", "yes", "on"}
 _ENV_FALSE = {"0", "false", "no", "off"}
@@ -65,7 +66,7 @@ class FeatureFlag:
         return self.key.upper()
 
 
-def load_registry(path: Path = REGISTRY_PATH) -> dict[str, FeatureFlag]:
+def load_registry(path: Traversable = REGISTRY_PATH) -> dict[str, FeatureFlag]:
     """Parse and validate the registry file, keyed by flag key."""
     raw = json.loads(path.read_text(encoding="utf-8"))
     flags: dict[str, FeatureFlag] = {}

@@ -14,5 +14,8 @@ _repo_root = Path(__file__).resolve().parent.parent
 
 
 def load_env() -> None:
-    """Load the repo-root ``.env`` file into the process environment."""
-    load_dotenv(_repo_root / ".env")
+    """Only source deployments have a repository .env beside alembic.ini."""
+    if (_repo_root / "alembic.ini").is_file() and (
+        _repo_root / "pyproject.toml"
+    ).is_file():
+        load_dotenv(_repo_root / ".env")

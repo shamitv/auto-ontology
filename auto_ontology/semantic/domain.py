@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from importlib.resources import files
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -14,7 +15,6 @@ from pydantic import BaseModel, Field
 logger = logging.getLogger(__name__)
 
 _SUMMARY_DIR = Path(".semantic_summaries")
-_PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
 
 class DomainSummary(BaseModel):
@@ -37,11 +37,5 @@ def load_domain_summary(database_name: str) -> DomainSummary | None:
 
 
 def load_system_prompt() -> str:
-    path = _PROMPTS_DIR / "system_prompt.txt"
-    if path.exists():
-        return path.read_text().strip()
-    return (
-        "You are compiling a business semantic layer over a relational database. "
-        "Use clear, human-readable Term names with spaces between words and precise "
-        "business language."
-    )
+    prompt = files(__package__) / "prompts" / "system_prompt.txt"
+    return prompt.read_text(encoding="utf-8").strip()
