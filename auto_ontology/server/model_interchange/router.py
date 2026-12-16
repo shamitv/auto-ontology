@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
-from ossie_nvidia_auto_ontology import AutoOntologyConversionError
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from auto_ontology._vendor.ossie import AutoOntologyConversionError
 from auto_ontology.dal.model_interchange import (
     ModelImportConflictError,
     ModelImportValidationError,

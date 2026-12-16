@@ -17,14 +17,14 @@ from typing import Any
 
 import psycopg
 import yaml
-from ossie_nvidia_auto_ontology import (
+from sqlalchemy.exc import IntegrityError
+
+from auto_ontology._vendor.ossie import (
     AutoOntologyConversionError,
     convert_auto_ontology_to_ossie,
     convert_auto_ontology_to_ossie_ontology,
     convert_ossie_to_auto_ontology,
 )
-from sqlalchemy.exc import IntegrityError
-
 from auto_ontology.connectors import get_connectors
 from auto_ontology.dal import model_interchange as dal
 from auto_ontology.dal import session

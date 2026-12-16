@@ -23,7 +23,7 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | Component | Version | License | Project URL |
 | --- | --- | --- | --- |
 | Alembic | >=1.19.1 | MIT | https://github.com/sqlalchemy/alembic |
-| apache-ossie-nvidia-auto-ontology | git (`nvidia`) | Apache-2.0 | https://github.com/apache/ossie-converters |
+| apache-ossie-nvidia-auto-ontology | vendored (`nvidia`) | Apache-2.0 | https://github.com/apache/ossie-converters/tree/ba8c7b8eb9be74f46a75c0389f2057f463e7eeb6/nvidia |
 | azure-identity (optional `fabric` extra) | >=1.27.0 | MIT | https://github.com/Azure/azure-sdk-for-python |
 | cryptography | >=50.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 | databricks-sql-connector (`databricks-sql-connector[pyarrow]`) | >=4.4.0 | Apache-2.0 | https://github.com/databricks/databricks-sql-python |

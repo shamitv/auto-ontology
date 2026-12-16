@@ -21,12 +21,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import yaml
-from ossie_nvidia_auto_ontology import (
+from pydantic import ValidationError
+
+from auto_ontology._vendor.ossie import (
     AutoOntologyConversionError,
     convert_auto_ontology_to_ossie,
 )
-from pydantic import ValidationError
-
 from auto_ontology.dal.model_interchange import (
     assemble_export_document,
     resolve_sql_column_ids,
