@@ -62,6 +62,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 
+from auto_ontology.dal.sqlite_types import configure_types
+
 
 #: The two terminal outcomes of a semantic compilation pass, for the check
 #: constraint on :data:`semantic_compilation_history` below.
@@ -2565,3 +2567,9 @@ __all__ = [
     "zone",
     "zone_target",
 ]
+
+
+# Keep PostgreSQL's types and comparator semantics for existing deployments.
+# Type variants also apply to aliases, bound values and RETURNING expressions.
+
+configure_types(METADATA)
