@@ -60,6 +60,8 @@ from sqlalchemy import (
 
 from auto_ontology.catalog.constants import Labels, TableTypes
 from auto_ontology.dal import schema as s
+from auto_ontology.dal.session import is_local
+from sqlalchemy import JSON
 from auto_ontology.dal.column_attribute_reviews import (
     review_status as column_review_status,
     with_review as column_with_review,
@@ -240,7 +242,7 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 # are immutable expressions, so one instance each is enough.
 _NULL_TEXT = cast(null(), Text)
 _NULL_BOOL = cast(null(), Boolean)
-_NULL_TEXT_ARRAY = cast(null(), ARRAY(Text))
+_NULL_TEXT_ARRAY = cast(null(), ARRAY(Text).with_variant(JSON(), "sqlite"))
 
 
 def is_view_table_type(table_type: str | None) -> bool:
@@ -663,15 +665,18 @@ def _synonym_exists(synonym_tokens: list[str]):
     synonym = (
         func.unnest(s.term.c.synonyms).table_valued("synonym").render_derived("syn")
     )
+    if is_local():
+        synonym = func.json_each(s.term.c.synonyms).table_valued("value")
+        word = synonym.c.value
+    else:
+        word = synonym.c.synonym
     return (
         select(literal(1))
         .select_from(synonym)
         .where(
             and_(
                 *(
-                    func.lower(synonym.c.synonym).op("~")(
-                        f"(^|[^a-z0-9]){token}([^a-z0-9]|$)"
-                    )
+                    func.lower(word).regexp_match(f"(^|[^a-z0-9]){token}([^a-z0-9]|$)")
                     for token in synonym_tokens
                 )
             )
@@ -1024,12 +1029,12 @@ def _list_rank(
     if not tokens:
         # No text to rank by (browsing by filter alone): A to Z by name, the
         # same order the service's ``rank_key`` gives an empty term.
-        return (literal(0), literal(0), name.collate("C"))
+        return (literal(0), literal(0), name.collate("BINARY" if is_local() else "C"))
     name_hit = _contains_all(name_col, tokens)
     return (
         case((name_hit, 0), (func.coalesce(synonym_hit_col, False), 1), else_=2),
         func.length(name),
-        name.collate("C"),
+        name.collate("BINARY" if is_local() else "C"),
     )
 
 

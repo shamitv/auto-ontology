@@ -27,7 +27,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
-from auto_ontology.dal import schema as s
+from auto_ontology.dal import schema as s, application
+from auto_ontology.dal.dialect import matches_ids
+from auto_ontology.dal.session import is_local
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra.postgres import FRONTEND_SCHEMA
 
@@ -80,13 +82,23 @@ def _name_taken(name: str, *, exclude_id: str | None = None) -> bool:
     return bool(store().query_read(statement))
 
 
+def _local_accounts() -> Select:
+    a = application.users.c
+    return select(a.id, a.name, a.email, a.role)
+
+
 def _accounts_by_id(user_ids: list[str]) -> dict[str, dict[str, Any]]:
     if not user_ids:
         return {}
-    rows = store().query_read(
-        text(_ACCOUNT_SQL + " WHERE id = ANY(:user_ids)"),
-        {"user_ids": list(user_ids)},
-    )
+    if is_local():
+        rows = store().query_read(
+            _local_accounts().where(matches_ids(application.users.c.id, user_ids))
+        )
+    else:
+        rows = store().query_read(
+            text(_ACCOUNT_SQL + " WHERE id = ANY(:user_ids)"),
+            {"user_ids": list(user_ids)},
+        )
     return {row["id"]: dict(row) for row in rows}
 
 
@@ -201,7 +213,9 @@ def groups_for_user(user_id: str) -> list[dict[str, Any]]:
 def get_account(user_id: str) -> dict[str, Any] | None:
     """One Better Auth account, or ``None`` when the id is unknown."""
     rows = store().query_read(
-        text(_ACCOUNT_SQL + " WHERE id = :user_id"),
+        _local_accounts().where(application.users.c.id == user_id)
+        if is_local()
+        else text(_ACCOUNT_SQL + " WHERE id = :user_id"),
         {"user_id": user_id},
     )
     if not rows:
@@ -215,6 +229,8 @@ def _accounts_installed() -> bool:
 
     The backend can start before the frontend's migrations have run.
     """
+    if is_local():
+        return True
     rows = store().query_read(
         select(
             func.to_regclass(f'{FRONTEND_SCHEMA}."user"').is_not(None).label("exists")
@@ -231,7 +247,9 @@ def owner_ids_select() -> Select | CompoundSelect:
     """
     groups = select(s.user_group.c.id)
     if _accounts_installed():
-        return groups.union_all(select(_ACCOUNTS.c.id))
+        return groups.union_all(
+            select((application.users if is_local() else _ACCOUNTS).c.id)
+        )
     return groups
 
 
@@ -243,9 +261,10 @@ def account_name_expr(user_id: ColumnElement[str]) -> ColumnElement[str] | None:
     """
     if not _accounts_installed():
         return None
+    accounts = application.users if is_local() else _ACCOUNTS
     return (
-        select(_ACCOUNTS.c.name)
-        .where(_ACCOUNTS.c.id == user_id)
+        select(accounts.c.name)
+        .where(accounts.c.id == user_id)
         .limit(1)
         .scalar_subquery()
     )
@@ -258,7 +277,13 @@ def list_users_and_groups() -> dict[str, Any]:
     order. A membership whose account has been deleted stays on the group and
     does not appear in ``users``.
     """
-    accounts = store().query_read(text(_ACCOUNT_SQL + " ORDER BY lower(name), id"))
+    accounts = store().query_read(
+        _local_accounts().order_by(
+            func.lower(application.users.c.name), application.users.c.id
+        )
+        if is_local()
+        else text(_ACCOUNT_SQL + " ORDER BY lower(name), id")
+    )
     groups = list_groups()
     group_ids: dict[str, list[str]] = {}
     for group in groups:

@@ -1927,7 +1927,7 @@ tag = Table(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
-        onupdate=func.now(),
+        onupdate=func.clock_timestamp(),
     ),
     # Who created the tag and who last edited it, as Better Auth user ids --
     # the `id` of a row in `frontend."user"`, which Prisma owns.
@@ -2149,7 +2149,7 @@ rule = Table(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
-        onupdate=func.now(),
+        onupdate=func.clock_timestamp(),
     ),
     # NOT NULL, unlike `tag.created_by`, and not a foreign key for the same
     # reasons that column is not: the accounts live in a schema Alembic does not

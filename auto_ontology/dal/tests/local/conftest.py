@@ -65,3 +65,24 @@ def semantic_catalog(local, pagila, chinook, monkeypatch):
     terms = fixture.seed_terms()
     fixture.seed_semantic_fks(fixture.seed_column_attributes())
     return terms
+
+
+@pytest.fixture
+def full_catalog(semantic_catalog, monkeypatch):
+    from dev_tools.fixtures import seed_graph_fixture as fixture
+    from auto_ontology.server.custom_analyses import service as ca
+    from auto_ontology.server.sql_attributes import service as sa
+
+    for target, name in (
+        (ca, "_embed_analysis"),
+        (sa, "get_semantic_vdb"),
+        (sa, "get_embed_params"),
+        (sa, "_embed_sql_attribute"),
+        (sa, "_reembed_sql_attribute"),
+    ):
+        monkeypatch.setattr(target, name, lambda *a, **kw: None)
+    fixture.seed_sql_attributes(semantic_catalog)
+    fixture.seed_custom_analyses()
+    fixture.seed_pql_analyses()
+    fixture.seed_zones()
+    return semantic_catalog

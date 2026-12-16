@@ -66,7 +66,10 @@ from sqlalchemy import (
     true,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.dialects.postgresql import Insert
+from auto_ontology.dal.dialect import insert, includes, overlaps, json_text
+from auto_ontology.dal.session import is_local
+from sqlalchemy import JSON
 from sqlalchemy.exc import IntegrityError
 
 from auto_ontology.dal import schema as s
@@ -855,11 +858,11 @@ def _insert_targets(kind: str, statement: Insert) -> int:
                     # its table bindings. Only its opaque reservation survives.
                     v = s.semantic_constraint
                     predicate = (
-                        v.c.contract["term"]["id"].astext.in_(ids)
+                        json_text(v.c.contract, "term", "id").in_(ids)
                         if kind == TARGET_TERM
                         else v.c.comparison_id.in_(
                             select(s.discovery_comparison.c.id).where(
-                                s.discovery_comparison.c.table_ids.op("&&")(ids)
+                                overlaps(s.discovery_comparison.c.table_ids, ids)
                             )
                         )
                     )
@@ -873,8 +876,9 @@ def _insert_targets(kind: str, statement: Insert) -> int:
                         select(s.catalog_column.c.id)
                         .where(
                             s.catalog_column.c.id.in_(ids),
-                            s.catalog_column.c.table_id
-                            == func.any(comparison.c.table_ids),
+                            includes(
+                                s.catalog_column.c.table_id, comparison.c.table_ids
+                            ),
                         )
                         .exists()
                     )
@@ -961,7 +965,11 @@ def attach_tag(
         # A foreign key is the only constraint left to fail here: the unique
         # ones are handled above, and `exactly_one_target` cannot trip when
         # exactly one column is set. Anything else is a bug worth surfacing.
-        if "fk_tag_target" not in str(exc.orig):
+        if (
+            "fk_tag_target" not in str(exc.orig)
+            and getattr(exc.orig, "sqlite_errorname", None)
+            != "SQLITE_CONSTRAINT_FOREIGNKEY"
+        ):
             raise
         return None
 
@@ -1107,6 +1115,11 @@ def apply_labels_now_matched(
         .table_valued("tag_id")
         .render_derived("rule_tag")
     )
+    if is_local():
+        values = func.json_each(
+            literal(list(dict.fromkeys(tag_ids)), JSON)
+        ).table_valued("value")
+        tags = select(values.c.value.label("tag_id")).subquery("rule_tag")
     stored = s.tag_target.alias("stored")
 
     applied = 0

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import text, bindparam
 
 from auto_ontology.dal.session import store
 
@@ -33,7 +33,7 @@ _ACCESSIBLE_SQL = """
 WITH granted AS (
     SELECT database_id, schema_id, table_id
       FROM zone_target
-     WHERE zone_id = ANY(:zone_ids)
+     WHERE zone_id IN :zone_ids
 ),
 tabs AS (
     -- granted directly
@@ -70,10 +70,9 @@ dbs AS (
       JOIN catalog_table t ON t.schema_id = s.id
       JOIN granted g ON g.table_id = t.id
 )
-SELECT
-    (SELECT coalesce(array_agg(id), '{}') FROM dbs)     AS db_ids,
-    (SELECT coalesce(array_agg(id), '{}') FROM schemas) AS schema_ids,
-    (SELECT coalesce(array_agg(id), '{}') FROM tabs)    AS table_ids
+SELECT 'db_ids' AS kind, id FROM dbs
+UNION ALL SELECT 'schema_ids', id FROM schemas
+UNION ALL SELECT 'table_ids', id FROM tabs
 """
 
 
@@ -93,13 +92,18 @@ def get_accessible_catalog_ids_for_zones(
     if not zone_ids:
         return {"db_ids": set(), "schema_ids": set(), "table_ids": set()}
 
-    rows = store().query_read(text(_ACCESSIBLE_SQL), {"zone_ids": list(zone_ids)})
-    row = rows[0]
-    return {
-        "db_ids": {i for i in (row["db_ids"] or []) if i},
-        "schema_ids": {i for i in (row["schema_ids"] or []) if i},
-        "table_ids": {i for i in (row["table_ids"] or []) if i},
+    result: dict[str, set[str]] = {
+        "db_ids": set(),
+        "schema_ids": set(),
+        "table_ids": set(),
     }
+    statement = text(_ACCESSIBLE_SQL).bindparams(bindparam("zone_ids", expanding=True))
+    for offset in range(0, len(zone_ids), 500):
+        for row in store().query_read(
+            statement, {"zone_ids": zone_ids[offset : offset + 500]}
+        ):
+            result[row["kind"]].add(row["id"])
+    return result
 
 
 def resolve_accessible_catalog_ids(

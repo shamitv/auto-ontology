@@ -61,6 +61,8 @@ from sqlalchemy import (
 from auto_ontology.catalog.constants import Labels
 from auto_ontology.dal import column_attribute_reviews as column_reviews
 from auto_ontology.dal import schema as s
+from auto_ontology.dal.session import is_local
+from datetime import datetime, UTC, timedelta
 from auto_ontology.dal import sql_attribute_reviews as sql_reviews
 from auto_ontology.dal.groups import owner_ids_select
 from auto_ontology.dal.sql_attributes import has_stored_sql
@@ -358,7 +360,9 @@ def modified_search_expr(label: str) -> ColumnElement:
     """The last actual edit, not the creation time a new tag stores in modified."""
     table = MODIFIED_TABLES[label]
     if label == LABEL_TAG:
-        return func.nullif(table.c.modified, table.c.created)
+        return func.nullif(
+            table.c.modified, table.c.created, type_=table.c.modified.type
+        )
     return table.c.modified
 
 
@@ -368,6 +372,15 @@ def _modified(label: str) -> Builder:
     def build(n: SearchNarrowing) -> ColumnElement[bool]:
         if n.modified == "never":
             return column.is_(None)
+        if is_local():
+            day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            start = {
+                "today": day,
+                "week": day - timedelta(days=day.weekday()),
+                "month": day.replace(day=1),
+                "year": day.replace(day=1, month=1),
+            }
+            return column >= start[str(n.modified)]
         return column >= func.date_trunc(_MODIFIED_UNIT[str(n.modified)], func.now())
 
     return build
@@ -378,7 +391,7 @@ def _modified(label: str) -> Builder:
 
 def _documentation(label: str) -> Builder:
     description = _TABLES[label].c.description
-    documented = and_(description.is_not(None), func.btrim(description) != "")
+    documented = and_(description.is_not(None), func.trim(description) != "")
     return lambda n: documented if n.documentation == "documented" else not_(documented)
 
 
@@ -524,13 +537,19 @@ _TEXT = (
 
 def _data_type_family() -> ColumnElement[str]:
     kind = func.lower(func.coalesce(s.catalog_column.c.data_type, ""))
+
+    def matches(pattern: str) -> ColumnElement:
+        return kind.regexp_match(
+            pattern.replace(r"\y", r"\b") if is_local() else pattern
+        )
+
     return case(
-        (kind.op("~")(_DATETIME), "datetime"),
-        (kind.op("~")(_UNRECOGNIZED), "unrecognized"),
-        (kind.op("~")(_BOOLEAN), "boolean"),
-        (kind.op("~")(_INTEGER), "integer"),
-        (kind.op("~")(_DECIMAL), "decimal"),
-        (kind.op("~")(_TEXT), "text"),
+        (matches(_DATETIME), "datetime"),
+        (matches(_UNRECOGNIZED), "unrecognized"),
+        (matches(_BOOLEAN), "boolean"),
+        (matches(_INTEGER), "integer"),
+        (matches(_DECIMAL), "decimal"),
+        (matches(_TEXT), "text"),
         else_="unrecognized",
     )
 
