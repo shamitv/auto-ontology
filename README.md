@@ -40,8 +40,9 @@ enough.
 ## Quickstart
 
 For the standalone Python package under development, see the
-[Phase 1 wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-phase-1-wheel).
-It runs a local status server. Use the deployment below for ontology workflows.
+[development wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-development-wheel).
+It starts a local FastAPI server with private SQLite storage. Use the
+deployment below for sign-in and ontology workflows.
 
 This runs Auto Ontology with Docker Compose against Wide World Importers,
 Microsoft's sample sales database. You need Docker with Compose v2,

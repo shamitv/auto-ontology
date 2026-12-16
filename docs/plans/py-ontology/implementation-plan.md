@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Phase 1 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1 and 2 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -73,14 +73,15 @@ an occupied port, a second instance using the same directory, interrupted
 startup and repeated shutdown. The early wheel is a development artifact
 until later phases provide the full application.
 
-### Try the Phase 1 wheel
+### Try the development wheel
 
-This development build starts a loopback FastAPI server and serves a status
-page, `/api/health/live`, `/api/health` and `/api/version`. It reports
-`queryable: false`. SQLite application storage, sign-in, API permissions,
-the compiled browser UI and its source tarball, ingestion and queries are
-scheduled for later phases. Existing deployments continue to use their
-current API and database.
+This build starts a loopback FastAPI server with a private SQLite store.
+It serves a status page, `/api/health/live`, `/api/health` and `/api/version`.
+Readiness checks the installed schema revision and returns HTTP 503 on a
+mismatch. A healthy service still reports `queryable: false`. Local vector
+retrieval, sign-in, API permissions, the compiled UI and its source tarball,
+ingestion and queries follow in later phases. Existing deployments continue
+to use their current API and database.
 
 On Linux with CPython 3.12, build the wheel at the repository root with
 `uv`. Install it from an empty directory with just Python and pip.
@@ -115,7 +116,10 @@ Use `--config ontology.toml` or `OntologyService(config="ontology.toml")`
 for the [configuration example and environment variables](architecture.md#configuration).
 Arguments override environment values, which override TOML. Model,
 administrator and source settings are validated for structure only. This
-build makes no model or database connections and needs no credentials.
+build opens its own SQLite database. It needs no credentials and makes no
+model or warehouse connections. Startup credentials stay out of SQLite.
+The local connection data layer accepts only basic catalog metadata until
+Phase 6 adds encrypted credential storage.
 `wait_until_queryable()` raises immediately with an explanation.
 
 The [wheel test](../../../dev_tools/tests/test_packaging.py) uses the
@@ -179,6 +183,54 @@ Reopen the same files with preserved records. Run the catalog, search and
 model round-trip suites on disk. Verify rollback after a failed import,
 foreign-key integrity, interrupted upgrade recovery and the absence of a
 PostgreSQL connection during application startup and local operations.
+
+### SQLite storage and recovery
+
+Starting the development wheel creates `ontology.sqlite3` (mode `0600`) in
+the instance directory. Keep the directory on a writable local filesystem.
+Use the same directory to reopen the instance. The service takes its lock
+before checking the [packaged SQLite migrations](../../../auto_ontology/dal/migrations_sqlite/versions).
+It refuses foreign databases, unknown revisions and incomplete schemas.
+Keep warehouse files, including SQLite sources, separate from this file.
+
+Before an upgrade, the service uses the SQLite backup API to capture committed
+data, including the write-ahead log. It checks integrity, foreign keys and
+the revision in `backups/<revision>-<id>.sqlite3` before changing the live
+database. Protect backups like the live database.
+
+To recover after a failed upgrade, stop the instance and keep the original
+directory intact, including its SQLite sidecar files. Create a fresh private
+directory with mode `0700`. Copy the verified pre-upgrade backup there as
+`ontology.sqlite3` with mode `0600`. Start the matching previous package
+with `--data-dir` pointing at that directory. Check health and retained
+records before retiring the original. PostgreSQL migrations and the previous
+deployment remain independent.
+
+### Verify Phase 2
+
+Run the following from a checkout with the locked development dependencies.
+The local tests use temporary files and reject PostgreSQL connections.
+
+```bash
+uv run --locked pytest auto_ontology/dal/tests/local
+uv run --locked pytest auto_ontology/dal/tests -k sqlite
+uv run --locked pytest dev_tools/tests/test_packaging.py dev_tools/tests/test_service_lifecycle.py
+```
+
+The [shared catalog tests](../../../auto_ontology/dal/tests/conftest.py)
+exercise SQLite and, when configured, a migrated PostgreSQL test catalog.
+Use only a disposable test database for the latter. The local suite also
+compares all 122 golden reads, checks native and OSSIE model imports, and
+tests interruption, lease expiry, reset and concurrent access across processes.
+The existing profiling and discovery queue records a scope generation when
+work is submitted. Replacement imports and resets advance it transactionally.
+A late worker cannot publish results into the replacement scope.
+
+The [DAL snapshot](../../../auto_ontology/dal/tests/dal_surface.json) adds
+the local schema, migration, engine and query helpers, scope invalidation
+and an optional `short_wait` argument for upload claims. PostgreSQL callers
+retain the original transaction defaults. Local imports report embeddings
+as unavailable until Phase 3.
 
 ## Phase 3. Replace pgvector with local retrieval
 
