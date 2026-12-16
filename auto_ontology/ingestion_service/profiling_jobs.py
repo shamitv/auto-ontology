@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 
 from auto_ontology.catalog.segments import SegmentRequest, validate_bindings
 from auto_ontology.dal import profiling as jobs, schema as s

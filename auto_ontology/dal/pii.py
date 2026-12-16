@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, Text, exists, literal, not_, or_, select
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.datasources import VALUE_PROFILE_COLUMNS

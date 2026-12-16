@@ -30,7 +30,9 @@ import logging
 
 import pandas as pd
 from sqlalchemy import Text, cast, distinct, func, literal, select, update
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.dialects.postgresql import ARRAY
+from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.session import is_local
 
 from auto_ontology.catalog.constants import Edges, Props
 from auto_ontology.catalog.model.node import CatalogNode
@@ -171,7 +173,12 @@ def _write_link(source: CatalogNode, target: CatalogNode, properties: dict) -> N
                 if key in _ACCUMULATING:
                     # Append, then de-duplicate: re-ingesting the same statement
                     # must not grow the array without bound.
-                    updates[key] = _dedupe(column + getattr(statement.excluded, key))
+                    incoming = getattr(statement.excluded, key)
+                    updates[key] = (
+                        func.merge_refs(column, incoming)
+                        if is_local()
+                        else _dedupe(column + incoming)
+                    )
                 else:
                     updates[key] = getattr(statement.excluded, key)
             statement = statement.on_conflict_do_update(
@@ -230,6 +237,8 @@ def get_sql_by_full_query(sql_full_query: str):
         select(s.sql_query.c.id).where(
             func.md5(s.sql_query.c.sql_full_query)
             == func.md5(literal(sql_full_query, Text))
+            if not is_local()
+            else s.sql_query.c.sql_full_query == sql_full_query
         )
     )
     return rows[0]["id"] if rows else None

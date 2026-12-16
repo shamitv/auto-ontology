@@ -38,3 +38,11 @@ def pagila() -> dict[str, Any]:
     # source. Exclude volatile query history, just replay its schema frames.
     data = json.loads(Path(__file__).with_name("pagila.json").read_text())
     return {k: pd.DataFrame(**v) if isinstance(v, dict) else v for k, v in data.items()}
+
+
+@pytest.fixture
+def local(tmp_path: Path):
+    from py_ontology._storage import open_storage
+
+    with open_storage(tmp_path) as engine:
+        yield engine

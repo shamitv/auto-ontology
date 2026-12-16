@@ -33,7 +33,8 @@ from sqlalchemy import values as sa_values
 
 # The dialect insert, not sqlalchemy.insert: only this one has
 # on_conflict_do_update.
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.session import is_local
 from sqlalchemy.sql.elements import ColumnElement
 
 from auto_ontology.catalog.constants import Labels, TableTypes
@@ -526,6 +527,15 @@ def add_pks(pks_df, database_name: str):
     if not parts:
         return
 
+    if is_local():
+        with savepoint():
+            for table_id, keys in parts.items():
+                store().query_write(
+                    update(s.catalog_table)
+                    .where(s.catalog_table.c.id == table_id)
+                    .values(pk=keys)
+                )
+        return
     incoming = sa_values(
         column("table_id", Text),
         column("key_columns", ARRAY(Text)),
@@ -625,6 +635,17 @@ def replace_partition_columns(
             table_id = ids.get((row["table_schema"], row["table_name"]))
             if table_id is not None:
                 settled[table_id] = [str(name) for name in row["partition_columns"]]
+        if is_local():
+            for table_id, names in settled.items():
+                store().query_write(
+                    update(s.catalog_table)
+                    .where(
+                        s.catalog_table.c.id == table_id,
+                        _partitionable_tables_of(database_name),
+                    )
+                    .values(partition_columns=names)
+                )
+            return
         rows = list(settled.items())
         for start in range(0, len(rows), _PARTITION_ROWS_PER_STATEMENT):
             incoming = sa_values(

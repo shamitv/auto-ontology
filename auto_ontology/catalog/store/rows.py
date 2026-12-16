@@ -32,7 +32,8 @@ import logging
 from typing import Any
 
 from sqlalchemy import Text, and_, literal, select
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.session import is_local
 
 from auto_ontology.catalog.store import registry
 from auto_ontology.dal.session import store
@@ -55,7 +56,7 @@ def _natural_key_predicate(
         column = spec.table.c[part]
         value = values.get(part)
         transform = spec.key_expressions.get(part)
-        if transform is not None and value is not None:
+        if transform is not None and value is not None and not is_local():
             # Both sides through the same function, so the expression index is
             # usable -- Postgres matches an expression index syntactically, and
             # `col = $1` does not match an index on `md5(col)`. The `md5` on the
@@ -220,7 +221,7 @@ def _conflict_target(spec: registry.EntitySpec) -> list:
     there raises "no unique or exclusion constraint matching the ON CONFLICT
     specification", because Postgres matches the target against an index.
     """
-    if spec.conflict_expression is not None:
+    if spec.conflict_expression is not None and not is_local():
         return [spec.conflict_expression]
     if not spec.natural_key:
         return []

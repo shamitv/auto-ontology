@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from auto_ontology.dal.dialect import deadline
 from typing import Any, Literal
 
 from sqlalchemy import func, select
@@ -145,7 +146,7 @@ def claim_run(run_id: str, *, discovery: bool = False) -> dict[str, Any] | None:
             .values(
                 status="running",
                 started_at=func.clock_timestamp(),
-                lease_until=func.clock_timestamp() + _LEASE,
+                lease_until=deadline(_LEASE),
             )
             .returning(run)
         )[0]
@@ -177,9 +178,7 @@ def begin_table(run_id: str, table_id: str) -> bool:
         if not can_dispatch(run_id):
             return False
         store().query_write(
-            run.update()
-            .where(run.c.id == run_id)
-            .values(lease_until=func.clock_timestamp() + _LEASE)
+            run.update().where(run.c.id == run_id).values(lease_until=deadline(_LEASE))
         )
         return bool(
             store().query_write(
@@ -258,9 +257,7 @@ def begin_comparison(run_id: str, comparison_id: str, statements: int) -> bool:
         if not can_dispatch(run_id):
             return False
         store().query_write(
-            run.update()
-            .where(run.c.id == run_id)
-            .values(lease_until=func.clock_timestamp() + _LEASE)
+            run.update().where(run.c.id == run_id).values(lease_until=deadline(_LEASE))
         )
         return bool(
             store().query_write(
