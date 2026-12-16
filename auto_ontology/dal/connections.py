@@ -17,12 +17,11 @@ import logging
 from typing import Any
 
 from sqlalchemy import select, update
-from auto_ontology.dal.dialect import insert
-from auto_ontology.dal.session import is_local
 
 from auto_ontology.connectors.vault import read_secret
 from auto_ontology.dal import schema as s
-from auto_ontology.dal.session import store
+from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.session import is_local, store
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +72,21 @@ def insert_connection(
     # catalog_database row, so the connection is invisible to list_connections
     # and cannot be ingested.
     payload = json.loads(connection) if connection and connection.strip() else None
+    if is_local() and payload is not None:
+        # Until the local credential store is available, only accept plain
+        # catalog descriptors. Never fall back to the PG JSON secret path.
+        fields = {"type", "database", "host", "port", "user", "schema"}
+        if (
+            not isinstance(payload, dict)
+            or not fields.issuperset(payload)
+            or any(
+                not isinstance(value, (str, int, type(None))) or "://" in str(value)
+                for value in payload.values()
+            )
+        ):
+            raise ValueError(
+                "Only connection metadata can be stored locally. Supply credentials at startup."
+            )
     statement = insert(s.catalog_database).values(
         name=database_name, connection=payload
     )

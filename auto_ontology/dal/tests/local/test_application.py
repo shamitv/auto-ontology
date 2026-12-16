@@ -7,9 +7,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import Engine
 from sqlalchemy import select
 
-from auto_ontology.dal import application as app, session
+from auto_ontology.dal import application as app, connections, session
 from auto_ontology.infra import feature_flags
 from auto_ontology.ingestion_service import history
 from auto_ontology.server.chat import conversation_dal as chat, settings_dal
@@ -78,3 +79,26 @@ def test_application_records(tmp_path: Path) -> None:
         session.store().query_write(app.users.delete())
         for table in (app.analytics, app.conversations, app.messages):
             assert not session.store().query_read(select(table))
+
+
+def test_local_connections_do_not_fall_back_to_plaintext_or_vault(
+    local: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        connections, "read_secret", lambda *_: pytest.fail("Vault contacted")
+    )
+    connections.insert_connection(
+        connection='{"host":"server","type":"postgres"}', database_name="source"
+    )
+    for payload in (
+        '{"password":"private"}',
+        '{"host":"postgresql://me:private@host/db"}',
+        '{"options":{"access_token":"private"}}',
+        '{"private_key":"private"}',
+    ):
+        with pytest.raises(ValueError, match="metadata") as caught:
+            connections.insert_connection(connection=payload, database_name="source")
+        assert "private" not in str(caught.value)
+    assert connections.list_connections() == [{"host": "server", "type": "postgres"}]
+    connections.clear_connection(database_name="source")
+    assert not connections.list_connections()
