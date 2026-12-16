@@ -12,6 +12,7 @@ from datetime import timezone
 
 from psycopg import sql
 from sqlalchemy import func, select
+from auto_ontology.dal.dialect import json_text, overlaps
 
 from auto_ontology.catalog.segments import UNIT_NAMES, UNIT_ROLES
 from auto_ontology.connectors.postgres import PostgresDatabase
@@ -52,7 +53,7 @@ FINDINGS = (
         comparison.c.status == "succeeded",
         comparison.c.rule_version == 1,
         comparison.c.snapshot_at.is_not(None),
-        comparison.c.request["kind"].astext.in_(("relationship", "effective")),
+        json_text(comparison.c.request, "kind").in_(("relationship", "effective")),
     )
 )
 
@@ -148,8 +149,8 @@ def _newer_evidence(
             run.c.mode == "full",
             comparison.c.status == "succeeded",
             comparison.c.snapshot_at > item["snapshot_at"],
-            comparison.c.table_ids.op("&&")(item["table_ids"]),
-            comparison.c.request["kind"].astext.in_(("key", check.kind)),
+            overlaps(comparison.c.table_ids, item["table_ids"]),
+            json_text(comparison.c.request, "kind").in_(("key", check.kind)),
         )
     )
     pairs = set(zip(child.keys, parent.keys, strict=True))
@@ -226,9 +227,9 @@ def evidence(item: Row) -> Evidence:
     kinds = {
         r["column_id"]: r["kind"]
         for r in store().query_read(
-            select(cp.c.column_id, cp.c.statistics["kind"].astext.label("kind")).where(
-                cp.c.run_id == profile_id, cp.c.table_id == parent.table
-            )
+            select(
+                cp.c.column_id, json_text(cp.c.statistics, "kind").label("kind")
+            ).where(cp.c.run_id == profile_id, cp.c.table_id == parent.table)
         )
     }
     link, term = s.table__term, s.term

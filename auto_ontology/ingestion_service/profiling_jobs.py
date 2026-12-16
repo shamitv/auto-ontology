@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
-from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.dialect import insert, json_text
 
 from auto_ontology.catalog.segments import SegmentRequest, validate_bindings
 from auto_ontology.dal import profiling as jobs, schema as s
@@ -172,7 +172,7 @@ def run_info(run_id: str) -> Row:
                     item.table_ids,
                     item.status,
                     item.failure_category,
-                    item.request["kind"].astext.label("kind"),
+                    json_text(item.request, "kind").label("kind"),
                     item.statements,
                 )
                 .where(item.run_id == run_id)

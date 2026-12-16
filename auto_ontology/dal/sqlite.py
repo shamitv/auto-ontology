@@ -14,6 +14,17 @@ from uuid import uuid4
 from sqlalchemy import URL, Engine, create_engine, event
 
 
+class _OrderedValues:
+    def __init__(self) -> None:
+        self.rows: list[tuple[int, str]] = []
+
+    def step(self, value: str, rank: int | None) -> None:
+        self.rows.append((rank if rank is not None else 2**63, value))
+
+    def finalize(self) -> str:
+        return json.dumps([value for _, value in sorted(self.rows)])
+
+
 def local_engine(path: Path) -> Engine:
     engine = create_engine(
         URL.create("sqlite+pysqlite", database=str(path.absolute())),
@@ -65,6 +76,10 @@ def local_engine(path: Path) -> Engine:
                 json.dumps(re.split(pat, value)) if value is not None else None
             ),
         )
+        db.create_function(
+            "split_part", 3, lambda value, sep, n: value.split(sep)[n - 1]
+        )
+        db.create_aggregate("ordered_values", 2, _OrderedValues)
         db.create_function("new_uuid", 0, lambda: str(uuid4()))
 
     return engine

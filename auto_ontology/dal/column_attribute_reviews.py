@@ -24,7 +24,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 from sqlalchemy.sql.elements import ColumnElement
 
 from auto_ontology.dal import schema as s

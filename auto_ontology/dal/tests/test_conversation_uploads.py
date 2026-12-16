@@ -345,7 +345,11 @@ def _lapse(upload: dict) -> dict:
     store().query_write(
         s.conversation_upload.update()
         .where(s.conversation_upload.c.id == upload["id"])
-        .values(build_heartbeat_at=func.now() - dal.BUILD_LEASE - timedelta(minutes=1))
+        .values(
+            build_heartbeat_at=upload["build_heartbeat_at"]
+            - dal.BUILD_LEASE
+            - timedelta(minutes=1)
+        )
     )
     return dal.get_upload(upload["id"])
 

@@ -19,7 +19,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.analysis_audit import (

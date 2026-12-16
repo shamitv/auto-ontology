@@ -5,6 +5,8 @@
 """Compare the last explicitly reviewed SQL bindings with the live catalog."""
 
 import hashlib
+from auto_ontology.dal.session import is_local
+from sqlalchemy import JSON
 from typing import Any
 
 import sqlglot
@@ -22,7 +24,7 @@ from sqlalchemy import (
     true,
     update,
 )
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import FromClause, Join
 
@@ -225,16 +227,24 @@ def _drifted_bindings(*, detail: bool = False) -> Select:
         )
         .render_derived(with_types=True)
     )
-    live = binding.outerjoin(_table_source, _table.c.id == binding.c.table_id)
-    live = live.outerjoin(_column, _column.c.id == binding.c.column_id)
+    if is_local():
+        binding = func.json_each(_review.c.bindings).table_valued("value")
+
+    def field(name: str) -> ColumnElement:
+        if is_local():
+            return func.json_extract(binding.c.value, "$." + name)
+        return binding.c[name]
+
+    live = binding.outerjoin(_table_source, _table.c.id == field("table_id"))
+    live = live.outerjoin(_column, _column.c.id == field("column_id"))
     retyped = type_family(_column.c.data_type).is_distinct_from(
-        type_family(binding.c.data_type)
+        type_family(field("data_type"))
     )
     found = {
-        "table_id": binding.c.table_id,
-        "table_name": binding.c.table_name,
-        "column_name": binding.c.column_name,
-        "data_type": binding.c.data_type,
+        "table_id": field("table_id"),
+        "table_name": field("table_name"),
+        "column_name": field("column_name"),
+        "data_type": field("data_type"),
         "live_table": _table.c.id,
         "live_column": _column.c.id,
         "live_column_table": _column.c.table_id,
@@ -244,7 +254,13 @@ def _drifted_bindings(*, detail: bool = False) -> Select:
     }
     pairs = [part for key, value in found.items() for part in (key, value)]
     projection = (
-        func.jsonb_agg(func.jsonb_build_object(*pairs)) if detail else literal(1)
+        (
+            func.json_group_array(func.json_object(*pairs), type_=JSON)
+            if is_local()
+            else func.jsonb_agg(func.jsonb_build_object(*pairs))
+        )
+        if detail
+        else literal(1)
     )
     return (
         select(projection)
@@ -252,14 +268,14 @@ def _drifted_bindings(*, detail: bool = False) -> Select:
         .where(
             or_(
                 _schema.c.database_id.is_distinct_from(_review.c.database_id),
-                _table.c.schema_id.is_distinct_from(binding.c.schema_id),
-                _table.c.name.is_distinct_from(binding.c.table_name),
+                _table.c.schema_id.is_distinct_from(field("schema_id")),
+                _table.c.name.is_distinct_from(field("table_name")),
                 and_(
-                    binding.c.column_id.is_not(None),
+                    field("column_id").is_not(None),
                     or_(
                         _column.c.id.is_(None),
-                        _column.c.table_id.is_distinct_from(binding.c.table_id),
-                        _column.c.name.is_distinct_from(binding.c.column_name),
+                        _column.c.table_id.is_distinct_from(field("table_id")),
+                        _column.c.name.is_distinct_from(field("column_name")),
                         retyped,
                     ),
                 ),

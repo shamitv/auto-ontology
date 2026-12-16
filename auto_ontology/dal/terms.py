@@ -40,9 +40,10 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 
 from auto_ontology.catalog.constants import Edges, Labels
+from auto_ontology.dal.dialect import collect
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.attributes import fetch_column_attribute_columns_map
 from auto_ontology.dal.datasources import fetch_col_table_contexts
@@ -671,7 +672,7 @@ def upsert_table_term(
                     synonyms=synonyms or [],
                     **generation,
                 )
-                .on_conflict_do_nothing(constraint="uq_term_name_source")
+                .on_conflict_do_nothing(index_elements=["name", "source"])
                 .returning(s.term.c.id)
             )
             inserted = store().query_write(statement)
@@ -841,7 +842,7 @@ def fetch_all_terms(
     """
     table_ids = _scope_table_ids(zone_ids, data_ids_by_zone)
     schema_names = (
-        select(func.array_agg(func.distinct(s.catalog_schema.c.name)))
+        select(collect(func.distinct(s.catalog_schema.c.name)))
         .select_from(
             s.table__term.join(
                 s.catalog_table, s.catalog_table.c.id == s.table__term.c.table_id
@@ -1323,9 +1324,7 @@ def fetch_terms_and_attributes_for_table(
             s.term.c.description,
             s.term.c.synonyms,
             s.term.c.id,
-            func.array_agg(func.distinct(s.catalog_schema.c.name)).label(
-                "schema_names"
-            ),
+            collect(func.distinct(s.catalog_schema.c.name)).label("schema_names"),
         )
         .select_from(
             s.table__term.join(s.term, s.term.c.id == s.table__term.c.term_id)

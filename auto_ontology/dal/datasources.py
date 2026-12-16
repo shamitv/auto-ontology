@@ -36,6 +36,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy import values as sa_values
+from auto_ontology.dal.session import is_local
 
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store, write_transaction
@@ -790,12 +791,25 @@ def apply_metadata_batch(
     Callers build these from a catalog read, where the names are already unique.
     """
     with write_transaction():
+        if is_local() and max(len(table_rows or []), len(column_rows or [])) > 200:
+            for start in range(
+                0, max(len(table_rows or []), len(column_rows or [])), 200
+            ):
+                apply_metadata_batch(
+                    database_name,
+                    (table_rows or [])[start : start + 200],
+                    (column_rows or [])[start : start + 200],
+                    certify=certify,
+                )
+            return
         if table_rows:
             incoming = sa_values(
                 column("table_name", Text),
                 column("description", Text),
                 name="incoming",
             ).data([(row["table_name"], row.get("description")) for row in table_rows])
+            if is_local():
+                incoming = incoming.cte("incoming")
             store().query_write(
                 update(s.catalog_table)
                 .where(
@@ -844,6 +858,8 @@ def apply_metadata_batch(
                     for row in column_rows
                 ]
             )
+            if is_local():
+                incoming = incoming.cte("incoming")
             store().query_write(
                 update(s.catalog_column)
                 .where(

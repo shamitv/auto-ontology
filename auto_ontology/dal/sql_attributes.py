@@ -23,7 +23,7 @@ import logging
 from typing import Any
 
 from sqlalchemy import ColumnElement, String, delete, func, literal, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
 
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store, write_transaction

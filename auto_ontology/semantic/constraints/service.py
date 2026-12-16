@@ -9,8 +9,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import literal, select
+from auto_ontology.dal.dialect import includes, json_text
+from auto_ontology.dal.dialect import insert
 
 from auto_ontology.connectors.postgres import PostgresDatabase
 from auto_ontology.dal import schema as s
@@ -352,7 +353,7 @@ def inspect_constraints(
     if allowed is not None and table_id not in allowed["table_ids"]:
         return [], []
     views, candidates = [], []
-    on_table = comparison.c.table_ids.any(table_id)
+    on_table = includes(literal(table_id), comparison.c.table_ids)
     for row in store().query_read(
         select(versions)
         .join(comparison)
@@ -417,7 +418,7 @@ def resolve(
         .select_from(scopes.join(db).outerjoin(versions))
         .where(
             (db.c.name == database_name)
-            | (versions.c.contract["database_name"].astext == database_name)
+            | (json_text(versions.c.contract, "database_name") == database_name)
         )
         .order_by(scopes.c.scope_hash)
     )

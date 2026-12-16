@@ -29,6 +29,7 @@ from typing import Any, TypedDict
 from sqlalchemy import and_, case, func, literal, or_, select
 
 from auto_ontology.catalog.constants import Edges, Labels
+from auto_ontology.dal.dialect import collect
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.attributes import semantic_fk_is_data_backed
 
@@ -484,7 +485,7 @@ def fetch_table_exploration_details(
             s.term.c.id,
             s.term.c.name,
             s.term.c.description,
-            func.array_agg(links.c.rel_type).label("rel_types"),
+            collect(links.c.rel_type).label("rel_types"),
         )
         .select_from(links.join(s.term, s.term.c.id == links.c.term_id))
         .where(links.c.table_id == table_id)
@@ -637,7 +638,7 @@ def fetch_term_exploration_details(
         return {"tables": [], "tables_total": 0}
 
     page = (
-        select(*_TABLE_REF_COLUMNS, func.array_agg(links.c.rel_type).label("rel_types"))
+        select(*_TABLE_REF_COLUMNS, collect(links.c.rel_type).label("rel_types"))
         .select_from(
             _table_catalog_join().join(links, links.c.table_id == s.catalog_table.c.id)
         )
@@ -849,7 +850,7 @@ def fetch_column_attribute_exploration_details(
         return {"term": term, "columns": [], "columns_total": 0}
 
     page = (
-        select(*_COLUMN_REF_COLUMNS, func.array_agg(link.c.rel_type).label("rel_types"))
+        select(*_COLUMN_REF_COLUMNS, collect(link.c.rel_type).label("rel_types"))
         .select_from(linked_columns)
         .where(*conditions)
         .group_by(*_COLUMN_REF_COLUMNS)

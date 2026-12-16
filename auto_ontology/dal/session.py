@@ -260,7 +260,7 @@ def in_write_transaction() -> bool:
 
 
 @contextmanager
-def write_transaction() -> Iterator[None]:
+def write_transaction(*, short_wait: bool = False) -> Iterator[None]:
     """Run every :func:`store` query in the block in one transaction.
 
     Commits on clean exit, rolls back on any exception. Nesting reuses the
@@ -276,7 +276,13 @@ def write_transaction() -> Iterator[None]:
         if connection.dialect.name == "sqlite":
             # Start the physical transaction before a SELECT or SAVEPOINT.
             # Deferred upgrades from readers to writers can otherwise deadlock.
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            if short_wait:
+                connection.exec_driver_sql("PRAGMA busy_timeout = 250")
+            try:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+            finally:
+                if short_wait:
+                    connection.exec_driver_sql("PRAGMA busy_timeout = 5000")
         token = _active.set(StoreConn(connection))
         try:
             yield

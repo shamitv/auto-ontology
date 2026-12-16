@@ -23,7 +23,6 @@ from sqlalchemy import (
     FromClause,
     Select,
     and_,
-    any_,
     bindparam,
     case,
     delete,
@@ -34,8 +33,12 @@ from sqlalchemy import (
     tuple_,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, insert
+from sqlalchemy.dialects.postgresql import aggregate_order_by
+from auto_ontology.dal.dialect import insert
 
+from auto_ontology.dal.dialect import includes, matches_ids
+from auto_ontology.dal.session import is_local
+from sqlalchemy import JSON, Boolean
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.column_attribute_reviews import review_status, with_review
 from auto_ontology.dal.datasources import fetch_col_table_contexts
@@ -122,7 +125,13 @@ def merge_column_attribute(
     with write_transaction():
         rows = store().query_write(
             statement.on_conflict_do_update(
-                constraint="uq_column_attribute_merge_key",
+                index_elements=[
+                    "name",
+                    "source_column",
+                    "term_name",
+                    "table_id",
+                    "source",
+                ],
                 set_={
                     "datatype": statement.excluded.datatype,
                     "description": case(
@@ -601,20 +610,18 @@ def find_unlinked_fk_columns(
         )
 
     if excluded_table_ids:
-        excluded = any_(
-            literal(sorted(excluded_table_ids), ARRAY(s.catalog_column.c.table_id.type))
-        )
+        excluded = sorted(excluded_table_ids)
         declared_fk = s.column__foreign_key.alias("declared_fk_to_excluded_table")
         target = s.catalog_column.alias("excluded_fk_target")
         statement = statement.where(
-            ~(s.catalog_column.c.table_id == excluded),
+            ~(matches_ids(s.catalog_column.c.table_id, excluded)),
             ~select(literal(1))
             .select_from(
                 declared_fk.join(target, declared_fk.c.target_column_id == target.c.id)
             )
             .where(
                 declared_fk.c.source_column_id == s.catalog_column.c.id,
-                target.c.table_id == excluded,
+                matches_ids(target.c.table_id, excluded),
             )
             .exists(),
         )
@@ -741,13 +748,21 @@ def fetch_extension_candidates(database_name: str) -> list[dict[str, Any]]:
             s.catalog_column.c.name.label("pk_column"),
             s.catalog_column.c.data_type,
             s.catalog_column.c.distinct_values,
-            func.coalesce(
-                func.array_agg(
-                    aggregate_order_by(attribute.c.id, attribute.c.id)
-                ).filter(deletable),
-                literal([]),
+            (
+                func.json_group_array(attribute.c.id, type_=JSON).filter(deletable)
+                if is_local()
+                else func.coalesce(
+                    func.array_agg(
+                        aggregate_order_by(attribute.c.id, attribute.c.id)
+                    ).filter(deletable),
+                    literal([]),
+                )
             ).label("attribute_ids"),
-            func.bool_or(~deletable).label("protected"),
+            (
+                func.max(~deletable, type_=Boolean)
+                if is_local()
+                else func.bool_or(~deletable)
+            ).label("protected"),
             func.min(attribute.c.id).label("key_attribute_id"),
         )
         .select_from(
@@ -762,7 +777,12 @@ def fetch_extension_candidates(database_name: str) -> list[dict[str, Any]]:
                 s.catalog_column,
                 and_(
                     s.catalog_column.c.table_id == s.catalog_table.c.id,
-                    s.catalog_column.c.name == s.catalog_table.c.pk[1],
+                    s.catalog_column.c.name
+                    == (
+                        func.json_extract(s.catalog_table.c.pk, "$[0]")
+                        if is_local()
+                        else s.catalog_table.c.pk[1]
+                    ),
                 ),
             )
             .join(
@@ -773,7 +793,12 @@ def fetch_extension_candidates(database_name: str) -> list[dict[str, Any]]:
         )
         .where(
             s.catalog_database.c.name == database_name,
-            func.cardinality(s.catalog_table.c.pk) == 1,
+            (
+                func.json_array_length(s.catalog_table.c.pk)
+                if is_local()
+                else func.cardinality(s.catalog_table.c.pk)
+            )
+            == 1,
             has_term,
             ~declared_fk,
         )
@@ -784,7 +809,10 @@ def fetch_extension_candidates(database_name: str) -> list[dict[str, Any]]:
         )
         .order_by(s.catalog_table.c.name)
     )
-    return [dict(row) for row in store().query_read(statement)]
+    rows = store().query_read(statement)
+    for row in rows:
+        row["attribute_ids"].sort()
+    return rows
 
 
 def delete_column_attributes(column_id: str, attribute_ids: list[str]) -> list[str]:
@@ -1351,49 +1379,50 @@ def _identifies_rows(column: FromClause, table: FromClause) -> ColumnElement[boo
     sample later showed a repeat, and the ratio is the measured fact.
     """
     return or_(
-        column.c.name == any_(table.c.pk),
+        includes(column.c.name, table.c.pk),
         and_(column.c.is_unique.is_(True), column.c.distinct_ratio >= 1.0),
     )
 
 
-_SEMANTIC_TABLE_EDGES = (
-    select(
-        _fk_table.c.id.label("fk_table_id"),
-        _fk_column.c.id.label("fk_column_id"),
-        _owner_table.c.id.label("owner_table_id"),
-        _owner_column.c.id.label("owner_column_id"),
-        _identifies_rows(_owner_column, _owner_table).label("owner_is_key"),
-        s.column__semantic_fk.c.method,
-        s.column__semantic_fk.c.containment,
-        s.column__semantic_fk.c.vector_distance,
-        s.column__semantic_fk.c.join_verified,
-    )
-    .select_from(
-        s.column__semantic_fk.join(
-            _fk_column,
-            _fk_column.c.id == s.column__semantic_fk.c.column_id,
+def _semantic_table_edges() -> Select:
+    return (
+        select(
+            _fk_table.c.id.label("fk_table_id"),
+            _fk_column.c.id.label("fk_column_id"),
+            _owner_table.c.id.label("owner_table_id"),
+            _owner_column.c.id.label("owner_column_id"),
+            _identifies_rows(_owner_column, _owner_table).label("owner_is_key"),
+            s.column__semantic_fk.c.method,
+            s.column__semantic_fk.c.containment,
+            s.column__semantic_fk.c.vector_distance,
+            s.column__semantic_fk.c.join_verified,
         )
-        .join(_fk_table, _fk_table.c.id == _fk_column.c.table_id)
-        .join(_fk_schema, _fk_schema.c.id == _fk_table.c.schema_id)
-        .join(
-            s.column__has_attribute,
-            s.column__has_attribute.c.attribute_id
-            == s.column__semantic_fk.c.attribute_id,
+        .select_from(
+            s.column__semantic_fk.join(
+                _fk_column,
+                _fk_column.c.id == s.column__semantic_fk.c.column_id,
+            )
+            .join(_fk_table, _fk_table.c.id == _fk_column.c.table_id)
+            .join(_fk_schema, _fk_schema.c.id == _fk_table.c.schema_id)
+            .join(
+                s.column__has_attribute,
+                s.column__has_attribute.c.attribute_id
+                == s.column__semantic_fk.c.attribute_id,
+            )
+            .join(
+                _owner_column,
+                _owner_column.c.id == s.column__has_attribute.c.column_id,
+            )
+            .join(_owner_table, _owner_table.c.id == _owner_column.c.table_id)
+            .join(_owner_schema, _owner_schema.c.id == _owner_table.c.schema_id)
         )
-        .join(
-            _owner_column,
-            _owner_column.c.id == s.column__has_attribute.c.column_id,
+        .where(
+            _fk_schema.c.database_id == bindparam("database_id"),
+            _owner_schema.c.database_id == bindparam("database_id"),
+            s.column__semantic_fk.c.use_in_join_paths.is_(True),
         )
-        .join(_owner_table, _owner_table.c.id == _owner_column.c.table_id)
-        .join(_owner_schema, _owner_schema.c.id == _owner_table.c.schema_id)
+        .distinct()
     )
-    .where(
-        _fk_schema.c.database_id == bindparam("database_id"),
-        _owner_schema.c.database_id == bindparam("database_id"),
-        s.column__semantic_fk.c.use_in_join_paths.is_(True),
-    )
-    .distinct()
-)
 
 
 def _find_table_join_hops(
@@ -1432,7 +1461,7 @@ def _find_table_join_hops(
     edges carried evidence.
     """
     rows = store().query_read(
-        _SEMANTIC_TABLE_EDGES,
+        _semantic_table_edges(),
         {"database_id": database_id},
     )
     adjacency: dict[str, list[tuple[str, str, str, SemanticFkRank, str | None]]] = (
@@ -2037,7 +2066,7 @@ def find_anchor_hub_siblings(
             sibling_fk.c.use_in_join_paths.is_(True),
             # The hub column must be the hub table's own declared PK -- the
             # same discipline find_shared_hub_bridge applies.
-            hub_col.c.name == any_(hub_table.c.pk),
+            includes(hub_col.c.name, hub_table.c.pk),
             sibling_table.c.id != s.catalog_table.c.id,
         )
     )

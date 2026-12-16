@@ -46,3 +46,22 @@ def local(tmp_path: Path):
 
     with open_storage(tmp_path) as engine:
         yield engine
+
+
+@pytest.fixture
+def semantic_catalog(local, pagila, chinook, monkeypatch):
+    from auto_ontology.catalog.write import populate_tabular_data
+    from auto_ontology.catalog.ingest import ingest_catalog
+    from auto_ontology.connectors.registry import create_connector
+    from dev_tools.fixtures import seed_graph_fixture as fixture
+
+    monkeypatch.setattr(fixture, "_CATALOG_INDEX", None)
+    populate_tabular_data(pagila, num_workers=2, dialect="postgres")
+    source = create_connector(f"sqlite:///{chinook}")
+    try:
+        ingest_catalog(source)
+    finally:
+        source.close()
+    terms = fixture.seed_terms()
+    fixture.seed_semantic_fks(fixture.seed_column_attributes())
+    return terms

@@ -26,6 +26,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
+from auto_ontology.dal.session import is_local
+from sqlalchemy import JSON
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.session import store, write_transaction
 
@@ -68,7 +70,11 @@ def fetch_family_candidates(database_name: str) -> list[dict[str, Any]]:
     """
     columns = (
         select(
-            func.array_agg(
+            func.ordered_values(
+                s.catalog_column.c.name, s.catalog_column.c.ordinal_position, type_=JSON
+            )
+            if is_local()
+            else func.array_agg(
                 aggregate_order_by(
                     s.catalog_column.c.name, s.catalog_column.c.ordinal_position
                 )
@@ -83,7 +89,9 @@ def fetch_family_candidates(database_name: str) -> list[dict[str, Any]]:
             s.catalog_table.c.schema_id,
             s.catalog_table.c.name.label("table_name"),
             s.table__term.c.term_id,
-            func.coalesce(columns, literal([])).label("columns"),
+            func.coalesce(
+                columns, literal([], JSON) if is_local() else literal([])
+            ).label("columns"),
         )
         .join(s.table__term, s.table__term.c.table_id == s.catalog_table.c.id)
         .where(s.catalog_table.c.schema_id.in_(_database_schema_ids(database_name)))
@@ -113,7 +121,11 @@ def fetch_family_edges(database_name: str) -> list[dict[str, Any]]:
         select(s.sql_attribute__sql.c.sql_query_id),
         select(s.custom_analysis__sql.c.sql_query_id),
     )
-    ref = func.unnest(s.column__join.c.refs).column_valued("ref")
+    ref = (
+        func.json_each(s.column__join.c.refs).table_valued("value").c.value
+        if is_local()
+        else func.unnest(s.column__join.c.refs).column_valued("ref")
+    )
     customer_sql = (
         select(literal(1)).where(func.split_part(ref, "|", 1).notin_(owned)).exists()
     )

@@ -36,13 +36,17 @@ lives only in memory.
 from __future__ import annotations
 
 import logging
+import sqlite3
+from sqlalchemy.exc import OperationalError
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import and_, delete, exists, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert, deadline
+from auto_ontology.dal.session import is_local
+from datetime import UTC, datetime
 
 from auto_ontology.connectors.vault import has_secret
 from auto_ontology.dal import schema as s
@@ -177,7 +181,11 @@ def in_progress(upload: Mapping[str, Any]) -> bool:
     lapsed build: on two clocks a skew would let a build be taken over while
     it still counts as running here, or the reverse.
     """
-    now = store().query_read(select(func.now().label("now")))[0]["now"]
+    now = (
+        datetime.now(UTC)
+        if is_local()
+        else store().query_read(select(func.now().label("now")))[0]["now"]
+    )
     if upload["status"] == ConversationUploadStatus.BUILDING.value:
         heartbeat = upload["build_heartbeat_at"]
         return heartbeat is not None and bool(heartbeat > now - BUILD_LEASE)
@@ -277,12 +285,12 @@ def _reserve(
             s.catalog_database.c.name == database_name
         )
     )[0]["id"]
+    if is_local():
+        values = dict(values, uploaded_at=func.clock_timestamp())
     inserted = store().query_write(
         insert(s.conversation_upload)
         .values(database_id=database_id, conversation_id=conversation_id, **values)
-        .on_conflict_do_nothing(
-            constraint="uq_conversation_upload_database_conversation"
-        )
+        .on_conflict_do_nothing(index_elements=["database_id", "conversation_id"])
         .returning(s.conversation_upload.c.id)
     )
     if inserted:
@@ -299,7 +307,7 @@ def _reserve(
         store().query_write(
             update(s.conversation_upload)
             .where(s.conversation_upload.c.id == upload_id)
-            .values(**values, uploaded_at=func.now())
+            .values(**dict(values, uploaded_at=func.clock_timestamp()))
         )
     if replacing and not replace:
         raise UploadConflictError(database_name, conversation_id, in_progress=False)
@@ -420,7 +428,20 @@ def claim_next_build() -> dict[str, Any] | None:
     Each claim is a new build attempt, ``build_claimed_at``: a build taken
     over while it still ran writes nothing more to the row.
     """
-    stale = func.now() - BUILD_LEASE
+    try:
+        with write_transaction(short_wait=True):
+            return _claim_next_build()
+    except OperationalError as error:
+        if (
+            is_local()
+            and getattr(error.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY
+        ):
+            return None
+        raise
+
+
+def _claim_next_build() -> dict[str, Any] | None:
+    stale = deadline(-BUILD_LEASE) if is_local() else func.now() - BUILD_LEASE
     upload = s.conversation_upload
     waiting = (
         select(upload.c.id)
@@ -675,7 +696,7 @@ def hold_for_delete(
             .values(
                 status=ConversationUploadStatus.DELETING.value,
                 error=None,
-                uploaded_at=func.now(),
+                uploaded_at=func.clock_timestamp(),
             )
         )
         return get_upload(upload_id)
