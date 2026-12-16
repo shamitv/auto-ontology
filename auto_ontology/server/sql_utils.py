@@ -39,6 +39,17 @@ def get_dialects(database_name: str | None = None) -> list[str]:
     required to report a sqlglot-compatible name (see
     ``CONNECTOR_REGISTRY``), which the parser tries in turn.
     """
+    from auto_ontology.dal import session
+
+    if session.is_local():
+        rows = session.store().query_read(
+            "SELECT name,dialect FROM catalog_database WHERE dialect IS NOT NULL ORDER BY name"
+        )
+        return [
+            row["dialect"]
+            for row in rows
+            if database_name is None or row["name"] == database_name
+        ] or list(_DEFAULT_DIALECTS)
     connectors = get_connectors()
     if database_name is not None:
         connectors = [

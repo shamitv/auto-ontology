@@ -22,8 +22,8 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from sqlalchemy import Table, any_, case, func, literal, select, tuple_, update
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy import Table, case, func, literal, select, tuple_, update
+from auto_ontology.dal.dialect import insert, matches_ids
 
 from auto_ontology.catalog.constants import Props
 from auto_ontology.catalog.model import CatalogNode
@@ -1292,16 +1292,10 @@ def _resolve_entities_batch(
             .values(imported_id=imported_id)
         )
 
-    if to_create:
+    pending = [{**props, "imported_id": key} for key, props in to_create]
+    for batch in session.batches(pending):
         rows = store().query_write(
-            insert(table)
-            .values(
-                [
-                    {**props, "imported_id": imported_id}
-                    for imported_id, props in to_create
-                ]
-            )
-            .returning(table.c.id, table.c.imported_id)
+            insert(table).values(batch).returning(table.c.id, table.c.imported_id)
         )
         for row in rows:
             result[row["imported_id"]] = (row["id"], True)
@@ -1313,7 +1307,8 @@ def _link(table, rows: list[dict[str, Any]]) -> None:
     """Idempotent link-table insert; ``[]`` is a no-op, not an empty INSERT."""
     if not rows:
         return
-    store().query_write(insert(table).values(rows).on_conflict_do_nothing())
+    for batch in session.batches(rows):
+        store().query_write(insert(table).values(batch).on_conflict_do_nothing())
 
 
 def _payload_identity(table):
@@ -1802,16 +1797,17 @@ def _import_joins(document: AutoOntologyModelDocument, id_map: dict[str, str]) -
     ]
     if not rows:
         return
-    statement = insert(s.table__join).values(rows)
-    store().query_write(
-        statement.on_conflict_do_update(
-            index_elements=[
-                s.table__join.c.source_table_id,
-                s.table__join.c.target_table_id,
-            ],
-            set_={"join_columns": statement.excluded.join_columns},
+    for batch in session.batches(rows):
+        statement = insert(s.table__join).values(batch)
+        store().query_write(
+            statement.on_conflict_do_update(
+                index_elements=[
+                    s.table__join.c.source_table_id,
+                    s.table__join.c.target_table_id,
+                ],
+                set_={"join_columns": statement.excluded.join_columns},
+            )
         )
-    )
 
 
 def _scoped_semantic_deletions(
@@ -2940,10 +2936,8 @@ def _import_semantic_fks(
             # export: both endpoints must be represented in the document.
             edge = s.column__semantic_fk
             delete = edge.delete().where(
-                edge.c.column_id
-                == any_(literal(sorted(source_ids), ARRAY(edge.c.column_id.type))),
-                edge.c.attribute_id
-                == any_(literal(sorted(target_ids), ARRAY(edge.c.attribute_id.type))),
+                matches_ids(edge.c.column_id, sorted(source_ids)),
+                matches_ids(edge.c.attribute_id, sorted(target_ids)),
             )
             if rows:
                 keep = [(row["column_id"], row["attribute_id"]) for row in rows]
@@ -2952,8 +2946,8 @@ def _import_semantic_fks(
                 )
             store().query_write(delete)
 
-    if rows:
-        statement = insert(s.column__semantic_fk).values(rows)
+    for batch in session.batches(rows):
+        statement = insert(s.column__semantic_fk).values(batch)
         store().query_write(
             statement.on_conflict_do_update(
                 index_elements=[

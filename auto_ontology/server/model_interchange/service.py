@@ -104,6 +104,11 @@ def _dialect_by_database_name() -> dict[str, str]:
     whole export. The dialect is informational in an export, so when that
     happens the saved connection settings are used for every database instead.
     """
+    if session.is_local():
+        rows = session.store().query_read(
+            "SELECT name,dialect FROM catalog_database WHERE dialect IS NOT NULL"
+        )
+        return {r["name"]: r["dialect"] for r in rows}
     dialects: dict[str, str] = {}
     try:
         connectors = get_connectors()
@@ -280,12 +285,24 @@ def export_ossie_documents(request: ExportRequest) -> bytes:
 
 
 def import_model(
-    yaml_text: str,
+    yaml_text: str | bytes,
     *,
     replace: bool = True,
     embed: bool = True,
 ) -> dict[str, Any]:
     """Validate and apply a YAML model document in either supported format."""
+    if isinstance(yaml_text, bytes) and zipfile.is_zipfile(io.BytesIO(yaml_text)):
+        with zipfile.ZipFile(io.BytesIO(yaml_text)) as archive:
+            if sorted(archive.namelist()) != sorted(OSSIE_EXPORT_FILES):
+                raise ValueError("Expected a Py-Ontology OSSIE export")
+            # The ontology and mapping describe the semantic model for other
+            # tools. The canonical import input is the semantic model alone.
+            with archive.open(OSSIE_EXPORT_FILES[0]) as source:
+                limit = 32 * 1024 * 1024
+                content = source.read(limit + 1)
+                if len(content) > limit:
+                    raise ValueError("OSSIE semantic model exceeds 32 MiB")
+                yaml_text = content.decode("utf-8")
     payload = yaml.safe_load(yaml_text)
     if not isinstance(payload, dict):
         raise ValueError("YAML document must deserialize to a mapping")
@@ -293,7 +310,7 @@ def import_model(
     if source_format is ModelFormat.OSSIE:
         payload = yaml.safe_load(convert_ossie_to_auto_ontology(yaml_text))
     document = AutoOntologyModelDocument.model_validate(payload)
-    embed_buffer = ImportEmbedBuffer() if embed else None
+    embed_buffer = ImportEmbedBuffer() if embed and not session.is_local() else None
     with _serialized_model_import():
         try:
             summary = dal.apply_import_model(
@@ -313,7 +330,9 @@ def import_model(
                 sqlstate or "unknown",
                 constraint or "unknown",
             )
-            if sqlstate != "23505":
+            if sqlstate != "23505" and getattr(
+                exc.orig, "sqlite_errorname", None
+            ) not in ("SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY"):
                 raise
             # A uniqueness race may still happen after preflight. Keep its database
             # details private and return the same conflict envelope as preflight.
@@ -321,6 +340,8 @@ def import_model(
                 [{"kind": "integrity_conflict", "existing_ids": []}]
             ) from exc
         summary["format"] = source_format.value
+        if embed and session.is_local():
+            summary["embeddings"] = {"status": "unavailable"}
         if embed and embed_buffer is not None:
             summary["embeddings"] = flush_import_embeddings(embed_buffer)
     return summary

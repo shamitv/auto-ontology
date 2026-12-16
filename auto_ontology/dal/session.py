@@ -32,6 +32,7 @@ interpreter and so builds its own engine anyway.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -252,6 +253,28 @@ def store() -> StoreConn:
     """Return the active transaction, or an autocommitting handle."""
     active = _active.get()
     return active if active is not None else StoreConn()
+
+
+def batches(rows: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+    """Bound bulk inserts by the actual driver parameter limit."""
+    if not rows:
+        return
+    if not is_local():
+        yield rows
+        return
+    active = _active.get()
+    if active is None or active._connection is None:
+        with get_engine().connect() as conn:
+            limit = conn.connection.driver_connection.getlimit(
+                sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER
+            )
+    else:
+        limit = active._connection.connection.driver_connection.getlimit(
+            sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER
+        )
+    size = max(1, min(IN_QUERY_BATCH, limit // max(1, max(map(len, rows)))))
+    for start in range(0, len(rows), size):
+        yield rows[start : start + size]
 
 
 def in_write_transaction() -> bool:
