@@ -9,6 +9,7 @@ remembers the last one so the failure paths — which produce an answer with no
 ``sql_code`` at all — still persist the query the user watched.
 """
 
+import json
 import threading
 import uuid
 from typing import Any, Iterator
@@ -74,6 +75,26 @@ def test_sql_event_reaches_the_client_buffer(
         "node": "construct_sql_from_candidates",
         "sql": "SELECT 1",
     } in slot.buffer
+
+
+@pytest.mark.parametrize(
+    "terminal",
+    [
+        {"type": "result", "answer": {"response": "1", "sql_code": "SELECT 1"}},
+        {"type": "error", "message": "Query failed"},
+    ],
+)
+def test_submit_and_watch_replay_the_same_stream(
+    persisted: list[dict[str, Any]], terminal: dict[str, Any]
+) -> None:
+    events = [{"type": "sql", "sql": "SELECT 1"}, terminal]
+    slot = _run_pump(events)
+    for _ in range(2):
+        frames = list(router._stream_slot(slot))
+        assert frames[-1] == "data: [DONE]\n\n"
+        assert all(f.startswith("data: ") and f.endswith("\n\n") for f in frames)
+        assert [json.loads(f[6:]) for f in frames[:-1]] == events
+    assert len(persisted) == 1
 
 
 def test_error_persists_the_last_streamed_sql(
