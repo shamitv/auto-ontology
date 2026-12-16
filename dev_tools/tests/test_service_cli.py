@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check foreground startup, configuration errors and shutdown from a shell."""
+
+import os
+import select
+import signal
+import subprocess
+import sys
+
+import pytest
+
+from py_ontology import __version__
+from py_ontology._instance import instance_lock
+
+COMMAND = [sys.executable, "-m", "py_ontology"]
+
+
+def test_cli_information():
+    for option in (["--help"], ["start", "--help"], ["--version"]):
+        output = subprocess.check_output([*COMMAND, *option], text=True)
+        assert "py-ontology" in output
+        if option == ["--version"]:
+            assert output.strip() == f"py-ontology {__version__}"
+        elif option[0] == "start":
+            for flag in ("--config", "--data-dir", "--host", "--port", "--log-level"):
+                assert flag in output
+        else:
+            assert "start" in output
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_cli_stops_child_and_releases_lock(tmp_path, signum):
+    config = tmp_path / "ontology.toml"
+    config.write_text('data_dir = "private"\nport = 3010\nlog_level = "ERROR"\n')
+    process = subprocess.Popen(
+        [*COMMAND, "start", "--config", str(config), "--port", "0"],
+        env={"PATH": os.environ["PATH"], "PY_ONTOLOGY_PORT": "3011"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert select.select([process.stdout], [], [], 20)[0], "startup timed out"
+        line = process.stdout.readline()
+        assert f"{__version__} (development) at http://127.0.0.1:" in line
+        assert int(line.strip().rsplit(":", 1)[1]) > 0
+        directory = tmp_path / "private"
+        assert directory.is_dir()
+        with (
+            pytest.raises(RuntimeError, match="Another instance"),
+            instance_lock(directory),
+        ):
+            pytest.fail("CLI failed to lock its configured directory")
+        process.send_signal(signum)
+        _, errors = process.communicate(timeout=10)
+        assert process.returncode == 0, errors
+        assert not errors
+        with instance_lock(directory):
+            pass
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def test_cli_reports_startup_errors_without_printing_secrets(tmp_path):
+    config = tmp_path / "bad.toml"
+    config.write_text('admin_password = "private-password"\nhost = "0.0.0.0"\n')
+    result = subprocess.run(
+        [*COMMAND, "start", "--config", str(config)],
+        capture_output=True,
+        env={"PATH": os.environ["PATH"]},
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 1
+    assert "loopback" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "private-password" not in result.stderr
