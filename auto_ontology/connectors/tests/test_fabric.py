@@ -3,8 +3,7 @@
 
 """Fabric connector, against a fake pyodbc.
 
-The ``fabric`` extra is optional and CI does not install it, so every unit
-test swaps in a fake ``pyodbc`` module. The live test at the bottom runs only
+Unit tests stub the ODBC driver. The live test at the bottom runs only
 when ``AUTO_ONTOLOGY_FABRIC_TEST_URL`` names a real endpoint.
 """
 
@@ -566,10 +565,10 @@ def test_microsoft_driver_connectivity_errors_are_infrastructure() -> None:
     assert not is_infrastructure_error("('HYT00', '[Microsoft] Query timeout expired')")
 
 
-def test_missing_driver_names_the_extra(monkeypatch: MonkeyPatch) -> None:
+def test_missing_driver_names_the_system_package(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "pyodbc", None)
 
-    with pytest.raises(ImportError, match="uv sync --extra fabric"):
+    with pytest.raises(ImportError, match="msodbcsql18"):
         FabricDatabase(URL).execute("SELECT 1")
 
 
@@ -1158,7 +1157,7 @@ def test_live_fabric_connector_end_to_end() -> None:
     except ImportError as exc:
         pytest.fail(
             f"AUTO_ONTOLOGY_FABRIC_TEST_URL is set but pyodbc cannot load ({exc}); "
-            "run `uv sync --extra fabric` and install ODBC Driver 18 for SQL Server"
+            "check unixODBC and install ODBC Driver 18 for SQL Server"
         )
 
     database = create_connector(url)

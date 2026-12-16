@@ -24,7 +24,7 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | --- | --- | --- | --- |
 | Alembic | >=1.19.1 | MIT | https://github.com/sqlalchemy/alembic |
 | apache-ossie-nvidia-auto-ontology | vendored (`nvidia`) | Apache-2.0 | https://github.com/apache/ossie-converters/tree/ba8c7b8eb9be74f46a75c0389f2057f463e7eeb6/nvidia |
-| azure-identity (optional `fabric` extra) | >=1.27.0 | MIT | https://github.com/Azure/azure-sdk-for-python |
+| azure-identity | >=1.27.0 | MIT | https://github.com/Azure/azure-sdk-for-python |
 | cryptography | >=50.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 | databricks-sql-connector (`databricks-sql-connector[pyarrow]`) | >=4.4.0 | Apache-2.0 | https://github.com/databricks/databricks-sql-python |
 | DuckDB | >=1.5.5 | MIT | https://github.com/duckdb/duckdb-python |
@@ -48,8 +48,8 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | Pydantic | >=2.13.5 | MIT | https://github.com/pydantic/pydantic |
 | pyheavydb | >=8.0.1.post1 | Apache-2.0 | https://github.com/heavyai/pyheavydb |
 | PyHive (`pyhive[hive-pure-sasl]`) | >=0.7.0 | Apache-2.0 | https://github.com/dropbox/PyHive |
-| pyjks | >=20.0.0 | MIT | https://github.com/kurtbrose/pyjks |
-| pyodbc (optional `fabric` extra) | >=5.3.0 | MIT | https://github.com/mkleehammer/pyodbc |
+| purejks | >=1.0.0 | MIT | https://pypi.org/project/purejks/ |
+| pyodbc | >=5.3.0 | MIT | https://github.com/mkleehammer/pyodbc |
 | python-dotenv | >=1.2.3 | BSD-3-Clause | https://github.com/theskumar/python-dotenv |
 | python-multipart | >=0.0.32 | Apache-2.0 | https://github.com/Kludex/python-multipart |
 | PyYAML | >=6.0.3 | MIT | https://github.com/yaml/pyyaml |
@@ -90,10 +90,9 @@ licenses such as Apache-2.0. It is used unmodified.
 bundles Mermaid (MIT); its license text ships in the wheel as
 `kumo_relational_engine/rfm/assets/MERMAID_LICENSE`.
 
-The optional `fabric` extra (`uv sync --extra fabric`, or the backend image
-built with `--build-arg WITH_FABRIC=true`) installs `pyodbc` and
-`azure-identity`; the latter pulls in `azure-core`, `msal` and
-`msal-extensions`, all MIT. The extra is not installed by default.
+The base installation includes `pyodbc` and `azure-identity` for Microsoft
+Fabric. The latter pulls in `azure-core`, `msal` and `msal-extensions`, all MIT.
+The Microsoft ODBC system driver is installed separately.
 
 ### Backend development dependencies (not redistributed)
 

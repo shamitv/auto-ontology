@@ -207,6 +207,7 @@ version = "1.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
+    { name = "azure-identity" },
     { name = "cryptography" },
     { name = "databricks-sql-connector", extra = ["pyarrow"] },
     { name = "duckdb" },
@@ -227,10 +228,11 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "psycopg-pool" },
     { name = "pure-sasl" },
+    { name = "purejks" },
     { name = "pydantic" },
     { name = "pyheavydb" },
     { name = "pyhive", extra = ["hive-pure-sasl"] },
-    { name = "pyjks" },
+    { name = "pyodbc" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
     { name = "pyyaml" },
@@ -247,10 +249,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-fabric = [
-    { name = "azure-identity" },
-    { name = "pyodbc" },
-]
 kumo = [
     { name = "kumo-relational-client", extra = ["relational"] },
 ]
@@ -268,7 +266,7 @@ release = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.19.1" },
-    { name = "azure-identity", marker = "extra == 'fabric'", specifier = ">=1.27.0" },
+    { name = "azure-identity", specifier = ">=1.27.0" },
     { name = "cryptography", specifier = ">=50.0.1" },
     { name = "databricks-sql-connector", extras = ["pyarrow"], specifier = ">=4.4.0" },
     { name = "duckdb", specifier = ">=1.5.5" },
@@ -290,11 +288,11 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.4" },
     { name = "psycopg-pool", specifier = ">=3.3.1" },
     { name = "pure-sasl", specifier = ">=0.6.2" },
+    { name = "purejks", specifier = ">=1.0.0" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyheavydb", specifier = ">=8.0.1.post1" },
     { name = "pyhive", extras = ["hive-pure-sasl"], specifier = ">=0.7.0" },
-    { name = "pyjks", specifier = ">=20.0.0" },
-    { name = "pyodbc", marker = "extra == 'fabric'", specifier = ">=5.3.0" },
+    { name = "pyodbc", specifier = ">=5.3.0" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "pyyaml", specifier = ">=6.0.3" },
@@ -1909,6 +1907,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/83/b7/a0d688f86c869073cc28c0640899394a1cf68a6d87ee78a09565e9037da6/pure-sasl-0.6.2.tar.gz", hash = "sha256:53c1355f5da95e2b85b2cc9a6af435518edc20c81193faa0eea65fdc835138f4", size = 11617, upload-time = "2019-10-14T21:43:57.13Z" }
 
 [[package]]
+name = "purejks"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "javaobj-py3" },
+    { name = "pyasn1" },
+    { name = "pyasn1-modules" },
+    { name = "pycryptodomex" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fc/16/655b06b870d96de9f08b5539dba9e80002c675364f0eb31ab874aad9ad0b/purejks-1.0.0.tar.gz", hash = "sha256:f032fefec818f286093054f8b092cebb0b7c5f8ff69165647725917fa89cb01f", size = 27081, upload-time = "2026-09-23T13:26:39.919Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/29/6f/ae2634887c6d56eb89b22414e11cd4e61ca03cdbc837c7677883c46363f9/purejks-1.0.0-py3-none-any.whl", hash = "sha256:4933b871db11801b85528597b54ec9b04f4856125f6fd7a64dab163001cdeed3", size = 31366, upload-time = "2026-09-23T13:26:38.675Z" },
+]
+
+[[package]]
 name = "pyarrow"
 version = "25.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2096,22 +2109,6 @@ hive-pure-sasl = [
     { name = "pure-sasl" },
     { name = "thrift" },
     { name = "thrift-sasl" },
-]
-
-[[package]]
-name = "pyjks"
-version = "20.0.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "javaobj-py3" },
-    { name = "pyasn1" },
-    { name = "pyasn1-modules" },
-    { name = "pycryptodomex" },
-    { name = "twofish" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/9a/3d/69e49f948f4daa09d27ac3c5378d44107e1bf98b3b5c0f847121c3773945/pyjks-20.0.0.tar.gz", hash = "sha256:0378cec15fb11b2ed27ba54dad9fd987d48e6f62f49fcff138f5f7a8b312b044", size = 25695, upload-time = "2020-04-19T01:37:26.52Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/28/46/e1f2c679d9c6c76a5fda4eb99922a51141803089bf58e77c74a1fe6f9033/pyjks-20.0.0-py2.py3-none-any.whl", hash = "sha256:394dee142ecff6b1adc36f64356e5584732f1859575aa03b9cf5d5541a9e3460", size = 45253, upload-time = "2020-04-19T01:37:28.789Z" },
 ]
 
 [[package]]
@@ -2667,12 +2664,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/fa/cf/dc7ab574ac9c49844
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5b/52/f1a4e4baa27c1f1b1ea68644b3800e319569ca74a21b6a759005c24d3a54/trino-0.339.0-py3-none-any.whl", hash = "sha256:effef3ffaec4c0b6519c78bab208b0d7e96f20caa7e779e91dba81c4298fefa7", size = 62917, upload-time = "2026-08-20T08:57:46.074Z" },
 ]
-
-[[package]]
-name = "twofish"
-version = "0.3.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/82/b4/9eb026a8e62a04512435d3de25c93f7bda51c8b8c7991c1c0be70b5115a6/twofish-0.3.0.tar.gz", hash = "sha256:b09d8bb50d33b23ff34cafb1f9209f858f752935c6a5c901efb92a41acb830fa", size = 26039, upload-time = "2013-11-15T20:37:59.634Z" }
 
 [[package]]
 name = "typing-extensions"

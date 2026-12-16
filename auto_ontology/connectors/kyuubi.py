@@ -274,7 +274,7 @@ def _jks_to_pem(jks_path: str, password: str | None) -> str:
     """Convert a Java truststore to a PEM bundle and return the new file's path.
 
     NVIDIA distributes its internal CAs as ``global_ca.jks``, which Python's ssl
-    module cannot read. ``pyjks`` parses it in-process, so no ``keytool`` (and no
+    module cannot read. ``purejks`` parses it in-process, so no ``keytool`` (and no
     JDK) has to be present on the host.
     """
     import jks
@@ -411,7 +411,7 @@ class KyuubiDatabase(SQLDatabase):
             self._ca_pem = str(bundle)
         elif truststore_data:
             # Uploaded through the UI: the keystore travels with the connection,
-            # so write it out before pyjks reads it. A path on the server would
+            # so write it out before purejks reads it. A path on the server would
             # have to exist in every pod that runs a query.
             jks_path = _write_temp_jks(str(truststore_data))
             try:

@@ -9,10 +9,8 @@ workspace's ``<workspace>.datawarehouse.fabric.microsoft.com`` endpoint on
 port 1433, one database per warehouse or lakehouse, through pyodbc and
 Microsoft's "ODBC Driver 18 for SQL Server".
 
-The driver and its Python bindings are optional: ``uv sync --extra fabric``
-installs ``pyodbc`` and ``azure-identity``, and the ``msodbcsql18`` system
-package provides the driver itself. Both are imported lazily, so a deployment
-that never configures a Fabric connection needs neither.
+The package includes pyodbc and azure-identity. Both are imported lazily.
+Only a Fabric connection needs the msodbcsql18 system driver.
 
 Properties of the engine that shape this connector:
 
@@ -256,8 +254,7 @@ def _import_pyodbc() -> Any:
     except ImportError as exc:
         raise ImportError(
             "The Fabric connector needs pyodbc and Microsoft's ODBC Driver 18 for "
-            "SQL Server: install the 'fabric' extra (uv sync --extra fabric) and "
-            "the msodbcsql18 system package"
+            "SQL Server. Check unixODBC and install the msodbcsql18 system package."
         ) from exc
     return pyodbc
 
@@ -430,8 +427,7 @@ class FabricDatabase(SQLDatabase):
                 from azure.identity import ClientSecretCredential
             except ImportError as exc:
                 raise ImportError(
-                    "Fabric auth=token needs azure-identity: install the 'fabric' "
-                    "extra (uv sync --extra fabric)"
+                    "Fabric auth=token requires the azure-identity package."
                 ) from exc
             self._credential = ClientSecretCredential(
                 tenant_id=str(self._settings["tenant_id"]),

@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
@@ -18,6 +19,7 @@ from auto_ontology.connectors.connection_string_factory import build_connection_
 from auto_ontology.connectors.kyuubi import (
     KyuubiDatabase,
     KyuubiQueryTimeout,
+    _jks_to_pem,
     _parse_connection_string,
 )
 from auto_ontology.connectors.registry import CONNECTOR_REGISTRY
@@ -494,6 +496,29 @@ def test_execute_surfaces_a_session_error_that_survives_the_retry() -> None:
 # ----------------------------------------------------------------------
 # Uploaded truststore
 # ----------------------------------------------------------------------
+
+
+def test_reads_legacy_truststore(tmp_path: Path) -> None:
+    # Generated with pyjks 20.0.0, before switching to purejks. The test
+    # exercises the file format and password check, not certificate validity.
+    import jks
+
+    store = tmp_path / "legacy.jks"
+    store.write_bytes(
+        base64.b64decode(
+            "/u3+7QAAAAIAAAABAAAAAgAHdGVzdC1jYQAAAaJ/sxcIAAVYLjUwOQAAABdrbm93bi"
+            "BjZXJ0aWZpY2F0ZSBieXRlc8tFRpGSw9G2BHKygEJniKDuIIBq"
+        )
+    )
+    with pytest.raises(jks.KeystoreSignatureException):
+        _jks_to_pem(str(store), "wrong")
+    pem = Path(_jks_to_pem(str(store), "test-password"))
+    try:
+        lines = pem.read_text().splitlines()
+        assert lines[0] == "# test-ca"
+        assert base64.b64decode(lines[2]) == b"known certificate bytes"
+    finally:
+        pem.unlink()
 
 
 def test_uploaded_truststore_travels_as_data_not_a_path() -> None:

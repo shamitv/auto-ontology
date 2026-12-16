@@ -41,7 +41,6 @@ dependencies = [
     "thrift>=0.24.0",
     "thrift-sasl>=0.4.3",
     "pure-sasl>=0.6.2",
-    "pyjks>=20.0.0",
     "trino>=0.339.0",
     # The embedding client (auto_ontology/utils/embedding.py). A range, not a
     # pin: nemo-gym pins openai exactly (2.44.0 up to 0.7.0, 2.45.0 on its main),
@@ -66,14 +65,15 @@ dependencies = [
     "regex>=2026.7.19",
     "google-cloud-bigquery>=3.30.0",
     "oracledb>=26.1.0",
+    "purejks>=1.0.0",
+    "pyodbc>=5.3.0",
+    "azure-identity>=1.27.0",
 ]
 
 [project.optional-dependencies]
 kumo = ["kumo-relational-client[relational]>=1.0.0,<2"]
-fabric = [
-    "azure-identity>=1.27.0",
-    "pyodbc>=5.3.0",
-]
+# Compatibility for existing uv sync --extra fabric invocations.
+fabric = []
 
 [build-system]
 requires = ["hatchling"]

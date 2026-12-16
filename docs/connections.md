@@ -113,12 +113,8 @@ limits. The connector rejects `LIMIT` before sending a query.
 
 #### Driver prerequisite
 
-Install the optional Python dependencies with `uv sync --extra fabric`.
-For containers, build with `docker build --build-arg WITH_FABRIC=true .`.
-For Compose, set `WITH_FABRIC=true` in `.env` before running
-`docker compose up -d --build`.
-
-These commands install `pyodbc` and `azure-identity`. Install Microsoft's
+The base package includes `pyodbc` and `azure-identity`.
+Install Microsoft's
 ODBC Driver 18 for SQL Server separately in every API and ingestion runtime.
 The repository does not bundle or install the driver. Follow Microsoft's
 [driver installation guide](https://learn.microsoft.com/sql/connect/odbc/linux-mac/installing-the-microsoft-odbc-driver-for-sql-server).
