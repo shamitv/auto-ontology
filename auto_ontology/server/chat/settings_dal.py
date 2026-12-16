@@ -15,6 +15,8 @@ from __future__ import annotations
 import logging
 
 import psycopg
+from auto_ontology.dal import session, application
+from sqlalchemy import select
 from psycopg.rows import dict_row
 
 from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
@@ -28,6 +30,11 @@ def fetch_acronyms() -> list[dict[str, str]]:
     Shape matches the ``acronyms`` field of the text-to-SQL payload.
     """
     try:
+        if session.is_local():
+            a = application.acronyms
+            return session.store().query_read(
+                select(a.c.name, a.c.description).order_by(a.c.created_at, a.c.id)
+            )
         with psycopg.connect(
             get_postgres_connection_string(), connect_timeout=3
         ) as conn:
@@ -49,6 +56,12 @@ def fetch_custom_prompts() -> str:
     (see ``auto_ontology.retrieval.text_to_sql.main._build_state``).
     """
     try:
+        if session.is_local():
+            prompts = application.prompts
+            rows = session.store().query_read(
+                select(prompts.c.content).order_by(prompts.c.id)
+            )
+            return "\n\n".join(r["content"] for r in rows if r["content"])
         with psycopg.connect(
             get_postgres_connection_string(), connect_timeout=3
         ) as conn:

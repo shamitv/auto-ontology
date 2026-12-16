@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Postgres persistence and bounded history loading for chat conversations."""
+"""Application persistence and bounded history loading for chat conversations."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ import logging
 import uuid
 from dataclasses import dataclass
 
-import psycopg
-from psycopg.rows import dict_row
+from datetime import datetime, UTC
+from sqlalchemy import select, Table, MetaData, Column, Uuid, DateTime
+from auto_ontology.dal import application, session
+from auto_ontology.dal.dialect import insert
 
-from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
+from auto_ontology.infra.postgres import FRONTEND_SCHEMA
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +92,62 @@ def _rows_to_history(rows: list[dict]) -> list[ConversationTurn]:
     return list(reversed(selected))
 
 
+def _frontend(local: Table, name: str) -> Table:
+    """Reference existing Prisma tables with their native UUID keys."""
+    return Table(
+        name,
+        _frontend_metadata,
+        *(
+            Column(
+                c.name,
+                Uuid(as_uuid=False)
+                if c.name in ("id", "conversation_id")
+                else DateTime(timezone=True)
+                if isinstance(c.type, application.UTCDateTime)
+                else c.type,
+            )
+            for c in local.c
+        ),
+    )
+
+
+_frontend_metadata = MetaData(schema=FRONTEND_SCHEMA)
+_pg_conversations = _frontend(application.conversations, "conversations")
+_pg_messages = _frontend(application.messages, "messages")
+_pg_analytics = _frontend(application.analytics, "conversation_analytics")
+
+
+def _tables() -> tuple[Table, Table, Table]:
+    if session.is_local():
+        return application.conversations, application.messages, application.analytics
+    return _pg_conversations, _pg_messages, _pg_analytics
+
+
+def _add_message(
+    conversation: str, user_id: str, role: str, content: str, **extra: str | None
+) -> None:
+    conversations, messages, _ = _tables()
+    now = datetime.now(UTC)
+    owned = session.store().query_write(
+        conversations.update()
+        .where(conversations.c.id == conversation, conversations.c.user_id == user_id)
+        .values(updated_at=now)
+        .returning(conversations.c.id)
+    )
+    if not owned:
+        raise ConversationAccessError(conversation)
+    session.store().query_write(
+        messages.insert().values(
+            id=str(uuid.uuid4()),
+            conversation_id=conversation,
+            role=role,
+            content=content,
+            created_at=now,
+            **extra,
+        )
+    )
+
+
 def prepare_conversation(
     *,
     conversation_id: uuid.UUID,
@@ -99,61 +157,44 @@ def prepare_conversation(
 ) -> PreparedConversation:
     """Verify/create a conversation, load prior turns, then persist the user turn."""
 
-    conversation_str = str(conversation_id)
-    analytics_id = str(uuid.uuid4())
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
-        with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(
-                f"""
-                INSERT INTO {FRONTEND_SCHEMA}.conversations (id, user_id, title, created_at, updated_at)
-                VALUES (%s, %s, %s, NOW(), NOW())
-                ON CONFLICT (id) DO NOTHING
-                RETURNING user_id
-                """,
-                (conversation_str, user_id, question[:50] or "New conversation"),
+    conversations, messages, _ = _tables()
+    cid = str(conversation_id)
+    with session.write_transaction():
+        now = datetime.now(UTC)
+        session.store().query_write(
+            insert(conversations)
+            .values(
+                id=cid,
+                user_id=user_id,
+                title=question[:50] or "New conversation",
+                created_at=now,
+                updated_at=now,
             )
-            owner = cur.fetchone()
-            if owner is None:
-                cur.execute(
-                    f"SELECT user_id FROM {FRONTEND_SCHEMA}.conversations WHERE id = %s FOR UPDATE",
-                    (conversation_str,),
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
+        owned = session.store().query_read(
+            select(conversations.c.id)
+            .where(conversations.c.id == cid, conversations.c.user_id == user_id)
+            .with_for_update()
+        )
+        if not owned:
+            raise ConversationAccessError(cid)
+        history = _rows_to_history(
+            session.store().query_read(
+                select(
+                    messages.c.role,
+                    messages.c.content,
+                    messages.c.sql_code,
+                    messages.c.sql_response,
                 )
-                owner = cur.fetchone()
-            if owner is None or owner["user_id"] != user_id:
-                raise ConversationAccessError(conversation_str)
-
-            cur.execute(
-                f"""
-                SELECT role, content, sql_code, sql_response
-                FROM {FRONTEND_SCHEMA}.messages
-                WHERE conversation_id = %s
-                ORDER BY created_at ASC, id ASC
-                """,
-                (conversation_str,),
+                .where(messages.c.conversation_id == cid)
+                .order_by(messages.c.created_at, messages.c.id)
             )
-            history = _rows_to_history([dict(row) for row in cur.fetchall()])
-
-            cur.execute(
-                f"""
-                INSERT INTO {FRONTEND_SCHEMA}.messages
-                    (id, conversation_id, role, content, created_at)
-                VALUES (%s, %s, 'user', %s, NOW())
-                """,
-                (str(uuid.uuid4()), conversation_str, question),
-            )
-            cur.execute(
-                f"""
-                INSERT INTO {FRONTEND_SCHEMA}.conversation_analytics
-                    (id, user_id, source, question, question_timestamp)
-                VALUES (%s, %s, %s, %s, NOW())
-                """,
-                (analytics_id, user_id, source, question),
-            )
-            cur.execute(
-                f"UPDATE {FRONTEND_SCHEMA}.conversations SET updated_at = NOW() WHERE id = %s",
-                (conversation_str,),
-            )
-
+        )
+        _add_message(cid, user_id, "user", question)
+        analytics_id = create_stateless_analytics(
+            user_id=user_id, question=question, source=source
+        )
     return PreparedConversation(history=history, analytics_id=analytics_id)
 
 
@@ -173,35 +214,22 @@ def persist_assistant_result(
     holds an answer rather than an error message.
     """
 
-    conversation_str = str(conversation_id)
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT 1 FROM {FRONTEND_SCHEMA}.conversations WHERE id = %s AND user_id = %s",
-                (conversation_str, user_id),
-            )
-            if cur.fetchone() is None:
-                raise ConversationAccessError(conversation_str)
-            cur.execute(
-                f"""
-                INSERT INTO {FRONTEND_SCHEMA}.messages
-                    (id, conversation_id, role, content, sql_code, target_db, created_at)
-                VALUES (%s, %s, 'assistant', %s, %s, %s, NOW())
-                """,
-                (str(uuid.uuid4()), conversation_str, response, sql_code, target_db),
-            )
-            cur.execute(
-                f"""
-                UPDATE {FRONTEND_SCHEMA}.conversation_analytics
-                SET response = %s, sql = %s, target_db = %s, response_timestamp = NOW()
-                WHERE id = %s AND user_id = %s
-                """,
-                (response, sql_code, target_db, analytics_id, user_id),
-            )
-            cur.execute(
-                f"UPDATE {FRONTEND_SCHEMA}.conversations SET updated_at = NOW() WHERE id = %s",
-                (conversation_str,),
-            )
+    with session.write_transaction():
+        _add_message(
+            str(conversation_id),
+            user_id,
+            "assistant",
+            response,
+            sql_code=sql_code,
+            target_db=target_db,
+        )
+        persist_analytics_result(
+            analytics_id=analytics_id,
+            user_id=user_id,
+            response=response,
+            sql_code=sql_code,
+            target_db=target_db,
+        )
 
 
 def persist_result_message(
@@ -219,45 +247,30 @@ def persist_result_message(
     ask for it.
     """
 
-    conversation_str = str(conversation_id)
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT 1 FROM {FRONTEND_SCHEMA}.conversations "
-                "WHERE id = %s AND user_id = %s",
-                (conversation_str, user_id),
-            )
-            if cur.fetchone() is None:
-                raise ConversationAccessError(conversation_str)
-            cur.execute(
-                f"""
-                INSERT INTO {FRONTEND_SCHEMA}.messages
-                    (id, conversation_id, role, content, sql_response, created_at)
-                VALUES (%s, %s, 'assistant', %s, %s, NOW())
-                """,
-                (str(uuid.uuid4()), conversation_str, content, sql_response),
-            )
-            cur.execute(
-                f"UPDATE {FRONTEND_SCHEMA}.conversations "
-                "SET updated_at = NOW() WHERE id = %s",
-                (conversation_str,),
-            )
+    with session.write_transaction():
+        _add_message(
+            str(conversation_id),
+            user_id,
+            "assistant",
+            content,
+            sql_response=sql_response,
+        )
 
 
 def create_stateless_analytics(*, user_id: str, question: str, source: str) -> str:
     """Create analytics for an authenticated one-shot request."""
 
+    _, _, analytics = _tables()
     analytics_id = str(uuid.uuid4())
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                INSERT INTO {FRONTEND_SCHEMA}.conversation_analytics
-                    (id, user_id, source, question, question_timestamp)
-                VALUES (%s, %s, %s, %s, NOW())
-                """,
-                (analytics_id, user_id, source, question),
-            )
+    session.store().query_write(
+        analytics.insert().values(
+            id=analytics_id,
+            user_id=user_id,
+            source=source,
+            question=question,
+            question_timestamp=datetime.now(UTC),
+        )
+    )
     return analytics_id
 
 
@@ -274,16 +287,17 @@ def persist_analytics_result(
     *target_db* follows :func:`persist_assistant_result`.
     """
 
-    with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE {FRONTEND_SCHEMA}.conversation_analytics
-                SET response = %s, sql = %s, target_db = %s, response_timestamp = NOW()
-                WHERE id = %s AND user_id = %s
-                """,
-                (response, sql_code, target_db, analytics_id, user_id),
-            )
+    _, _, analytics = _tables()
+    session.store().query_write(
+        analytics.update()
+        .where(analytics.c.id == analytics_id, analytics.c.user_id == user_id)
+        .values(
+            response=response,
+            sql=sql_code,
+            target_db=target_db,
+            response_timestamp=datetime.now(UTC),
+        )
+    )
 
 
 __all__ = [

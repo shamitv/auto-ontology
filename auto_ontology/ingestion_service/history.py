@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Postgres-backed history of semantic compilation passes.
+"""Application history of semantic compilation passes.
 
 Unlike the ``configurations`` table (owned by the frontend's Prisma schema),
 this table is Auto Ontology's own: written and read only by Python services. It is
@@ -32,10 +32,13 @@ from __future__ import annotations
 
 import logging
 
-import psycopg
+from datetime import UTC, datetime
+from sqlalchemy import select
+from auto_ontology.dal.schema import semantic_compilation_history as runs
+from auto_ontology.dal.session import store
 
 from auto_ontology.dal.schema import RUN_FAILED, RUN_SUCCEEDED
-from auto_ontology.infra.postgres import get_postgres_connection_string
+
 
 logger = logging.getLogger(__name__)
 
@@ -68,20 +71,10 @@ def record_run_start() -> int | None:
     since there is no row to update.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO semantic_compilation_history (started_at)
-                    VALUES (now())
-                    RETURNING id
-                    """
-                )
-                row = cur.fetchone()
-            conn.commit()
-        return int(row[0]) if row else None
+        row = store().query_write(
+            runs.insert().values(started_at=datetime.now(UTC)).returning(runs.c.id)
+        )
+        return int(row[0]["id"])
     except Exception:
         logger.exception("Failed to record semantic compilation run start")
         return None
@@ -107,19 +100,11 @@ def record_run_finish(run_id: int | None, outcome: str | None) -> None:
     if outcome not in _VALID_OUTCOMES:
         raise ValueError(f"invalid semantic compilation run outcome: {outcome!r}")
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    UPDATE semantic_compilation_history
-                    SET finished_at = now(), status = %s
-                    WHERE id = %s
-                    """,
-                    (outcome, run_id),
-                )
-            conn.commit()
+        store().query_write(
+            runs.update()
+            .where(runs.c.id == run_id)
+            .values(status=outcome, finished_at=datetime.now(UTC))
+        )
     except Exception:
         logger.exception(
             "Failed to record semantic compilation run finish (id=%s)", run_id
@@ -134,24 +119,10 @@ def get_last_successful_run() -> str | None:
     never breaks the status endpoint.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"""
-                    SELECT finished_at FROM semantic_compilation_history
-                    WHERE status = '{RUN_SUCCEEDED}'
-                    ORDER BY finished_at DESC
-                    LIMIT 1
-                    """
-                )
-                row = cur.fetchone()
+        return _latest(failure=False)
     except Exception:
         logger.exception("Failed to read last successful semantic compilation run")
         return None
-
-    return row[0].isoformat() if row and row[0] is not None else None
 
 
 def get_last_failure_if_most_recent() -> str | None:
@@ -173,28 +144,21 @@ def get_last_failure_if_most_recent() -> str | None:
     failure to report" rather than raised.
     """
     try:
-        with psycopg.connect(
-            get_postgres_connection_string(), connect_timeout=3
-        ) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"""
-                    SELECT finished_at FROM semantic_compilation_history
-                    WHERE status = '{RUN_FAILED}'
-                    AND finished_at > COALESCE(
-                        (
-                            SELECT MAX(finished_at) FROM semantic_compilation_history
-                            WHERE status = '{RUN_SUCCEEDED}'
-                        ),
-                        '-infinity'
-                    )
-                    ORDER BY finished_at DESC
-                    LIMIT 1
-                    """
-                )
-                row = cur.fetchone()
+        return _latest(failure=True)
     except Exception:
         logger.exception("Failed to read last failed semantic compilation run")
         return None
 
-    return row[0].isoformat() if row and row[0] is not None else None
+
+def _latest(*, failure: bool) -> str | None:
+    stmt = select(runs.c.status, runs.c.finished_at).where(
+        runs.c.finished_at.is_not(None), runs.c.status.is_not(None)
+    )
+    if not failure:
+        stmt = stmt.where(runs.c.status == RUN_SUCCEEDED)
+    rows = store().query_read(
+        stmt.order_by(runs.c.finished_at.desc(), runs.c.id.desc()).limit(1)
+    )
+    if not rows or (failure and rows[0]["status"] != RUN_FAILED):
+        return None
+    return rows[0]["finished_at"].isoformat()

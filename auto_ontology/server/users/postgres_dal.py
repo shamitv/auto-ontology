@@ -17,6 +17,8 @@ from __future__ import annotations
 import logging
 
 import psycopg
+from auto_ontology.dal import session, application
+from sqlalchemy import select
 from psycopg.rows import dict_row
 
 from auto_ontology.dal.schema import GroupRole
@@ -34,6 +36,14 @@ def get_user_role(user_id: str) -> str | None:
     granting elevated access.
     """
     try:
+        if session.is_local():
+            users = application.users
+            rows = session.store().query_read(
+                select(users.c.role).where(
+                    users.c.id == user_id, users.c.banned.is_(False)
+                )
+            )
+            return rows[0]["role"] if rows else None
         with psycopg.connect(
             get_postgres_connection_string(), connect_timeout=3
         ) as conn:

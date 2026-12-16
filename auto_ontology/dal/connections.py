@@ -17,7 +17,8 @@ import logging
 from typing import Any
 
 from sqlalchemy import select, update
-from sqlalchemy.dialects.postgresql import insert
+from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.session import is_local
 
 from auto_ontology.connectors.vault import read_secret
 from auto_ontology.dal import schema as s
@@ -40,7 +41,7 @@ def list_connections() -> list[dict[str, Any]]:
             s.catalog_database.c.name
         )
     ):
-        secret = read_secret(str(row["name"]))
+        secret = None if is_local() else read_secret(str(row["name"]))
         if secret:
             connections.append(secret)
             continue

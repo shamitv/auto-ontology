@@ -26,6 +26,8 @@ from importlib.resources import files
 from importlib.resources.abc import Traversable
 
 import psycopg
+from auto_ontology.dal import session, application
+from sqlalchemy import select
 
 from auto_ontology.infra.postgres import FRONTEND_SCHEMA, get_postgres_connection_string
 
@@ -170,6 +172,12 @@ MAX_SQL_QUERY_TIMEOUT_SECONDS = 3600
 
 def _read_configuration_row(key: str) -> tuple[object, ...] | None:
     """Return the ``(value,)`` row for *key*, or ``None`` if it is absent."""
+    if session.is_local():
+        config = application.configurations
+        rows = session.store().query_read(
+            select(config.c.value).where(config.c.key == key)
+        )
+        return (rows[0]["value"],) if rows else None
     with psycopg.connect(get_postgres_connection_string(), connect_timeout=3) as conn:
         with conn.cursor() as cur:
             cur.execute(

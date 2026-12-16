@@ -770,7 +770,7 @@ def _in_vault(database_name: str) -> bool:
     every list. Asked before the transaction, so a slow Vault holds no locks.
     """
     try:
-        return has_secret(database_name)
+        return not is_local() and has_secret(database_name)
     except Exception:
         logger.warning(
             "Could not ask Vault about %r; keeping the scope",

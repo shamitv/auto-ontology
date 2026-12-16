@@ -37,6 +37,12 @@ def get_postgres_connection_string() -> str:
     ``database`` overrides ``POSTGRES_DATABASE`` when given (useful for
     multi-DB tools that target several databases on the same instance).
     """
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        raise RuntimeError(
+            "PostgreSQL application storage is unavailable in local mode"
+        )
     host = os.environ.get("POSTGRES_HOST", "localhost")
     port = os.environ.get("POSTGRES_PORT", "5432")
     user = os.environ["POSTGRES_USER"]
