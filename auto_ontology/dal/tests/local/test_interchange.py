@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from auto_ontology.dal import model_interchange, schema, session
+from auto_ontology.dal import model_interchange, profiling, schema, session
 from auto_ontology.server.model_interchange import service
 from auto_ontology.server.model_interchange.schemas import ExportRequest, ModelFormat
 
@@ -24,6 +24,9 @@ def test_native_import_is_atomic(
         raise RuntimeError("late import failure")
 
     read = session.store().query_read
+    table_id = read(select(schema.catalog_table.c.id).limit(1))[0]["id"]
+    job = profiling.submit_profile([table_id], requester="owner")
+    assert profiling.claim_run(job)
     before = read(
         select(schema.term.c.id, schema.term.c.imported_id).order_by(schema.term.c.id)
     )
@@ -39,7 +42,9 @@ def test_native_import_is_atomic(
         )
         == before
     )
+    assert profiling.can_dispatch(job)
     result = service.import_model(document)
+    assert profiling.run_status(job) == "cancelled"
     assert result["embeddings"] == {"status": "unavailable"}
     assert result["terms"] == len(full_catalog)
     assert not any(service.import_model(document)["created"].values())

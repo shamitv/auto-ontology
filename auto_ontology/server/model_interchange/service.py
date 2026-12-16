@@ -28,6 +28,7 @@ from auto_ontology._vendor.ossie import (
 from auto_ontology.connectors import get_connectors
 from auto_ontology.dal import model_interchange as dal
 from auto_ontology.dal import session
+from auto_ontology.dal.scope_lock import hold_scope
 from auto_ontology.dal.connections import list_connections
 from auto_ontology.infra.postgres import get_postgres_connection_string
 from auto_ontology.server.model_interchange.embed import (
@@ -68,6 +69,10 @@ def _serialized_model_import() -> Iterator[None]:
     if not _IMPORT_PROCESS_LOCK.acquire(blocking=False):
         raise ModelImportBusyError("Another model import is still in progress")
     try:
+        if session.is_local():
+            with hold_scope(None):
+                yield
+            return
         if session.get_engine().dialect.name != "postgresql":
             yield
             return

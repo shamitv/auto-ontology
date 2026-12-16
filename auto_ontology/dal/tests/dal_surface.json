@@ -7,6 +7,7 @@
     "record_created": "(table: 'Table', analysis_id: 'str', created_by: 'str | None') -> 'None'",
     "record_edited": "(table: 'Table', analysis_id: 'str', modified_by: 'str | None') -> 'None'"
   },
+  "application": {},
   "attributes": {
     "SemanticFkEvidence": "class(object)",
     "column_participates_in_semantic_fk": "(col_id: 'str') -> 'bool'",
@@ -141,6 +142,15 @@
     "store_column_uniqueness": "(table_id: 'str', uniqueness: 'dict[str, bool]') -> 'None'",
     "store_empty_column_marks": "(table_id: 'str', empty: 'Sequence[str]', unproven: 'Sequence[str]') -> 'None'"
   },
+  "dialect": {
+    "collect": "(expr: Any) -> Any",
+    "deadline": "(interval: datetime.timedelta) -> Any",
+    "includes": "(column: Any, values: Any) -> Any",
+    "insert": "(table: sqlalchemy.sql.schema.Table) -> sqlalchemy.dialects.postgresql.dml.Insert | sqlalchemy.dialects.sqlite.dml.Insert",
+    "json_text": "(column: Any, *keys: str) -> Any",
+    "matches_ids": "(column: Any, ids: list[str]) -> Any",
+    "overlaps": "(column: Any, ids: list[str]) -> Any"
+  },
   "exploration": {
     "fetch_column_attribute_exploration_details": "(attr_id: 'str', zone_ids: 'list[str] | None' = None, *, skip: 'int' = 0, limit: 'int | None' = None) -> 'dict[str, Any]'",
     "fetch_column_exploration_details": "(column_id: 'str', zone_ids: 'list[str] | None' = None) -> 'dict[str, Any]'",
@@ -168,6 +178,14 @@
     "list_users_and_groups": "() -> 'dict[str, Any]'",
     "owner_ids_select": "() -> 'Select | CompoundSelect'",
     "update_group": "(*, group_id: 'str', updates: 'dict[str, Any]', user_ids: 'list[str] | None') -> 'dict[str, Any] | None'"
+  },
+  "local_migrations": {
+    "head": "() -> str",
+    "history": "() -> collections.abc.Iterator[alembic.config.Config]",
+    "upgrade": "(engine: sqlalchemy.engine.base.Engine, target: str = 'head') -> None"
+  },
+  "local_schema": {
+    "catalog_metadata": "() -> sqlalchemy.sql.schema.MetaData"
   },
   "model_interchange": {
     "ModelImportConflictError": "class(ModelInterchangeError)",
@@ -223,6 +241,7 @@
     "claim_run": "(run_id: 'str', *, discovery: 'bool' = False) -> 'dict[str, Any] | None'",
     "column_counts": "(run_id: 'str', table_id: 'str') -> 'list[dict[str, Any]]'",
     "finish_run": "(run_id: 'str', *, failure_category: 'str' = 'worker_error') -> 'None'",
+    "invalidate_scope": "(database_name: 'str | None') -> 'None'",
     "publish_table": "(run_id: 'str', table_id: 'str', *, columns: 'list[dict[str, Any]] | None' = None, **result: 'Any') -> 'None'",
     "run_status": "(run_id: 'str') -> 'str'",
     "submit_profile": "(table_ids: 'list[str]', *, mode: \"Literal['sampled', 'full']\" = 'sampled', requester: 'str', segments: 'list[SegmentRequest] | None' = None) -> 'str'"
@@ -278,13 +297,16 @@
   },
   "session": {
     "StoreConn": "class(object)",
+    "batches": "(rows: 'list[dict[str, Any]]') -> 'Iterator[list[dict[str, Any]]]'",
     "dispose_engine": "() -> 'None'",
     "get_engine": "() -> 'Engine'",
     "in_write_transaction": "() -> 'bool'",
+    "is_local": "() -> 'bool'",
+    "local_store": "(path: 'Path') -> 'Iterator[Engine]'",
     "savepoint": "() -> 'Iterator[None]'",
     "sqlalchemy_url": "() -> 'str'",
     "store": "() -> 'StoreConn'",
-    "write_transaction": "() -> 'Iterator[None]'"
+    "write_transaction": "(*, short_wait: 'bool' = False) -> 'Iterator[None]'"
   },
   "sql_attribute_baselines": {
     "backfill_reviews": "(database_name: str, *, flag_invalid: bool, retry: list[str] | None = None) -> dict[str, list[str]]",
@@ -341,6 +363,14 @@
     "name_contains": "(column: 'ColumnElement', search: 'str') -> 'ColumnElement'",
     "table_description_certified_expr": "(table: 'FromClause' = Table('catalog_table', MetaData(), Column('id', Text(), table=<catalog_table>, primary_key=True, nullable=False, server_default=DefaultClause(<sqlalchemy.sql.elements.TextClause object>, for_update=False)), Column('schema_id', Text(), ForeignKey('catalog_schema.id'), table=<catalog_table>, nullable=False), Column('name', Text(), table=<catalog_table>, nullable=False), Column('description', Text(), table=<catalog_table>), Column('description_certified', Boolean(), table=<catalog_table>, nullable=False, server_default=DefaultClause(<sqlalchemy.sql.elements.TextClause object>, for_update=False)), Column('owner_id', Text(), table=<catalog_table>), Column('pk', ARRAY(Text()), table=<catalog_table>), Column('partition_columns', ARRAY(Text()), table=<catalog_table>), Column('table_type', Text(), table=<catalog_table>), Column('is_junction_table', Boolean(), table=<catalog_table>, nullable=False, server_default=DefaultClause(<sqlalchemy.sql.elements.TextClause object>, for_update=False)), Column('imported_id', Text(), table=<catalog_table>), schema=None)) -> 'ColumnElement'",
     "table_description_expr": "(table=Table('catalog_table', MetaData(), Column('id', Text(), table=<catalog_table>, primary_key=True, nullable=False, server_default=DefaultClause(<sqlalchemy.sql.elements.TextClause object>, for_update=False)), Column('schema_id', Text(), ForeignKey('catalog_schema.id'), table=<catalog_table>, nullable=False), Column('name', Text(), table=<catalog_table>, nullable=False), Column('description', Text(), table=<catalog_table>), Column('description_certified', Boolean(), table=<catalog_table>, nullable=False, server_default=DefaultClause(<sqlalchemy.sql.elements.TextClause object>, for_update=False)), Column('owner_id', Text(), table=<catalog_table>), Column('pk', ARRAY(Text()), table=<catalog_table>), Column('partition_columns', ARRAY(Text()), table=<catalog_table>), Column('table_type', Text(), table=<catalog_table>), Column('is_junction_table', Boolean(), table=<catalog_table>, nullable=False, server_default=DefaultClause(<sqlalchemy.sql.elements.TextClause object>, for_update=False)), Column('imported_id', Text(), table=<catalog_table>), schema=None)) -> 'ColumnElement'"
+  },
+  "sqlite": {
+    "enable_wal": "(engine: sqlalchemy.engine.base.Engine) -> None",
+    "local_engine": "(path: pathlib.Path) -> sqlalchemy.engine.base.Engine"
+  },
+  "sqlite_types": {
+    "UTCDateTime": "class(TypeDecorator)",
+    "configure_types": "(metadata: sqlalchemy.sql.schema.MetaData) -> None"
   },
   "tags": {
     "apply_labels_now_matched": "(*, rule_id: 'str', tag_ids: 'list[str]', targets: 'dict[str, Select]') -> 'int'",

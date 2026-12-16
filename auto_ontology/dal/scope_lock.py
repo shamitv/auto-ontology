@@ -28,7 +28,10 @@ the whole pool while each still needs a connection for its own transaction.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
+import os
+from pathlib import Path
 from contextvars import ContextVar
 
 import psycopg
@@ -75,8 +78,44 @@ def _locked(statement: str, parameters: tuple[object, ...]) -> Iterator[None]:
 
 
 @contextmanager
+def _local_scope(database_name: str | None, *, exclusive: bool) -> Iterator[None]:
+    """Take the global lock before a scope lock, outside SQLite transactions.
+
+    Closing the file descriptors also releases the locks after a worker crash.
+    Never unlink a lock file while another process might have it open.
+    """
+    import fcntl
+
+    path = session.get_engine().url.database
+    assert path
+    directory = Path(path).parent / ".locks"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_mode & 0o077:
+        raise RuntimeError("Scope locks require a private directory (mode 0700)")
+
+    with ExitStack() as stack:
+
+        def lock(name: str, writer: bool) -> None:
+            fd = os.open(
+                directory / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600
+            )
+            stack.callback(os.close, fd)
+            fcntl.flock(fd, fcntl.LOCK_EX if writer else fcntl.LOCK_SH)
+
+        lock("all", database_name is None)
+        if database_name is not None:
+            key = sha256(_scope_key(database_name).encode()).hexdigest()
+            lock(key, exclusive)
+        yield
+
+
+@contextmanager
 def hold_scope(database_name: str | None) -> Iterator[None]:
     """Hold writers out of *database_name*, or every scope, for the block."""
+    if session.is_local():
+        with _local_scope(database_name, exclusive=True):
+            yield
+        return
     if database_name is None:
         with _locked("SELECT pg_advisory_lock(%s)", (_ALL_SCOPES_LOCK,)):
             yield
@@ -95,11 +134,16 @@ def share_scope(database_name: str) -> Iterator[None]:
     if key in _shared.get():
         yield
         return
-    with _locked(
-        "SELECT pg_advisory_lock_shared(%s), "
-        "pg_advisory_lock_shared(hashtextextended(%s, 0))",
-        (_ALL_SCOPES_LOCK, key),
-    ):
+    lock = (
+        _local_scope(database_name, exclusive=False)
+        if session.is_local()
+        else _locked(
+            "SELECT pg_advisory_lock_shared(%s), "
+            "pg_advisory_lock_shared(hashtextextended(%s, 0))",
+            (_ALL_SCOPES_LOCK, key),
+        )
+    )
+    with lock:
         token = _shared.set(_shared.get() | {key})
         try:
             yield

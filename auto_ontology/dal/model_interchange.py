@@ -29,7 +29,7 @@ from auto_ontology.catalog.constants import Props
 from auto_ontology.catalog.model import CatalogNode
 from auto_ontology.catalog.store.queries import add_query
 from auto_ontology.dal import schema as s
-from auto_ontology.dal import session
+from auto_ontology.dal import profiling, session
 from auto_ontology.dal.column_attribute_reviews import (
     mark_column_reviews_of_attributes,
 )
@@ -1472,6 +1472,13 @@ def apply_import_model(
             document, id_map, created, skipped, embed_buffer, column_meta
         )
         if replace:
+            if session.is_local():
+                for source in store().query_read(
+                    select(s.catalog_database.c.name).where(
+                        s.catalog_database.c.id.in_(live_db_ids)
+                    )
+                ):
+                    profiling.invalidate_scope(source["name"])
             _delete_scoped_semantics_not_in_payload(document, live_db_ids)
         _import_foreign_keys(document, id_map)
         _import_joins(document, id_map)

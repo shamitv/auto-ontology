@@ -25,11 +25,12 @@ Two consequences worth knowing:
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from sqlalchemy import delete, select, union
 
-from auto_ontology.dal import schema as s
+from auto_ontology.dal import profiling, schema as s, session
 from auto_ontology.dal.column_attribute_reviews import (
     mark_column_reviews_of_deleted_sources,
 )
@@ -228,7 +229,11 @@ def delete_semantic_layer(database_name: str | None = None) -> int:
     Returns the number of **pgvector rows** deleted, not database rows — the
     caller reports it as "embeddings removed". The row count is logged.
     """
-    with write_transaction():
+    with (
+        hold_scope(database_name) if session.is_local() else nullcontext(),
+        write_transaction(),
+    ):
+        profiling.invalidate_scope(database_name)
         _delete_semantic_rows(database_name)
     return _delete_semantic_vectors(database_name)
 
@@ -256,6 +261,8 @@ def _delete_semantic_vectors(database_name: str | None) -> int:
     next embed pass overwrites, whereas a row whose vector is gone is a hit
     retrieval can no longer explain.
     """
+    if session.is_local():
+        return 0
     semantic_vdb = get_semantic_vdb()
     if database_name is None:
         semantic_deleted = semantic_vdb.delete_all()
@@ -314,7 +321,11 @@ def delete_data_layer(database_name: str | None = None) -> int:
     transaction; the embeddings follow it, for the reason given on
     :func:`_delete_semantic_vectors`.
     """
-    with write_transaction():
+    with (
+        hold_scope(database_name) if session.is_local() else nullcontext(),
+        write_transaction(),
+    ):
+        profiling.invalidate_scope(database_name)
         _delete_data_rows(database_name)
     return _delete_data_vectors(database_name)
 
@@ -391,6 +402,8 @@ def _delete_data_vectors(database_name: str | None) -> int:
     nothing removes them implicitly -- a collection left out here would keep
     answering searches for rows that are gone.
     """
+    if session.is_local():
+        return 0
     data_deleted = 0
     for vdb in (
         get_data_vdb(),
@@ -431,6 +444,7 @@ def delete_all_data(database_name: str | None = None) -> ResetResult:
         # ordering rule exists to avoid, and the ordering alone could not
         # prevent it.
         with write_transaction():
+            profiling.invalidate_scope(database_name)
             _delete_semantic_rows(database_name)
             _delete_data_rows(database_name)
 

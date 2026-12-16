@@ -9,6 +9,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     Table,
     Text,
@@ -43,6 +44,15 @@ def _time(name: str) -> Column:
 
 def _content(name: str = "content") -> Column:
     return Column(name, Text, nullable=False, server_default="")
+
+
+# Survives catalog deletion and recreation, including a change of database ID.
+scope_generations = Table(
+    "app_scope_generation",
+    APPLICATION,
+    Column("scope", Text, primary_key=True),
+    Column("generation", Integer, nullable=False, server_default=text("0")),
+)
 
 
 users = Table(

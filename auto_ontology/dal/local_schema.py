@@ -3,7 +3,16 @@
 
 """SQLite migration target derived from the catalog, separate from PG migrations."""
 
-from sqlalchemy import ARRAY, Boolean, CheckConstraint, DefaultClause, MetaData, text
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    CheckConstraint,
+    Column,
+    Integer,
+    DefaultClause,
+    MetaData,
+    text,
+)
 
 from auto_ontology.dal import schema
 
@@ -51,6 +60,9 @@ def catalog_metadata() -> MetaData:
                 index.expressions = [table.c.sql_full_query]
             elif "TRIM(BOTH FROM name)" in str(index.expressions[0]):
                 index.expressions = [text("lower(trim(name))")]
+    metadata.tables["profiling_run"].append_column(
+        Column("scope_generation", Integer, nullable=False, server_default=text("0"))
+    )
     return metadata
 
 

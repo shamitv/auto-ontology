@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from auto_ontology.dal.dialect import deadline
 from typing import Any, Literal
 
 from sqlalchemy import func, select
 
 from auto_ontology.catalog.segments import SegmentRequest, validate_requests
+from auto_ontology.dal import session
+from auto_ontology.dal.dialect import deadline, insert
 from auto_ontology.dal.pii import pii_tagged_column_ids
 from auto_ontology.dal.schema import (
     catalog_column,
@@ -101,6 +102,56 @@ def _finish(run_id: str, status: str, reason: str | None = None) -> None:
     )
 
 
+def invalidate_scope(database_name: str | None) -> None:
+    """Fence queued and running local work in the reset/import transaction."""
+    if not session.is_local():
+        return
+    if not session.in_write_transaction():
+        raise RuntimeError("Scope invalidation must commit with the catalog change")
+    from auto_ontology.dal.application import scope_generations as scopes
+
+    pending = (
+        select(run.c.id)
+        .join(catalog_database)
+        .where(run.c.status.in_(("queued", "running")))
+    )
+    if database_name is None:
+        statement = scopes.update().values(generation=scopes.c.generation + 1)
+    else:
+        key = database_name.lower()
+        statement = (
+            insert(scopes)
+            .values(scope=key, generation=1)
+            .on_conflict_do_update(
+                index_elements=[scopes.c.scope],
+                set_={"generation": scopes.c.generation + 1},
+            )
+        )
+        pending = pending.where(func.lower(catalog_database.c.name) == key)
+    store().query_write(statement)
+    for job in store().query_read(pending):
+        _finish(job["id"], "cancelled", "scope_changed")
+
+
+def _current_generation(run_id: str) -> bool:
+    from auto_ontology.dal.application import scope_generations as scopes
+    from auto_ontology.dal.local_schema import CATALOG
+
+    jobs = CATALOG.tables["profiling_run"]
+    databases = CATALOG.tables["catalog_database"]
+    return bool(
+        store().query_read(
+            select(jobs.c.id)
+            .select_from(
+                jobs.join(databases).join(
+                    scopes, scopes.c.scope == func.lower(databases.c.name)
+                )
+            )
+            .where(jobs.c.id == run_id, jobs.c.scope_generation == scopes.c.generation)
+        )
+    )
+
+
 def _locked(run_id: str) -> dict[str, Any]:
     rows = store().query_write(
         select(run, (run.c.lease_until <= func.clock_timestamp()).label("expired"))
@@ -110,7 +161,14 @@ def _locked(run_id: str) -> dict[str, Any]:
     if not rows:
         raise LookupError("Unknown profile run")
     row = rows[0]
-    if row["status"] == "running" and row["expired"]:
+    if (
+        session.is_local()
+        and row["status"] in ("running", "queued")
+        and not _current_generation(run_id)
+    ):
+        row["status"] = "cancelled"
+        _finish(run_id, row["status"], "scope_changed")
+    elif row["status"] == "running" and row["expired"]:
         row["status"] = "cancelled" if row["cancel_requested"] else "failed"
         _finish(run_id, row["status"], "lease_expired")
     return row
@@ -142,7 +200,7 @@ def claim_run(run_id: str, *, discovery: bool = False) -> dict[str, Any] | None:
             return None
         return store().query_write(
             run.update()
-            .where(run.c.id == run_id)
+            .where(run.c.id == run_id, run.c.status == "queued")
             .values(
                 status="running",
                 started_at=func.clock_timestamp(),
@@ -169,7 +227,12 @@ def cancel_run(run_id: str) -> bool:
 
 def can_dispatch(run_id: str) -> bool:
     with write_transaction():
-        job = _locked(run_id)
+        try:
+            job = _locked(run_id)
+        except LookupError:
+            if session.is_local():
+                return False  # Catalog reset cascaded through this run.
+            raise
         return job["status"] == "running" and not job["cancel_requested"]
 
 
@@ -276,7 +339,12 @@ def begin_comparison(run_id: str, comparison_id: str, statements: int) -> bool:
 def finish_run(run_id: str, *, failure_category: str = "worker_error") -> None:
     """Close any unfinished items on worker failure, preserving completed ones."""
     with write_transaction():
-        job = _locked(run_id)
+        try:
+            job = _locked(run_id)
+        except LookupError:
+            if session.is_local():
+                return
+            raise
         if job["status"] != "running":
             return
         if job["cancel_requested"]:
