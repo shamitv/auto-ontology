@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Connection and transaction scope for the Postgres DAL.
+"""Connection and transaction scope for the application DAL.
 
 Two entry points, used by every read and write in the DAL:
 
@@ -36,6 +36,8 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
+from threading import RLock
 from typing import Any
 
 from sqlalchemy import Connection, NestedTransaction, create_engine, text
@@ -61,6 +63,8 @@ IN_QUERY_BATCH = 1000
 # model reads.
 
 _engine: Engine | None = None
+_local_path: Path | None = None
+_creation = RLock()
 _active: ContextVar[StoreConn | None] = ContextVar("_active_pg_conn", default=None)
 
 
@@ -80,9 +84,39 @@ def sqlalchemy_url() -> str:
     return url
 
 
+def is_local() -> bool:
+    return _local_path is not None
+
+
+@contextmanager
+def local_store(path: Path) -> Iterator[Engine]:
+    """Select a file for the lifetime of one server process, including threads."""
+    global _engine, _local_path
+    if is_local() or in_write_transaction():
+        raise RuntimeError("Cannot switch an active application store")
+    previous = _engine
+    _engine, _local_path = None, path.absolute()
+    try:
+        yield get_engine()
+    finally:
+        dispose_engine()
+        _engine, _local_path = previous, None
+
+
 def get_engine() -> Engine:
+    if _engine is not None:
+        return _engine
+    with _creation:
+        return _create_engine()
+
+
+def _create_engine() -> Engine:
     """The process-wide engine, built on first use."""
     global _engine
+    if _engine is None and _local_path is not None:
+        from auto_ontology.dal.sqlite import local_engine
+
+        _engine = local_engine(_local_path)
     if _engine is None:
         _engine = create_engine(
             sqlalchemy_url(),
@@ -239,6 +273,10 @@ def write_transaction() -> Iterator[None]:
 
     with get_engine().connect() as connection:
         transaction = connection.begin()
+        if connection.dialect.name == "sqlite":
+            # Start the physical transaction before a SELECT or SAVEPOINT.
+            # Deferred upgrades from readers to writers can otherwise deadlock.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
         token = _active.set(StoreConn(connection))
         try:
             yield
