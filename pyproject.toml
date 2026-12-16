@@ -3,8 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 [project]
-name = "auto-ontology-server"
+name = "py-ontology"
 version = "1.4.0"
+description = "Local Auto-Ontology application and Python service"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "OPEN_SOURCE_NOTICE"]
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "duckdb>=1.5.5",
@@ -70,6 +73,9 @@ dependencies = [
     "azure-identity>=1.27.0",
 ]
 
+[project.scripts]
+py-ontology = "py_ontology.cli:main"
+
 [project.optional-dependencies]
 kumo = ["kumo-relational-client[relational]>=1.0.0,<2"]
 # Compatibility for existing uv sync --extra fabric invocations.
@@ -80,7 +86,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["auto_ontology"]
+packages = ["auto_ontology", "py_ontology"]
+exclude = ["**/tests/**"]
 
 [tool.uv]
 package = true

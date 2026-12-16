@@ -14,6 +14,7 @@ on:
       # change what the suite does, and a green run that skipped them because
       # only `alembic/` changed would be worthless.
       - 'auto_ontology/**'
+      - 'py_ontology/**'
       - 'dev_tools/**'
       - 'alembic/**'
       - 'pyproject.toml'
@@ -40,14 +41,14 @@ jobs:
         with:
           version: '0.16.5'
           args: check
-          src: './auto_ontology ./alembic ./dev_tools'
+          src: './auto_ontology ./py_ontology ./alembic ./dev_tools'
 
       - name: Ruff format check
         uses: astral-sh/ruff-action@v4.1.0
         with:
           version: '0.16.5'
           args: format --check
-          src: './auto_ontology ./alembic ./dev_tools'
+          src: './auto_ontology ./py_ontology ./alembic ./dev_tools'
 
   build_image:
     name: Build Auto Ontology Server image

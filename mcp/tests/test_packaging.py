@@ -77,11 +77,12 @@ def test_console_script_is_declared() -> None:
 
 
 def test_stays_independent_of_the_backend_distribution() -> None:
-    # Depending on auto-ontology-server would drag in ~450 packages and its git
-    # dependencies, which is the thing this package exists to avoid.
+    # The HTTP client should never install the application and its drivers.
     names = _pyproject()["project"]["dependencies"]
 
-    assert not any("auto-ontology-server" in name for name in names)
+    assert not any(
+        "auto-ontology-server" in name or "py-ontology" in name for name in names
+    )
     assert len(names) <= 5
 
 

@@ -7,7 +7,23 @@
 from __future__ import annotations
 
 import os
+import tomllib
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
+from pathlib import Path
+
+
+def get_package_version() -> str:
+    """Use distribution metadata, or the source manifest in a checkout or image."""
+    try:
+        return _pkg_version("py-ontology")
+    except PackageNotFoundError:
+        manifest = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        if manifest.is_file():
+            with manifest.open("rb") as source:
+                project = tomllib.load(source).get("project", {})
+            if project.get("name") == "py-ontology":
+                return project["version"]
+        return "unknown"
 
 
 def get_app_version() -> str:
@@ -17,10 +33,4 @@ def get_app_version() -> str:
     chart version, so it matches the version shown in the frontend header),
     then falls back to the installed package version, then ``"unknown"``.
     """
-    env_version = os.environ.get("APP_VERSION")
-    if env_version:
-        return env_version
-    try:
-        return _pkg_version("auto-ontology-server")
-    except PackageNotFoundError:
-        return "unknown"
+    return os.environ.get("APP_VERSION") or get_package_version()

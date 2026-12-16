@@ -2,12 +2,8 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Deliberately a separate distribution from `auto-ontology-server`, not an extra on it.
-# The MCP server reaches Auto Ontology over HTTP like any other client, so it needs none
-# of the backend's database drivers or model tooling — installing
-# `auto-ontology-server` to run it would pull ~450 packages and over a gigabyte, and it
-# would inherit that project's git dependencies. These four deps install in
-# seconds, which is what makes `uvx auto-ontology-mcp` practical on a laptop.
+# Keep this distribution independent of `py-ontology`. MCP reaches Auto Ontology
+# over HTTP and needs none of the backend's database drivers or model tooling.
 
 [project]
 name = "auto-ontology-mcp"

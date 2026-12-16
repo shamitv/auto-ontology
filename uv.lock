@@ -202,124 +202,6 @@ wheels = [
 ]
 
 [[package]]
-name = "auto-ontology-server"
-version = "1.4.0"
-source = { editable = "." }
-dependencies = [
-    { name = "alembic" },
-    { name = "azure-identity" },
-    { name = "cryptography" },
-    { name = "databricks-sql-connector", extra = ["pyarrow"] },
-    { name = "duckdb" },
-    { name = "fastapi" },
-    { name = "google-cloud-bigquery" },
-    { name = "httpx" },
-    { name = "hvac" },
-    { name = "importlib-metadata" },
-    { name = "langchain-core" },
-    { name = "langchain-nvidia-ai-endpoints" },
-    { name = "langchain-openai" },
-    { name = "langchain-postgres" },
-    { name = "mysql-connector-python" },
-    { name = "numpy" },
-    { name = "openai" },
-    { name = "oracledb" },
-    { name = "pandas" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "psycopg-pool" },
-    { name = "pure-sasl" },
-    { name = "purejks" },
-    { name = "pydantic" },
-    { name = "pyheavydb" },
-    { name = "pyhive", extra = ["hive-pure-sasl"] },
-    { name = "pyodbc" },
-    { name = "python-dotenv" },
-    { name = "python-multipart" },
-    { name = "pyyaml" },
-    { name = "regex" },
-    { name = "requests" },
-    { name = "snowflake-connector-python" },
-    { name = "sqlalchemy" },
-    { name = "sqlglot", extra = ["c"] },
-    { name = "thrift" },
-    { name = "thrift-sasl" },
-    { name = "tqdm" },
-    { name = "trino" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.optional-dependencies]
-kumo = [
-    { name = "kumo-relational-client", extra = ["relational"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-]
-release = [
-    { name = "ngcsdk" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", specifier = ">=1.19.1" },
-    { name = "azure-identity", specifier = ">=1.27.0" },
-    { name = "cryptography", specifier = ">=50.0.1" },
-    { name = "databricks-sql-connector", extras = ["pyarrow"], specifier = ">=4.4.0" },
-    { name = "duckdb", specifier = ">=1.5.5" },
-    { name = "fastapi", specifier = ">=0.141.1" },
-    { name = "google-cloud-bigquery", specifier = ">=3.30.0" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "hvac", specifier = ">=2.4.0" },
-    { name = "importlib-metadata", specifier = ">=8.7.1" },
-    { name = "kumo-relational-client", extras = ["relational"], marker = "extra == 'kumo'", specifier = ">=1.0.0,<2" },
-    { name = "langchain-core", specifier = ">=1.6.1" },
-    { name = "langchain-nvidia-ai-endpoints", specifier = ">=1.4.3" },
-    { name = "langchain-openai", specifier = ">=1.3.0" },
-    { name = "langchain-postgres", specifier = ">=0.0.17" },
-    { name = "mysql-connector-python", specifier = ">=26.7.0" },
-    { name = "numpy", specifier = ">=2.5.2" },
-    { name = "openai", specifier = ">=2.44.0,<3" },
-    { name = "oracledb", specifier = ">=26.1.0" },
-    { name = "pandas", specifier = ">=2.3.3,<3" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.4" },
-    { name = "psycopg-pool", specifier = ">=3.3.1" },
-    { name = "pure-sasl", specifier = ">=0.6.2" },
-    { name = "purejks", specifier = ">=1.0.0" },
-    { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "pyheavydb", specifier = ">=8.0.1.post1" },
-    { name = "pyhive", extras = ["hive-pure-sasl"], specifier = ">=0.7.0" },
-    { name = "pyodbc", specifier = ">=5.3.0" },
-    { name = "python-dotenv", specifier = ">=1.2.3" },
-    { name = "python-multipart", specifier = ">=0.0.32" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-    { name = "regex", specifier = ">=2026.7.19" },
-    { name = "requests", specifier = ">=2.34.2" },
-    { name = "snowflake-connector-python", specifier = ">=4.7.2" },
-    { name = "sqlalchemy", specifier = ">=2.0.52" },
-    { name = "sqlglot", extras = ["c"], specifier = ">=30.17.0" },
-    { name = "thrift", specifier = ">=0.24.0" },
-    { name = "thrift-sasl", specifier = ">=0.4.3" },
-    { name = "tqdm", specifier = ">=4.70.0" },
-    { name = "trino", specifier = ">=0.339.0" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.4" },
-]
-provides-extras = ["kumo", "fabric"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "ruff", specifier = ">=0.16.5" },
-]
-release = [
-    { name = "ngcsdk", specifier = ">=4.37.0" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-]
-
-[[package]]
 name = "azure-core"
 version = "1.41.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1919,6 +1801,124 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/fc/16/655b06b870d96de9f08b5539dba9e80002c675364f0eb31ab874aad9ad0b/purejks-1.0.0.tar.gz", hash = "sha256:f032fefec818f286093054f8b092cebb0b7c5f8ff69165647725917fa89cb01f", size = 27081, upload-time = "2026-09-23T13:26:39.919Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/29/6f/ae2634887c6d56eb89b22414e11cd4e61ca03cdbc837c7677883c46363f9/purejks-1.0.0-py3-none-any.whl", hash = "sha256:4933b871db11801b85528597b54ec9b04f4856125f6fd7a64dab163001cdeed3", size = 31366, upload-time = "2026-09-23T13:26:38.675Z" },
+]
+
+[[package]]
+name = "py-ontology"
+version = "1.4.0"
+source = { editable = "." }
+dependencies = [
+    { name = "alembic" },
+    { name = "azure-identity" },
+    { name = "cryptography" },
+    { name = "databricks-sql-connector", extra = ["pyarrow"] },
+    { name = "duckdb" },
+    { name = "fastapi" },
+    { name = "google-cloud-bigquery" },
+    { name = "httpx" },
+    { name = "hvac" },
+    { name = "importlib-metadata" },
+    { name = "langchain-core" },
+    { name = "langchain-nvidia-ai-endpoints" },
+    { name = "langchain-openai" },
+    { name = "langchain-postgres" },
+    { name = "mysql-connector-python" },
+    { name = "numpy" },
+    { name = "openai" },
+    { name = "oracledb" },
+    { name = "pandas" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
+    { name = "pure-sasl" },
+    { name = "purejks" },
+    { name = "pydantic" },
+    { name = "pyheavydb" },
+    { name = "pyhive", extra = ["hive-pure-sasl"] },
+    { name = "pyodbc" },
+    { name = "python-dotenv" },
+    { name = "python-multipart" },
+    { name = "pyyaml" },
+    { name = "regex" },
+    { name = "requests" },
+    { name = "snowflake-connector-python" },
+    { name = "sqlalchemy" },
+    { name = "sqlglot", extra = ["c"] },
+    { name = "thrift" },
+    { name = "thrift-sasl" },
+    { name = "tqdm" },
+    { name = "trino" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+kumo = [
+    { name = "kumo-relational-client", extra = ["relational"] },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+release = [
+    { name = "ngcsdk" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.19.1" },
+    { name = "azure-identity", specifier = ">=1.27.0" },
+    { name = "cryptography", specifier = ">=50.0.1" },
+    { name = "databricks-sql-connector", extras = ["pyarrow"], specifier = ">=4.4.0" },
+    { name = "duckdb", specifier = ">=1.5.5" },
+    { name = "fastapi", specifier = ">=0.141.1" },
+    { name = "google-cloud-bigquery", specifier = ">=3.30.0" },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "hvac", specifier = ">=2.4.0" },
+    { name = "importlib-metadata", specifier = ">=8.7.1" },
+    { name = "kumo-relational-client", extras = ["relational"], marker = "extra == 'kumo'", specifier = ">=1.0.0,<2" },
+    { name = "langchain-core", specifier = ">=1.6.1" },
+    { name = "langchain-nvidia-ai-endpoints", specifier = ">=1.4.3" },
+    { name = "langchain-openai", specifier = ">=1.3.0" },
+    { name = "langchain-postgres", specifier = ">=0.0.17" },
+    { name = "mysql-connector-python", specifier = ">=26.7.0" },
+    { name = "numpy", specifier = ">=2.5.2" },
+    { name = "openai", specifier = ">=2.44.0,<3" },
+    { name = "oracledb", specifier = ">=26.1.0" },
+    { name = "pandas", specifier = ">=2.3.3,<3" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.4" },
+    { name = "psycopg-pool", specifier = ">=3.3.1" },
+    { name = "pure-sasl", specifier = ">=0.6.2" },
+    { name = "purejks", specifier = ">=1.0.0" },
+    { name = "pydantic", specifier = ">=2.13.5" },
+    { name = "pyheavydb", specifier = ">=8.0.1.post1" },
+    { name = "pyhive", extras = ["hive-pure-sasl"], specifier = ">=0.7.0" },
+    { name = "pyodbc", specifier = ">=5.3.0" },
+    { name = "python-dotenv", specifier = ">=1.2.3" },
+    { name = "python-multipart", specifier = ">=0.0.32" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "regex", specifier = ">=2026.7.19" },
+    { name = "requests", specifier = ">=2.34.2" },
+    { name = "snowflake-connector-python", specifier = ">=4.7.2" },
+    { name = "sqlalchemy", specifier = ">=2.0.52" },
+    { name = "sqlglot", extras = ["c"], specifier = ">=30.17.0" },
+    { name = "thrift", specifier = ">=0.24.0" },
+    { name = "thrift-sasl", specifier = ">=0.4.3" },
+    { name = "tqdm", specifier = ">=4.70.0" },
+    { name = "trino", specifier = ">=0.339.0" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.4" },
+]
+provides-extras = ["kumo", "fabric"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=9.1.1" },
+    { name = "ruff", specifier = ">=0.16.5" },
+]
+release = [
+    { name = "ngcsdk", specifier = ">=4.37.0" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
 ]
 
 [[package]]
