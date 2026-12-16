@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Uploaded transcripts on Postgres: the row, its scope, and what a delete takes.
+"""Uploaded transcripts: the row, its scope, and what a delete takes.
 
 Concentrated on the places this module decides something a plain row does
 not.
@@ -22,13 +22,11 @@ connection stored on the row, and a connection held in Vault, which leaves the
 row's ``connection`` null and so looks exactly like a scope made for an
 upload -- as does a Vault that cannot be asked.
 
-Needs a migrated database and skips without one.
+Runs on a temporary SQLite catalog and, when configured, PostgreSQL.
 """
 
 from __future__ import annotations
 
-import logging
-import os
 import threading
 import uuid
 from collections.abc import Iterator
@@ -46,23 +44,18 @@ from auto_ontology.dal import conversation_uploads as dal  # noqa: E402
 from auto_ontology.dal import schema as s  # noqa: E402
 from auto_ontology.dal.session import store, write_transaction  # noqa: E402
 
-logger = logging.getLogger(__name__)
 
-
-@pytest.fixture(scope="module", autouse=True)
-def require_schema() -> None:
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM conversation_upload LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("The conversation_upload schema probe failed")
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 @pytest.fixture(autouse=True)
 def no_vault(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(dal, "has_secret", lambda _name: False)
+    def absent(_name):
+        if dal.is_local():
+            pytest.fail("Local uploads must never contact Vault")
+        return False
+
+    monkeypatch.setattr(dal, "has_secret", absent)
 
 
 @pytest.fixture
@@ -751,6 +744,7 @@ def test_a_database_with_a_stored_connection_is_kept(scope: str) -> None:
     assert _database_id(scope) is not None
 
 
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_a_database_whose_connection_is_in_vault_is_kept(
     scope: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -761,6 +755,7 @@ def test_a_database_whose_connection_is_in_vault_is_kept(
     assert _database_id(scope) is not None
 
 
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_a_database_is_kept_when_vault_cannot_be_asked(
     scope: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

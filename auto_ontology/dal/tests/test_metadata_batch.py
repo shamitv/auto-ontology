@@ -21,7 +21,6 @@ has nothing to say about it.
 
 from __future__ import annotations
 
-import os
 import uuid
 
 import pytest
@@ -35,14 +34,7 @@ from auto_ontology.dal.datasources import apply_metadata_batch  # noqa: E402
 from auto_ontology.dal.session import store  # noqa: E402
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM catalog_column LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 def _add(table, **values) -> str:

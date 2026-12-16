@@ -31,7 +31,6 @@ version of this file did exactly that. :func:`_rolled_back` contains them.
 
 from __future__ import annotations
 
-import os
 import uuid
 from contextlib import contextmanager
 
@@ -66,14 +65,7 @@ def _rolled_back():
         pass
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM term LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 class _StubVdb:
@@ -394,6 +386,7 @@ def test_delete_all_data_removes_the_semantic_rows_too(world) -> None:
     assert result.database_name == shop.name
 
 
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_the_result_reports_pgvector_rows_from_both_layers(world, stub_vdbs) -> None:
     _, make = world
     shop = make("shop")
@@ -410,6 +403,7 @@ def test_the_result_reports_pgvector_rows_from_both_layers(world, stub_vdbs) -> 
         assert stub_vdbs[factory].deleted_databases == [shop.name], factory
 
 
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_an_unscoped_reset_clears_both_collections(world, stub_vdbs) -> None:
     """`delete_all` rather than a per-database filter — a different call.
 

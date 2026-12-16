@@ -9,19 +9,14 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-import psycopg
 import pytest
 
 from dev_tools.fixtures.build_sqlite_fixtures import SQL_DIR
 
 
-@pytest.fixture(autouse=True)
-def no_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
-    def unexpected(*args: Any, **kwargs: Any) -> None:
-        pytest.fail("PostgreSQL connection attempted by the local application")
-
-    monkeypatch.setattr(psycopg, "connect", unexpected)
-    monkeypatch.setattr(psycopg.Connection, "connect", unexpected)
+@pytest.fixture(scope="module", autouse=True)
+def no_postgres(block_postgres) -> None:
+    """Guard the entire local suite, including startup before schema migration."""
 
 
 @pytest.fixture

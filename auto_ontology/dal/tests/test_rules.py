@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Rules on Postgres: the saved search, and the tags it applies.
+"""Rules: the saved search, and the tags it applies.
 
 Concentrated on the parts of a rule that are not a plain row.
 
@@ -45,12 +45,11 @@ it -- deleting it would leave that rule tagless -- or when the caller asked to
 keep the labels, which empties nothing in the first place. The system ``PII``
 tag is never taken, even emptied: ingest looks it up by name.
 
-Needs a migrated database and skips without one.
+Runs on a temporary SQLite catalog and, when configured, PostgreSQL.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 
 import pytest
@@ -80,14 +79,7 @@ from auto_ontology.dal.tags import (  # noqa: E402
 FILTERS = {"description": False, "synonyms": True, "objects": None}
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM rule__tag LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 @pytest.fixture

@@ -12,7 +12,6 @@ to each other.** It is a wrong answer that looks completely reasonable — a joi
 
 from __future__ import annotations
 
-import os
 from typing import Any
 import uuid
 
@@ -32,14 +31,7 @@ from auto_ontology.retrieval.text_to_sql.react.context import ToolContext  # noq
 from auto_ontology.semantic.constants import SEMANTIC_SOURCE  # noqa: E402
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM catalog_table LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 def _add(table, **values) -> str:

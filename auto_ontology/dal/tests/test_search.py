@@ -22,7 +22,6 @@ change quietly breaks:
 
 from __future__ import annotations
 
-import os
 import uuid
 from collections.abc import Iterator
 
@@ -43,14 +42,7 @@ from auto_ontology.semantic.constants import (  # noqa: E402
 ALL_TYPES = set(search.SEARCH_OBJECT_TYPES)
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM term LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 def _add(table, **values) -> str:
@@ -166,7 +158,7 @@ class World:
 
 
 @pytest.fixture(scope="module")
-def world() -> Iterator[World]:
+def world(catalog_store) -> Iterator[World]:
     """Build the fixture once, and take it back out again.
 
     Deleting the database cascades to its schema, table, columns and the
@@ -612,7 +604,7 @@ class DataWorld:
 
 
 @pytest.fixture(scope="module")
-def data_world() -> Iterator[DataWorld]:
+def data_world(catalog_store) -> Iterator[DataWorld]:
     with write_transaction():
         built = DataWorld()
     yield built

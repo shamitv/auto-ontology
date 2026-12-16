@@ -20,7 +20,6 @@ the schema expects, and `True` is a plausible one.
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -52,14 +51,7 @@ from auto_ontology.server.model_interchange.schemas import (  # noqa: E402
 from auto_ontology.semantic.constants import SEMANTIC_SOURCE  # noqa: E402
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM catalog_database LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 def _add(table, **values) -> str:
@@ -231,6 +223,7 @@ def _document(world: World):
     [("customer_id", True), ("missing_customer_id", False)],
     ids=["valid-control", "unresolved-column"],
 )
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_bound_import_does_not_publish_analysis_with_an_unresolved_column(
     world: World,
     monkeypatch: pytest.MonkeyPatch,
@@ -1033,6 +1026,7 @@ def test_replace_rolls_back_semantic_fk_changes_when_a_later_write_fails(
     assert _semantic_fk_pairs(world.customer_ref) == {(world.attribute, True)}
 
 
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_concurrent_replacements_do_not_merge_their_semantic_fks(world: World) -> None:
     target = _add_semantic_fk_target(world)
     first = _document(world)
@@ -2192,6 +2186,7 @@ def test_http_real_integrity_failure_rolls_back_and_redacts(world: World) -> Non
     assert aliases() == before_aliases
 
 
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_http_import_returns_503_while_publication_lock_is_held(world: World) -> None:
     import psycopg
 
@@ -2217,6 +2212,7 @@ def test_http_import_returns_503_while_publication_lock_is_held(world: World) ->
 
 
 @pytest.mark.parametrize("match", ["id", "imported_id"])
+@pytest.mark.parametrize("catalog_store", ["postgres"], indirect=True, scope="module")
 def test_wrong_parent_committed_after_preflight_is_not_reused(
     world: World, match: str
 ) -> None:

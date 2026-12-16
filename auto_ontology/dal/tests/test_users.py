@@ -14,12 +14,11 @@ in aggregate. The rules are asymmetric and easy to get subtly wrong:
   that schema's other tables, which is the case a transitive implementation
   would silently get wrong.
 
-Needs a migrated database and skips without one.
+Runs on a temporary SQLite catalog and, when configured, PostgreSQL.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 
 import pytest
@@ -35,14 +34,7 @@ from auto_ontology.dal.users import (  # noqa: E402
 )
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM zone_target LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 @pytest.fixture

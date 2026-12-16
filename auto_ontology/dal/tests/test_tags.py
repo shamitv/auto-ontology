@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tag CRUD on Postgres, and the objects a tag labels.
+"""Tag CRUD, and the objects a tag labels.
 
 Concentrated on the two parts of a tag that are not a plain row.
 
@@ -42,12 +42,11 @@ labels — hands them to whoever wrote the rule instead, read from the rule rath
 than from whoever is deleting it. They are that person's own labels from then
 on, which is why the next identical rule does not adopt them either.
 
-Needs a migrated database and skips without one.
+Runs on a temporary SQLite catalog and, when configured, PostgreSQL.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import datetime, timezone
 
@@ -99,14 +98,7 @@ from auto_ontology.dal.tags import (  # noqa: E402
 )
 
 
-@pytest.fixture(scope="module", autouse=True)
-def require_schema():
-    if not os.environ.get("POSTGRES_USER"):
-        pytest.skip("POSTGRES_* not set")
-    try:
-        store().query_read("SELECT 1 FROM tag_target LIMIT 1")
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"auto_ontology schema unavailable (alembic upgrade head): {exc}")
+pytestmark = pytest.mark.usefixtures("catalog_store")
 
 
 @pytest.fixture
