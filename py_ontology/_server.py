@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Development listener. The legacy backend trusts a private gateway and must stay separate."""
+
+from __future__ import annotations
+
+import asyncio
+import errno
+import json
+import socket
+import sys
+from importlib.resources import files
+from typing import Any
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+
+from py_ontology import __version__
+from py_ontology._instance import instance_lock
+from py_ontology.config import load_settings
+from py_ontology.service import QUERY_UNAVAILABLE
+
+
+def create_app() -> FastAPI:
+    """Keep the development API independent of database and model clients."""
+    app = FastAPI(title="Py-Ontology", version=__version__)
+    page = (files("py_ontology") / "static" / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def index() -> str:
+        return page.replace("{{version}}", __version__)
+
+    @app.get("/api/health/live")
+    def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/health")
+    def health() -> dict[str, str | bool]:
+        return {
+            "status": "ok",
+            "version": __version__,
+            "queryable": False,
+            "detail": QUERY_UNAVAILABLE,
+        }
+
+    @app.get("/api/version")
+    def version() -> dict[str, str]:
+        return {"version": __version__}
+
+    return app
+
+
+def _send(channel: socket.socket, **message: Any) -> None:
+    channel.sendall(json.dumps(message).encode() + b"\n")
+
+
+class _Server(uvicorn.Server):
+    """Report readiness only after Uvicorn has started the listener."""
+
+    def __init__(
+        self, config: uvicorn.Config, control: socket.socket, port: int
+    ) -> None:
+        super().__init__(config)
+        self.control = control
+        self.port = port
+
+    async def main_loop(self) -> None:
+        loop = asyncio.get_running_loop()
+
+        def parent_closed() -> None:
+            # EOF also handles a parent killed without a chance to call stop().
+            loop.remove_reader(self.control)
+            self.should_exit = True
+
+        loop.add_reader(self.control, parent_closed)
+        try:
+            _send(self.control, port=self.port)
+            await super().main_loop()
+        finally:
+            loop.remove_reader(self.control)
+
+
+def main(control: socket.socket) -> int:
+    with control.makefile("rb") as reader:
+        payload = reader.readline()
+    if not payload:
+        return 1
+    settings = load_settings(environ={}, **json.loads(payload))
+    family = socket.AF_INET6 if ":" in settings.host else socket.AF_INET
+    try:
+        with (
+            instance_lock(settings.data_dir),
+            socket.create_server(
+                (settings.host, settings.port), family=family
+            ) as listener,
+        ):
+            config = uvicorn.Config(
+                create_app(),
+                log_level=settings.log_level.lower(),
+                access_log=False,
+                proxy_headers=False,
+                timeout_graceful_shutdown=3,
+            )
+            _Server(config, control, listener.getsockname()[1]).run(sockets=[listener])
+    except (OSError, RuntimeError) as error:
+        message = str(error)
+        if isinstance(error, OSError) and error.errno == errno.EADDRINUSE:
+            message = f"Port {settings.port} is already in use"
+        try:
+            _send(control, error=message)
+        except OSError:
+            pass  # The parent cancelled startup.
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    with socket.socket(fileno=int(sys.argv[1])) as channel:
+        raise SystemExit(main(channel))
