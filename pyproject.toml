@@ -86,6 +86,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
+# Editable installs import directly from this checkout. Only built wheels
+# relocate the legacy Alembic tree under the package.
+dev-mode-dirs = ["."]
 only-include = ["auto_ontology", "py_ontology", "alembic"]
 exclude = ["**/tests/**"]
 
