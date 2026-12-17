@@ -16,6 +16,7 @@ from auto_ontology.dal.application import acronyms, prompts
 from auto_ontology.dal.application import configurations as config
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra import feature_flags as flags
+from py_ontology.web import responses as out
 from py_ontology.web.signin import Input
 
 router = APIRouter()
@@ -135,7 +136,7 @@ def _acronym(stmt: Any) -> dict[str, Any]:
         raise HTTPException(409, "Acronym already exists") from None
 
 
-@router.get("/acronyms")
+@router.get("/acronyms", response_model=list[out.Acronym] | dict[str, bool])
 def list_acronyms(name: str | None = None) -> list[dict[str, Any]] | dict[str, bool]:
     if name and name.strip():
         return {
@@ -150,12 +151,12 @@ def list_acronyms(name: str | None = None) -> list[dict[str, Any]] | dict[str, b
     )
 
 
-@router.post("/acronyms", status_code=201)
+@router.post("/acronyms", status_code=201, response_model=out.Acronym)
 def create_acronym(body: Acronym) -> dict[str, Any]:
     return _acronym(acronyms.insert().values(**body.model_dump()))
 
 
-@router.patch("/acronyms/{id}")
+@router.patch("/acronyms/{id}", response_model=out.Acronym)
 def update_acronym(id: str, body: AcronymPatch) -> dict[str, Any]:
     return _acronym(
         acronyms.update()
@@ -170,12 +171,12 @@ def delete_acronym(id: str) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/custom-prompts")
+@router.get("/custom-prompts", response_model=list[out.Prompt])
 def list_prompts() -> list[dict[str, Any]]:
     return store().query_read(select(prompts).order_by(prompts.c.id))
 
 
-@router.post("/custom-prompts", status_code=201)
+@router.post("/custom-prompts", status_code=201, response_model=out.Prompt)
 def create_prompt(body: Prompt) -> dict[str, Any]:
     return _one(
         store().query_write(
@@ -184,12 +185,12 @@ def create_prompt(body: Prompt) -> dict[str, Any]:
     )
 
 
-@router.get("/custom-prompts/{id}")
+@router.get("/custom-prompts/{id}", response_model=out.Prompt)
 def get_prompt(id: str) -> dict[str, Any]:
     return _one(store().query_read(select(prompts).where(prompts.c.id == id)))
 
 
-@router.patch("/custom-prompts/{id}")
+@router.patch("/custom-prompts/{id}", response_model=out.Prompt)
 def update_prompt(id: str, body: Prompt) -> dict[str, Any]:
     if "content" not in body.model_fields_set:
         raise HTTPException(400, "Provide content")

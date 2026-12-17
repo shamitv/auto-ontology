@@ -21,6 +21,7 @@ from auto_ontology.dal.application import (
     users,
 )
 from auto_ontology.dal.session import store, write_transaction
+from py_ontology.web import responses as out
 from py_ontology.web.authors import photo_url
 from py_ontology.web.signin import Input
 
@@ -61,7 +62,7 @@ def _one(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return rows[0]
 
 
-@router.get("/conversations")
+@router.get("/conversations", response_model=list[out.Conversation])
 def conversations(request: Request) -> list[dict[str, Any]]:
     return store().query_read(
         select(chats)
@@ -70,7 +71,7 @@ def conversations(request: Request) -> list[dict[str, Any]]:
     )
 
 
-@router.post("/conversations", status_code=201)
+@router.post("/conversations", status_code=201, response_model=out.Conversation)
 def create_chat(request: Request, body: Create) -> dict[str, Any]:
     now = datetime.now(UTC)
     return _one(
@@ -87,7 +88,7 @@ def create_chat(request: Request, body: Create) -> dict[str, Any]:
     )
 
 
-@router.get("/conversations/{id}")
+@router.get("/conversations/{id}", response_model=out.Transcript)
 def get_chat(request: Request, id: UUID) -> dict[str, Any]:
     chat = _one(store().query_read(select(chats).where(_owned(request, id))))
     turns = store().query_read(
@@ -99,7 +100,7 @@ def get_chat(request: Request, id: UUID) -> dict[str, Any]:
     return {**chat, "messages": turns}
 
 
-@router.patch("/conversations/{id}")
+@router.patch("/conversations/{id}", response_model=out.Conversation)
 def rename_chat(request: Request, id: UUID, body: Title) -> dict[str, Any]:
     return _one(
         store().query_write(
@@ -121,7 +122,7 @@ def delete_chat(request: Request, id: UUID) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/conversations/{id}/messages", status_code=201)
+@router.post("/conversations/{id}/messages", status_code=201, response_model=out.Turn)
 def append_message(request: Request, id: UUID, body: Message) -> dict[str, Any]:
     with write_transaction():
         now = datetime.now(UTC)
@@ -142,7 +143,7 @@ def append_message(request: Request, id: UUID, body: Message) -> dict[str, Any]:
         )
 
 
-@router.get("/analytics")
+@router.get("/analytics", response_model=out.Report)
 def analytics(
     skip: int = Query(0, ge=0), limit: int | None = Query(None, ge=0)
 ) -> dict[str, Any]:

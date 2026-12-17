@@ -18,6 +18,7 @@ from auto_ontology.dal.application import invitations as tickets
 from auto_ontology.dal.application import users
 from auto_ontology.dal.session import store, write_transaction
 from py_ontology.web import accounts
+from py_ontology.web import responses as out
 from py_ontology.web.signin import Input
 
 router = APIRouter()
@@ -90,7 +91,7 @@ def _create(email: str, name: str, encoded: str, role: Role) -> dict[str, Any]:
     return accounts.public_user(row)
 
 
-@router.get("/users")
+@router.get("/users", response_model=dict[str, list[out.Account]])
 def directory() -> dict[str, Any]:
     return {
         "users": [
@@ -100,7 +101,7 @@ def directory() -> dict[str, Any]:
     }
 
 
-@router.post("/users", status_code=201)
+@router.post("/users", status_code=201, response_model=out.Account)
 def create(body: Create) -> dict[str, Any]:
     return _create(
         _email(body.email), body.name, accounts.hash_password(body.password), body.role
@@ -118,7 +119,7 @@ def _protect_last_admin() -> None:
         raise HTTPException(409, "Cannot remove the last active administrator")
 
 
-@router.patch("/users/{user_id}")
+@router.patch("/users/{user_id}", response_model=out.Account)
 def update(user_id: str, body: AccountUpdate) -> dict[str, Any]:
     changes = body.model_dump(exclude_none=True)
     if not changes:
@@ -170,7 +171,7 @@ def _raster(value: str) -> tuple[str, bytes]:
     raise HTTPException(400, "Expected a raster profile image")
 
 
-@router.patch("/auth/profile")
+@router.patch("/auth/profile", response_model=out.Account)
 def profile(body: Profile, request: Request) -> dict[str, Any]:
     values = body.model_dump(exclude_unset=True)
     if "name" in values and not (body.name or "").strip():
@@ -192,7 +193,18 @@ def profile(body: Profile, request: Request) -> dict[str, Any]:
         return accounts.public_user(row)
 
 
-@router.get("/users/{user_id}/photo")
+@router.get(
+    "/users/{user_id}/photo",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}}
+                for media in ("image/png", "image/jpeg", "image/gif", "image/webp")
+            }
+        }
+    },
+)
 def photo(user_id: str) -> Response:
     image = _get(user_id)["image"]
     if not image:
@@ -246,7 +258,7 @@ def _issue(request: Request, email: str, target: str | None = None) -> dict[str,
     }
 
 
-@router.get("/invitations")
+@router.get("/invitations", response_model=dict[str, list[out.PendingInvitation]])
 def pending() -> dict[str, Any]:
     fields = [
         tickets.c.id,
@@ -265,7 +277,7 @@ def pending() -> dict[str, Any]:
     }
 
 
-@router.post("/invitations", status_code=201)
+@router.post("/invitations", status_code=201, response_model=out.InvitationLink)
 def invite(body: Invitation, request: Request) -> dict[str, Any]:
     email = _email(body.email)
     with write_transaction():
@@ -274,7 +286,7 @@ def invite(body: Invitation, request: Request) -> dict[str, Any]:
         return _issue(request, email)
 
 
-@router.post("/invitations/reset", status_code=201)
+@router.post("/invitations/reset", status_code=201, response_model=out.InvitationLink)
 def reset(body: Reset, request: Request) -> dict[str, Any]:
     with write_transaction():
         target = _get(body.userId)

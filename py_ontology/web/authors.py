@@ -14,7 +14,6 @@ from auto_ontology.dal.application import users
 from auto_ontology.dal.session import store
 from auto_ontology.server.users.permissions import permissions_for_role
 
-
 FIELDS = ("created_by", "modified_by", "tagged_by", "uploaded_by")
 ENRICH = {
     "GET /api/owners",

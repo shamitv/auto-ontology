@@ -14,6 +14,7 @@ from sqlalchemy import select
 from auto_ontology.dal.application import sessions, tokens
 from auto_ontology.dal.session import store
 from auto_ontology.server.users.permissions import permissions_for_role
+from py_ontology.web import responses as out
 from py_ontology.web.accounts import SESSION_AGE, authenticate, digest
 from py_ontology.web.security import COOKIE, csrf
 
@@ -41,7 +42,7 @@ def info(user: dict[str, Any], secret: str) -> dict[str, Any]:
     return {"user": user, "permissions": permissions, "csrf_token": csrf(secret)}
 
 
-@router.post("/auth/sign-in/email")
+@router.post("/auth/sign-in/email", response_model=out.Session)
 def login(body: Credentials, request: Request, response: Response) -> dict[str, Any]:
     email = body.email.strip().lower()
     request.app.state.throttle.check(email)
@@ -57,7 +58,7 @@ def login(body: Credentials, request: Request, response: Response) -> dict[str, 
     return info(user, secret)
 
 
-@router.get("/auth/session")
+@router.get("/auth/session", response_model=out.Session)
 def session(request: Request) -> dict[str, Any]:
     return info(request.state.account, request.cookies[COOKIE])
 
@@ -88,7 +89,7 @@ def summary(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.get("/api-tokens")
+@router.get("/api-tokens", response_model=list[out.TokenInfo])
 def list_keys(request: Request) -> list[dict[str, Any]]:
     return [
         summary(row)
@@ -102,7 +103,7 @@ def list_keys(request: Request) -> list[dict[str, Any]]:
     ]
 
 
-@router.post("/api-tokens", status_code=201)
+@router.post("/api-tokens", status_code=201, response_model=out.IssuedToken)
 def create_key(body: NewToken, request: Request) -> dict[str, Any]:
     if not body.name.strip():
         raise HTTPException(400, "A token name is required")
