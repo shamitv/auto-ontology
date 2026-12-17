@@ -6,22 +6,21 @@
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
 import pytest
-
-from auto_ontology.utils import embedding
-from auto_ontology.vdb import get_data_vdb
-from auto_ontology.vdb.profile import ReindexRequired
-from auto_ontology.vdb.reindex import rebuild, status
-from py_ontology import ModelEndpoint
-from py_ontology._storage import open_storage
-
 from sqlalchemy import select
 
 from auto_ontology.conversations.ingest import ingest_conversation
 from auto_ontology.conversations.model import Conversation, Turn
-from auto_ontology.dal import schema as s, session
-from auto_ontology.vdb import COLLECTIONS
+from auto_ontology.dal import schema as s
+from auto_ontology.dal import session
+from auto_ontology.utils import embedding
+from auto_ontology.vdb import COLLECTIONS, get_data_vdb
 from auto_ontology.vdb.documents import documents
+from auto_ontology.vdb.profile import ReindexRequired
+from auto_ontology.vdb.reindex import rebuild, status
+from py_ontology import ModelEndpoint
+from py_ontology._storage import open_storage
 
 
 def transcript() -> None:
@@ -56,7 +55,12 @@ def transcript() -> None:
     )
 
 
-def test_inputs(full_catalog: dict[str, str]) -> None:
+def test_all_collections(
+    full_catalog: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.vdb.runtime import configure
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
     transcript()
     inputs = list(documents({"pagila", "chinook", "memory", ""}, set(COLLECTIONS)))
     counts = Counter(key for key, _ in inputs)
@@ -72,6 +76,14 @@ def test_inputs(full_catalog: dict[str, str]) -> None:
         (r["metadata"]["database_name"] or "") == "pagila"
         for _, r in documents({"pagila"}, set(COLLECTIONS))
     )
+    with configure(ModelEndpoint("https://example.org/v1", "one")):
+        assert rebuild() == len(inputs)
+        assert rebuild() == 0
+        entries = status()
+        assert {entry.collection for entry in entries} == set(COLLECTIONS)
+        assert {entry.state for entry in entries} == {"ready"}
+        assert all(entry.completed == entry.total for entry in entries)
+        assert sum(entry.completed for entry in entries) == len(inputs)
 
 
 def fake(
