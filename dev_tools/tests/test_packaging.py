@@ -48,6 +48,7 @@ def test_wheel_carries_runtime_resources(tmp_path: Path, built_wheel: Path) -> N
             "auto_ontology/_vendor/ossie/LICENSE",
             "auto_ontology/_vendor/ossie/NOTICE",
             "py_ontology/static/index.html",
+            "py_ontology/web/permissions.json",
             "auto_ontology/dal/migrations_sqlite/env.py",
             "auto_ontology/dal/migrations_sqlite/versions/local_001_catalog.sql",
             "auto_ontology/dal/migrations_sqlite/versions/local_002_application.sql",
@@ -66,7 +67,7 @@ def test_wheel_carries_runtime_resources(tmp_path: Path, built_wheel: Path) -> N
         == ScriptDirectory(str(ROOT / "alembic")).get_heads()
     )
 
-    source = (ROOT / "frontend" / "auth" / "access.json").read_bytes()
+    source = (ROOT / PERMISSION_RESOURCE).read_bytes()
     assert packaged == source
 
 

@@ -57,7 +57,7 @@ def test_public_access_is_explicit() -> None:
         ("post", "/api/invitations/{}/accept"),
         ("get", "/api/sso-providers"),
     }
-    roles = json.loads((ROOT / "frontend/auth/access.json").read_text())
+    roles = json.loads((ROOT / "auto_ontology/server/users/access.json").read_text())
     for role, resources in roles.items():
         assert set(permissions_for_role(role)) == {
             f"{resource}:{action}"

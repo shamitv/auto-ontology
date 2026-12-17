@@ -48,7 +48,7 @@ API token and pass it through FastAPI dependencies to service and storage
 operations. Never use a caller-supplied identity header to authorize or
 attribute work.
 
-- Port the [role matrix](../../../frontend/auth/access.json) and the
+- Port the [role matrix](../../../auto_ontology/server/users/access.json) and the
   operation permissions in the [public contract](../../openapi/auto-ontology-api.json).
   Require an explicit permission or an explicit public designation on each
   operation. Deny unmapped requests. Keep admin, viewer and last-admin rules.

@@ -62,11 +62,11 @@ def test_builtin_account_permissions_are_not_on_a_group() -> None:
     )
 
 
-def test_packaged_resource_matches_the_frontend_source() -> None:
+def test_legacy_frontend_mirrors_the_packaged_grants() -> None:
     source = ROOT / "frontend" / "auth" / "access.json"
     packaged = ROOT / "auto_ontology" / "server" / "users" / "access.json"
     assert packaged.read_bytes() == source.read_bytes(), (
-        "Regenerate the packaged permission resource with: "
+        "Refresh the frontend copy with "
         "uv run python -m dev_tools.generate_permission_resource"
     )
 

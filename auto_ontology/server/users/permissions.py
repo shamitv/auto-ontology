@@ -8,9 +8,8 @@ Illumex asks Frontegg which permissions each of a group's roles grants, then
 returns that set on the group. There is no Frontegg here. A group carries one
 of the two roles an account already has, and this module is the expansion.
 
-The lists are generated into this package from ``frontend/auth/access.json``,
-which the Next.js auth layer imports directly, so a group's ``permissions``
-and an account's role describe one vocabulary. Better Auth's built-in
+The packaged access.json defines the grants for both the standalone
+application and the legacy Next.js mirror. The
 ``user`` and ``session`` statements are not in the file: those govern account
 administration, which stays on the account's own role and is not something a
 group grants.

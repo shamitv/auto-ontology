@@ -2,10 +2,9 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Copy the shared permission grants into the Python package.
+"""Mirror packaged role grants into the legacy Next.js deployment.
 
-``frontend/auth/access.json`` is the source of truth. The generated package
-resource makes an installed wheel self-contained:
+Edit auto_ontology/server/users/access.json and run
 
     uv run python -m dev_tools.generate_permission_resource
 """
@@ -15,8 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "frontend" / "auth" / "access.json"
-TARGET = ROOT / "auto_ontology" / "server" / "users" / "access.json"
+SOURCE = ROOT / "auto_ontology" / "server" / "users" / "access.json"
+TARGET = ROOT / "frontend" / "auth" / "access.json"
 
 
 def generate() -> None:
