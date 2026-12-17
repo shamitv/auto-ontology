@@ -454,3 +454,74 @@ def test_author_enrichment_and_upload(
         == 403
     )
     upload.assert_called_once()
+
+
+def test_token_rechecks_owner_and_expiry(client: TestClient) -> None:
+    from auto_ontology.dal.application import tokens
+    from datetime import datetime, UTC
+
+    login(client)
+    uid = client.post(
+        "/api/users",
+        json={
+            "email": "second@example.org",
+            "password": PASSWORD,
+            "name": "Second",
+            "role": "admin",
+        },
+    ).json()["id"]
+    with TestClient(client.app) as other:
+        login(other, "second@example.org")
+        issued = other.post(
+            "/api/api-tokens", json={"name": "tool", "expires_in_days": 1}
+        ).json()
+        key = issued["token"]
+        headers = {"authorization": "Bearer " + key}
+        assert client.get("/api/groups", headers=headers).status_code == 200
+        assert client.get("/api/users", headers=headers).status_code == 403
+        assert client.delete("/api/api-tokens/" + issued["id"]).status_code == 404
+        assert (
+            client.patch("/api/users/" + uid, json={"role": "viewer"}).status_code
+            == 200
+        )
+        assert client.get("/api/groups", headers=headers).status_code == 403
+        assert client.get("/api/datasources/dbs", headers=headers).status_code == 200
+        assert other.get("/api/groups").status_code == 403
+        store().query_write(tokens.update().values(expires_at=datetime.now(UTC)))
+        assert client.get("/api/datasources/dbs", headers=headers).status_code == 401
+        assert key not in str(store().query_read(select(tokens)))
+
+
+def test_credentials_and_private_failures(client: TestClient) -> None:
+    login(client)
+    secret = "other user password"
+    response = client.post(
+        "/api/auth/change-password",
+        json={"password": secret, "current_password": "wrong"},
+    )
+    assert response.status_code == 403 and secret not in response.text
+    assert (
+        client.post(
+            "/api/auth/change-password",
+            json={"password": secret, "current_password": PASSWORD},
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/auth/session").status_code == 401
+    login(client, OWNER, secret)
+    bad = client.post("/api/auth/sign-in/email", json={"password": secret})
+    assert bad.status_code == 422 and secret not in bad.text
+    assert (
+        client.post("/api/auth/sign-out", headers={"origin": "null"}).status_code == 403
+    )
+    assert (
+        client.post("/api/auth/sign-out", headers={"X-CSRF-Token": "wrong"}).status_code
+        == 403
+    )
+    assert client.get("/api/auth/session").status_code == 200
+    assert (
+        client.get(
+            "/api/health", headers={"origin": "https://malicious.invalid"}
+        ).status_code
+        == 403
+    )
