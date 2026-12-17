@@ -7,7 +7,7 @@ import json
 import sqlite3
 import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Thread
+from threading import Event, Thread
 from contextlib import closing
 import sys
 from importlib.metadata import version
@@ -25,6 +25,9 @@ from auto_ontology.server.users.permissions import permissions_for_role
 
 
 class _Endpoint(BaseHTTPRequestHandler):
+    last_batch = Event()
+    proceed = Event()
+
     def log_message(self, format: str, *args: object) -> None:
         pass
 
@@ -33,6 +36,15 @@ class _Endpoint(BaseHTTPRequestHandler):
         assert not self.headers.get("Authorization")
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert request["model"] == "wheel-fixture"
+        # Pause the final request until the first process has been stopped.
+        if (
+            len(request["input"]) == 1
+            and "question: Author?" in request["input"][0]
+            and not self.proceed.is_set()
+        ):
+            self.last_batch.set()
+            self.proceed.wait(timeout=15)
+            return
         vectors = [
             {"index": i, "embedding": [3.0, 4.0]}
             for i, _ in enumerate(request["input"])
@@ -52,14 +64,20 @@ def _check_reindex(directory: Path) -> None:
         session.store().query_write(
             s.catalog_database.insert().values(id="db", name="memory")
         )
+        # One complete batch and one outstanding turn when interrupted.
         session.store().query_write(
             s.conversation.insert().values(
-                database_id="db",
-                conversation_id="chat",
-                source="chat",
-                question="Author?",
-                answer="Ada",
-                turn_index=0,
+                [
+                    dict(
+                        database_id="db",
+                        conversation_id="chat",
+                        source="chat",
+                        question="Author?",
+                        answer="Ada",
+                        turn_index=i,
+                    )
+                    for i in range(33)
+                ]
             )
         )
     config = directory / "ontology.toml"
@@ -78,9 +96,25 @@ def _check_reindex(directory: Path) -> None:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            assert "Published 1 vectors" in subprocess.check_output(
-                command, text=True, timeout=20
+            with subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            ) as process:
+                try:
+                    assert _Endpoint.last_batch.wait(timeout=20), "No final batch"
+                    process.terminate()
+                    progress, errors = process.communicate(timeout=10)
+                    assert process.returncode == 130, errors
+                    assert "32/33  building" in progress
+                finally:
+                    _Endpoint.proceed.set()
+                    if process.poll() is None:
+                        process.kill()
+            assert "32/33  interrupted" in subprocess.check_output(
+                command + ["--status"], text=True, timeout=10
             )
+            resumed = subprocess.check_output(command, text=True, timeout=20)
+            assert "32/33  building" in resumed.splitlines()[0]
+            assert "Published 33 vectors" in resumed
             with open_storage(
                 directory,
                 py_ontology.ModelEndpoint(
@@ -91,7 +125,7 @@ def _check_reindex(directory: Path) -> None:
         finally:
             server.shutdown()
             thread.join()
-    assert "1/1  ready" in subprocess.check_output(
+    assert "33/33  ready" in subprocess.check_output(
         command + ["--status"], text=True, timeout=10
     )
 
