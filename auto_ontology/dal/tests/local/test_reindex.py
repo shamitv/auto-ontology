@@ -191,3 +191,38 @@ def test_reset_before_publication(
     with open_storage(tmp_path):
         assert "memory" not in sources()
         assert status() == []
+
+
+def test_live_turns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.conversations.ingest import run_conversation_ingest
+    from auto_ontology.retrieval.conversation.search import search_turns
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        chat = Conversation("chat", (Turn("What?", "A report", 0),), source="chat")
+        assert run_conversation_ingest(chat, database_name="memory") == 1
+        assert (
+            search_turns("what", database_name="memory", vector=[1, 0])[0].answer
+            == "A report"
+        )
+        assert not search_turns("what", database_name="elsewhere", vector=[1, 0])
+
+
+def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.conversations.semantic import pipeline
+    from auto_ontology.vdb import get_one_hop_path_vdb
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        args = dict(database_name="memory", conversation_id="chat")
+        nodes = pipeline.semantic_store.fetch_nodes(**args)
+        assert pipeline._embed(stored=nodes, reset=True, **args) == 2
+        assert pipeline._embed_paths(reset=True, **args) == 1
+
+        # An invalid replacement must roll back the preceding delete.
+        monkeypatch.setattr(embedding, "embed_texts", lambda *args: [[1, 0, 0]])
+        assert pipeline._embed_paths(reset=True, **args) is None
+        (hits,) = get_one_hop_path_vdb().retrieval([[1, 0]], where=args)
+        assert len(hits) == 1
+        assert hits[0]["metadata"]["role"] == "wrote"

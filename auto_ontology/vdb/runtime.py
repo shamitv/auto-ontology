@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Lock
 from typing import TYPE_CHECKING
@@ -14,6 +14,7 @@ from auto_ontology.dal import session
 
 if TYPE_CHECKING:
     from auto_ontology.utils.embedding import EmbedParams
+    from auto_ontology.vdb.base import VectorStore
     from auto_ontology.vdb.profile import Profile
     from py_ontology.config import ModelEndpoint
 
@@ -61,3 +62,15 @@ def current_profile() -> Profile:
         if _profile is None:
             _profile = probe(params)
         return _profile
+
+
+def local_writer(factory: Callable[[], VectorStore]) -> VectorStore | None:
+    """Capture reset versions and probe before a transactional replacement.
+
+    Legacy writers open their separate connection lazily after embedding.
+    """
+    if not session.is_local():
+        return None
+    writer = factory()
+    current_profile()
+    return writer

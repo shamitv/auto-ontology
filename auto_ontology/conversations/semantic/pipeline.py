@@ -64,7 +64,8 @@ from auto_ontology.conversations.semantic.windows import (
 )
 from auto_ontology.conversations.store import fetch_turns
 from auto_ontology.dal.conversation_uploads import BuildSupersededError
-from auto_ontology.dal.session import write_transaction
+from auto_ontology.dal.session import is_local, write_transaction
+from auto_ontology.vdb.runtime import local_writer
 
 logger = logging.getLogger(__name__)
 
@@ -85,16 +86,14 @@ def _held(still_ours: StillOurs | None, conversation_id: str) -> Iterator[None]:
     """A transaction that asks *still_ours* before the writes inside it.
 
     The answer holds until the block ends: the transaction keeps the claim
-    locked, so it cannot move while the writes run -- the vector store's
-    included, though they are on connections of their own.
-
-    No transaction without anyone to ask: the writes are as they were.
+    locked, so it cannot move while the writes run. Local vector resets
+    and replacement writes share this transaction even without a claim.
     """
-    if still_ours is None:
+    if still_ours is None and not is_local():
         yield
         return
     with write_transaction():
-        if not still_ours():
+        if still_ours is not None and not still_ours():
             raise BuildSupersededError(
                 f"The build of conversation {conversation_id!r} was taken over, "
                 "deleted or reset while it ran; it stopped before writing more."
@@ -1189,6 +1188,7 @@ def _embed(
 
     texts = [node_text(row["name"], row["description"]) for row in stored]
     try:
+        vdb = local_writer(get_conversation_semantic_vdb)
         missing = [i for i, row in enumerate(stored) if not row.get("vector")]
         if missing:
             fresh = embed_texts(
@@ -1212,7 +1212,8 @@ def _embed(
                 conversation_id,
             )
             return None
-        vdb = get_conversation_semantic_vdb()
+        if vdb is None:
+            vdb = get_conversation_semantic_vdb()
         with _held(still_ours, conversation_id):
             if reset:
                 vdb.delete_by_conversation(database_name, conversation_id)
@@ -1271,6 +1272,7 @@ def _embed_paths(
                 still_ours=still_ours,
             )
 
+        vdb = local_writer(get_one_hop_path_vdb)
         vectors = embed_texts(
             [row["text"] for row in rows], get_embed_params(), "passage"
         )
@@ -1289,7 +1291,8 @@ def _embed_paths(
                 conversation_id,
             )
             return None
-        vdb = get_one_hop_path_vdb()
+        if vdb is None:
+            vdb = get_one_hop_path_vdb()
         with _held(still_ours, conversation_id):
             if reset:
                 vdb.delete_by_conversation(database_name, conversation_id)

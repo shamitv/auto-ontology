@@ -42,6 +42,7 @@ from auto_ontology.utils import get_embed_params
 from auto_ontology.utils.embedding import batch_embed_chunks
 from auto_ontology.vdb import get_conversation_vdb
 from auto_ontology.vdb.records import to_vdb_records
+from auto_ontology.vdb.runtime import local_writer
 
 logger = logging.getLogger(__name__)
 
@@ -250,10 +251,10 @@ def run_conversation_ingest(
         database_name,
     )
 
+    vdb = local_writer(get_conversation_vdb)
     turns_df = ingest_conversation(conversation, database_name=database_name)
     embed_rows = ConversationEmbeddingRowsOp(database_name=database_name)(turns_df)
 
-    vdb = get_conversation_vdb() if is_local() else None
     rows_written = 0
     for chunk in batch_embed_chunks(
         embed_rows, get_embed_params(), label=database_name
