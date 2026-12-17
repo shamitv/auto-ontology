@@ -8,6 +8,7 @@ import select
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -79,3 +80,27 @@ def test_cli_reports_startup_errors_without_printing_secrets(tmp_path):
     assert "loopback" in result.stderr
     assert "Traceback" not in result.stderr
     assert "private-password" not in result.stderr
+
+
+def test_reindex_ownership_and_configuration(tmp_path: Path) -> None:
+    from py_ontology._storage import open_storage
+
+    directory = tmp_path / "private"
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*COMMAND, "reindex", "--data-dir", str(directory), *args],
+            capture_output=True,
+            text=True,
+            env={"PATH": os.environ["PATH"]},
+            timeout=20,
+        )
+
+    assert "No existing" in run("--status").stderr
+    assert not directory.exists()
+    with instance_lock(directory), open_storage(directory):
+        assert "Another instance" in run("--status").stderr
+    assert "No vector generations" in run("--status").stdout
+    assert "EMBED_ENDPOINT" in run().stderr
+    assert run("--status", "--force").returncode == 2
+    assert "Unknown catalog" in run("--status", "--database", "other").stderr

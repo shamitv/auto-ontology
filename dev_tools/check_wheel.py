@@ -5,6 +5,9 @@
 
 import json
 import sqlite3
+import subprocess
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 from contextlib import closing
 import sys
 from importlib.metadata import version
@@ -18,6 +21,78 @@ from auto_ontology.dal.schema_version import head_revision
 from auto_ontology.infra.feature_flags import load_registry
 from auto_ontology.semantic.domain import load_system_prompt
 from auto_ontology.server.users.permissions import permissions_for_role
+
+
+class _Endpoint(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def do_POST(self) -> None:
+        assert self.path == "/v1/embeddings"
+        assert not self.headers.get("Authorization")
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert request["model"] == "wheel-fixture"
+        vectors = [
+            {"index": i, "embedding": [3.0, 4.0]}
+            for i, _ in enumerate(request["input"])
+        ]
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"data": vectors}).encode())
+
+
+def _check_reindex(directory: Path) -> None:
+    from auto_ontology.dal import schema as s
+    from auto_ontology.retrieval.conversation.search import search_turns
+    from py_ontology._storage import open_storage
+
+    with open_storage(directory):
+        session.store().query_write(
+            s.catalog_database.insert().values(id="db", name="memory")
+        )
+        session.store().query_write(
+            s.conversation.insert().values(
+                database_id="db",
+                conversation_id="chat",
+                source="chat",
+                question="Author?",
+                answer="Ada",
+                turn_index=0,
+            )
+        )
+    config = directory / "ontology.toml"
+    command = [
+        "py-ontology",
+        "reindex",
+        "--config",
+        str(config),
+        "--database",
+        "memory",
+    ]
+    with HTTPServer(("127.0.0.1", 0), _Endpoint) as server:
+        config.write_text(
+            f'data_dir = "."\n[embedding]\nmodel = "wheel-fixture"\nendpoint = "http://127.0.0.1:{server.server_port}/v1"\n'
+        )
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert "Published 1 vectors" in subprocess.check_output(
+                command, text=True, timeout=20
+            )
+            with open_storage(
+                directory,
+                py_ontology.ModelEndpoint(
+                    f"http://127.0.0.1:{server.server_port}/v1", "wheel-fixture"
+                ),
+            ):
+                assert search_turns("author", database_name="memory")[0].answer == "Ada"
+        finally:
+            server.shutdown()
+            thread.join()
+    assert "1/1  ready" in subprocess.check_output(
+        command + ["--status"], text=True, timeout=10
+    )
 
 
 def main() -> None:
@@ -61,6 +136,7 @@ def main() -> None:
             ).fetchone() == ("kept",)
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert len(list((Path(directory) / "backups").glob("*.sqlite3"))) == 1
+        _check_reindex(Path(directory))
     print(f"py-ontology {py_ontology.__version__}")
 
 
