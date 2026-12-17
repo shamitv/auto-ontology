@@ -87,6 +87,21 @@ def test_boundary(client: TestClient) -> None:
     assert client.get(session).status_code == 401
 
 
+def test_origin_on_default_http_port(tmp_path: Path) -> None:
+    # Browsers omit port 80 in the Host and Origin headers on an HTTP listener.
+    origin = "http://127.0.0.1"
+    with (
+        open_storage(tmp_path),
+        TestClient(create_app("127.0.0.1:80"), base_url=origin) as client,
+    ):
+        endpoint = "/api/health/live"
+        assert client.get(endpoint, headers={"Origin": origin}).status_code == 200
+        assert (
+            client.get(endpoint, headers={"Origin": origin + ":81"}).status_code == 403
+        )
+        assert client.get(endpoint, headers={"Host": "127.0.0.1:81"}).status_code == 403
+
+
 def test_throttle(client: TestClient) -> None:
     for i in range(7):
         response = client.post(

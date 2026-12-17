@@ -156,13 +156,19 @@ class SameOrigin:
         headers = Headers(scope=scope)
         host = headers.get("host", "").lower()
         expected = self.authority or "testserver"
-        # Bind to the listener's actual port, including when the caller chose 0.
+        # Bind to the actual listener. Browsers omit the default port.
+        scheme = scope["scheme"]
+        default_port = ":443" if scheme == "https" else ":80"
+        authorities = {expected, expected.removesuffix(default_port)}
+        origin = headers.get("origin")
         invalid = (
-            host != expected
+            host not in authorities
             or len(headers.getlist("host")) != 1
             or len(headers.getlist("origin")) > 1
-            or headers.get("origin", f"{scope['scheme']}://{host}")
-            != f"{scope['scheme']}://{host}"
+            or (
+                origin is not None
+                and origin not in {f"{scheme}://{a}" for a in authorities}
+            )
             or headers.get("sec-fetch-site") == "cross-site"
         )
         if invalid:
