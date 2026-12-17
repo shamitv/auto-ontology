@@ -596,8 +596,13 @@ def _build_retriever(database_name: str) -> Retriever | None:
     """Build a Retriever backed by the semantic VDB, or None when the API key is absent."""
     # Resolved per call: a `python -m` entry point imports this module before
     # it loads `.env`, so import-time settings would be the defaults.
+    from auto_ontology.dal.session import is_local
+    from auto_ontology.vdb.runtime import configured
+
+    if is_local() and not configured():
+        return None
     params = get_embed_params()
-    if not params.api_key:
+    if not params.api_key and not is_local():
         return None
 
     return Retriever(get_semantic_vdb(), params)

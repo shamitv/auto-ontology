@@ -86,7 +86,9 @@ class SQLiteVDB:
     def profile(self) -> Profile:
         self._check()
         if self._profile is None:
-            raise RuntimeError("Configure an embedding endpoint and model first")
+            from auto_ontology.vdb.runtime import current_profile
+
+            self._profile = current_profile()
         return self._profile
 
     def create_index(self, **kwargs: Any) -> str:

@@ -105,6 +105,14 @@ def build_semantic_embedder(
     database_name: str,
 ) -> SemanticEmbedder | None:
     """Construct an embedder bound to the semantic VDB, or None when disabled."""
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        from auto_ontology.vdb.runtime import configured, parameters
+
+        if not configured():
+            return None
+        return SemanticEmbedder(database_name, parameters(), get_semantic_vdb())
     api_key = resolve("EMBED", "API_KEY")
     if not api_key:
         logger.warning(

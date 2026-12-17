@@ -73,6 +73,13 @@ def get_vdb(
     :func:`auto_ontology.utils.catalog_embed_sync.sync_catalog_embeddings`) or
     through the ``delete_by_*`` methods.
     """
+    from auto_ontology.dal import session
+
+    if session.is_local():
+        from auto_ontology.vdb.sqlite import SQLiteVDB
+
+        return SQLiteVDB(collection_name)
+
     from auto_ontology.vdb.postgres import PostgresVDB
 
     connection_string = get_postgres_connection_string()

@@ -13,6 +13,7 @@ from typing import Any
 
 from openai import APIConnectionError, APIStatusError
 
+from auto_ontology.dal.session import is_local
 from auto_ontology.utils.embedding import EmbedParams, embed_texts, get_embed_params
 from auto_ontology.vdb import get_data_vdb, get_semantic_vdb
 from auto_ontology.vdb import VectorStore, dispose_engine
@@ -134,6 +135,8 @@ _semantic_retriever: Retriever | None = None
 def get_data_objects_retriever() -> Retriever:
     """Singleton retriever for the tabular / data-layer collection."""
     global _data_retriever
+    if is_local():
+        return Retriever(get_data_vdb(), get_embed_params())
     if _data_retriever is None:
         _data_retriever = Retriever(get_data_vdb(), get_embed_params())
     return _data_retriever
@@ -142,6 +145,8 @@ def get_data_objects_retriever() -> Retriever:
 def get_semantic_objects_retriever() -> Retriever:
     """Singleton retriever for the semantic-layer (taxonomies) collection."""
     global _semantic_retriever
+    if is_local():
+        return Retriever(get_semantic_vdb(), get_embed_params())
     if _semantic_retriever is None:
         _semantic_retriever = Retriever(get_semantic_vdb(), get_embed_params())
     return _semantic_retriever

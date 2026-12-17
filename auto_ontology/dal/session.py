@@ -95,11 +95,15 @@ def local_store(path: Path) -> Iterator[Engine]:
     global _engine, _local_path
     if is_local() or in_write_transaction():
         raise RuntimeError("Cannot switch an active application store")
+    from auto_ontology.vdb import shared_vdb
+
+    shared_vdb.cache_clear()
     previous = _engine
     _engine, _local_path = None, path.absolute()
     try:
         yield get_engine()
     finally:
+        shared_vdb.cache_clear()
         dispose_engine()
         _engine, _local_path = previous, None
 

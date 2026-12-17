@@ -130,6 +130,12 @@ def get_embed_params() -> EmbedParams:
     one configured, stamped onto every row it writes. Each field falls back to
     DEFAULT_MODELS_<field>.
     """
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        from auto_ontology.vdb.runtime import parameters
+
+        return parameters()
     return EmbedParams(
         embed_invoke_url=resolve("EMBED", "ENDPOINT"),
         model_name=resolve("EMBED", "MODEL"),
@@ -180,6 +186,16 @@ def _client(params: EmbedParams) -> OpenAI:
         return client
 
 
+def release_client(params: EmbedParams) -> None:
+    """Forget the local instance's key and connection pool on shutdown."""
+    with _clients_lock:
+        client = _clients.pop(
+            (_base_url(params.embed_invoke_url), params.api_key), None
+        )
+    if client is not None:
+        client.close()
+
+
 def _text_prefix(model_name: str, input_type: InputType) -> str:
     if any(model in model_name for model in _TEXT_PREFIXED_MODELS):
         return f"{input_type}: "
@@ -227,6 +243,15 @@ def embed_texts(
     ingest-sized ``params.request_timeout_s`` and ``_REQUEST_RETRIES``; a caller
     with its own retry loop passes ``retries=0`` so the two do not multiply.
     """
+    from auto_ontology.dal import session
+
+    if session.is_local():
+        if session.in_write_transaction():
+            raise RuntimeError(
+                "Cannot call the embedding endpoint inside a SQLite write transaction"
+            )
+        if params != get_embed_params():
+            raise RuntimeError("Embedding settings do not match the active instance")
     stripped = [text.strip() if isinstance(text, str) else "" for text in texts]
     to_send = [i for i, text in enumerate(stripped) if text]
     vectors: list[list[float] | None] = [None] * len(texts)

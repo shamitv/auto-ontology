@@ -105,7 +105,7 @@ def main(control: socket.socket) -> int:
             socket.create_server(
                 (settings.host, settings.port), family=family
             ) as listener,
-            open_storage(settings.data_dir),
+            open_storage(settings.data_dir, settings.embedding),
         ):
             config = uvicorn.Config(
                 create_app(),
