@@ -23,6 +23,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from auto_ontology.dal.application import sessions, tokens, users
 from auto_ontology.dal.session import store
 from auto_ontology.server.users.permissions import permissions_for_role
+from py_ontology.web import authors
 from py_ontology.web.accounts import LoginThrottle, digest, public_user
 
 POLICY = json.loads(files("py_ontology.web").joinpath("permissions.json").read_text())
@@ -126,7 +127,10 @@ class ProtectedRoute(APIRoute):
 
         async def guarded(request: Request) -> Response:
             await run_in_threadpool(authorize, request, permission)
-            return await handler(request)
+            response = await handler(request)
+            if authors.requested(key, request):
+                return await run_in_threadpool(authors.decorate, key, response)
+            return response
 
         return guarded
 

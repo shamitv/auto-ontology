@@ -393,3 +393,64 @@ def test_catalog_and_source_redaction(client: TestClient) -> None:
         ("GET", "/api/analytics"),
     ):
         assert client.request(method, path).status_code == 403
+
+
+def test_author_enrichment_and_upload(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.server.conversation_uploads import service
+    from auto_ontology.server.model_interchange import service as models
+    from datetime import datetime, UTC
+    from unittest.mock import Mock
+
+    user_id = login(client)
+    forged = {"x-auto-ontology-user-id": "forged"}
+    created = client.post("/api/tags", json={"name": "Books"}, headers=forged)
+    assert created.json()["data"]["created_by_user"]["id"] == user_id
+    assert "created_by_user" not in client.get("/api/tags").json()["data"][0]
+    assert (
+        client.get("/api/tags?authors=1").json()["data"][0]["created_by_user"]["email"]
+        == OWNER
+    )
+    raw = b'{"messages":[]}\r\n\x00\xff'
+    upload = Mock(
+        return_value=dict(
+            id="1",
+            conversation_id="c",
+            database_name="memory",
+            status="ingested",
+            turns=1,
+            file_name="original.json",
+            size_bytes=len(raw),
+            uploaded_by=user_id,
+            uploaded_at=datetime.now(UTC),
+        )
+    )
+    monkeypatch.setattr(service, "upload_conversation", upload)
+    result = client.post(
+        "/api/conversation-uploads",
+        headers=forged,
+        files={"file": ("original.json", raw, "application/json")},
+    )
+    assert result.status_code == 201, result.text
+    assert (
+        upload.call_args.kwargs["raw"] == raw
+        and upload.call_args.kwargs["uploaded_by"] == user_id
+    )
+    assert result.json()["data"]["uploaded_by_user"]["email"] == OWNER
+    attachment = b"PK\x00\xff"
+    monkeypatch.setattr(models, "export_ossie_documents", lambda body: attachment)
+    download = client.post(
+        "/api/model/export", json={"format": "ossie", "include_ontology": True}
+    )
+    assert download.content == attachment
+    assert "ossie-model.zip" in download.headers["content-disposition"]
+    login(client, invite_viewer(client))
+    assert "created_by_user" not in client.get("/api/tags?authors=1").json()["data"][0]
+    assert (
+        client.post(
+            "/api/conversation-uploads", files={"file": ("original.json", raw)}
+        ).status_code
+        == 403
+    )
+    upload.assert_called_once()

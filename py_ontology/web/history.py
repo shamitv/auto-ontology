@@ -21,6 +21,7 @@ from auto_ontology.dal.application import (
     users,
 )
 from auto_ontology.dal.session import store, write_transaction
+from py_ontology.web.authors import photo_url
 from py_ontology.web.signin import Input
 
 router = APIRouter()
@@ -139,14 +140,6 @@ def append_message(request: Request, id: UUID, body: Message) -> dict[str, Any]:
                 .returning(*MESSAGE_FIELDS)
             )
         )
-
-
-def photo_url(row: dict[str, Any]) -> str | None:
-    return (
-        f"/api/users/{row['id']}/photo?v={int(row['updated_at'].timestamp() * 1000)}"
-        if row["image"]
-        else None
-    )
 
 
 @router.get("/analytics")
