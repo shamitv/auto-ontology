@@ -298,7 +298,8 @@ def upload_conversation(
             uploaded_by=uploaded_by,
             replace=replace,
         )
-    ingestion.trigger_conversation_graph_build()
+    if not session.is_local():
+        ingestion.trigger_conversation_graph_build()
     return upload
 
 
@@ -383,7 +384,7 @@ def rebuild_conversation_graph(upload_id: str) -> dict[str, Any] | None:
         upload = uploads_dal.request_rebuild(upload_id)
     except UploadConflictError as exc:
         raise _conflict(exc) from exc
-    if upload is not None:
+    if upload is not None and not session.is_local():
         ingestion.trigger_conversation_graph_build()
     return upload
 

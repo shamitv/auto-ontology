@@ -5,8 +5,8 @@
 
 import base64
 import binascii
-from datetime import UTC, datetime, timedelta
 import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -14,7 +14,8 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from auto_ontology.dal.application import invitations as tickets, users
+from auto_ontology.dal.application import invitations as tickets
+from auto_ontology.dal.application import users
 from auto_ontology.dal.session import store, write_transaction
 from py_ontology.web import accounts
 from py_ontology.web.signin import Input

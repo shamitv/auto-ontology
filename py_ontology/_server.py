@@ -15,20 +15,30 @@ from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Response
-from sqlalchemy.exc import SQLAlchemyError
-from auto_ontology.dal.schema_version import schema_state
-from py_ontology._storage import open_storage
 from fastapi.responses import HTMLResponse
+from sqlalchemy.exc import SQLAlchemyError
 
+from auto_ontology.dal.schema_version import schema_state
 from py_ontology import __version__
 from py_ontology._instance import instance_lock
+from py_ontology._storage import open_storage
 from py_ontology.config import load_settings
 from py_ontology.service import QUERY_UNAVAILABLE
 
 
-def create_app(authority: str | None = None) -> FastAPI:
+def create_app(
+    authority: str | None = None, source_urls: tuple[str, ...] = ()
+) -> FastAPI:
     """Keep the development API independent of model and source clients."""
-    from py_ontology.web import security, signin, management, settings, history
+    from py_ontology.web import (
+        catalog,
+        history,
+        management,
+        security,
+        settings,
+        signin,
+        sources,
+    )
 
     app = FastAPI(
         title="Py-Ontology",
@@ -41,9 +51,9 @@ def create_app(authority: str | None = None) -> FastAPI:
     security.register(app, management.router)
     security.register(app, settings.router)
     security.register(app, history.router)
-    from auto_ontology.server.chat.router import router as chat_router
-
-    security.register(app, chat_router)
+    app.state.source_labels = sources.labels(source_urls)
+    security.register(app, sources.router)
+    catalog.mount(app)
     page = (files("py_ontology") / "static" / "index.html").read_text(encoding="utf-8")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -129,7 +139,7 @@ def main(control: socket.socket) -> int:
                 return 1
             host = f"[{settings.host}]" if family == socket.AF_INET6 else settings.host
             config = uvicorn.Config(
-                create_app(f"{host}:{listener.getsockname()[1]}"),
+                create_app(f"{host}:{listener.getsockname()[1]}", settings.sources),
                 log_level=settings.log_level.lower(),
                 access_log=False,
                 proxy_headers=False,

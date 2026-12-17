@@ -11,6 +11,7 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage
 
+from auto_ontology.dal.session import is_local
 from auto_ontology.retrieval.data_access.custom_analyses import fetch_custom_analyses
 from auto_ontology.retrieval.entity_coverage.pipeline import create_steps, run
 from auto_ontology.retrieval.entity_coverage.state import (
@@ -23,7 +24,7 @@ from auto_ontology.utils.llm_invoke import get_llm_client
 logger = logging.getLogger(__name__)
 
 try:
-    llm_client = get_llm_client()
+    llm_client = None if is_local() else get_llm_client()
 except (ValueError, EnvironmentError, OSError) as exc:
     logger.error("Failed to initialize LLM client: %s", exc)
     llm_client = None

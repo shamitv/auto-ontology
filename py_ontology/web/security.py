@@ -198,7 +198,13 @@ def install(app: FastAPI, authority: str | None) -> None:
         )
 
 
-def register(app: FastAPI, router: Any, *, skip: set[str] | None = None) -> None:
+def register(
+    app: FastAPI,
+    router: Any,
+    *,
+    route_class: type[ProtectedRoute] = ProtectedRoute,
+    skip: set[str] | None = None,
+) -> None:
     """Copy the HTTP contract, never the private server middleware or lifespan."""
     for route in router.routes:
         if not isinstance(route, APIRoute):
@@ -206,9 +212,10 @@ def register(app: FastAPI, router: Any, *, skip: set[str] | None = None) -> None
         (method,) = route.methods
         if skip and f"{method} {route.path}" in skip:
             continue
-        app.add_api_route(
+        app.router.add_api_route(
             "/api" + route.path,
             route.endpoint,
+            route_class_override=route_class,
             methods=route.methods,
             response_model=route.response_model,
             status_code=route.status_code,

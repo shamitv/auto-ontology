@@ -9,10 +9,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import Field
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
 
-from auto_ontology.dal.application import configurations as config, acronyms, prompts
+from auto_ontology.dal.application import acronyms, prompts
+from auto_ontology.dal.application import configurations as config
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra import feature_flags as flags
 from py_ontology.web.signin import Input

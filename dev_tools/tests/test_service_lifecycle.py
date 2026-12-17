@@ -62,7 +62,7 @@ def test_service_owns_listener_and_keeps_secrets_private(tmp_path, monkeypatch):
             service.wait_until_queryable(timeout=1)
         with pytest.raises(HTTPError) as error:
             _read(service.url + "/api/connections")
-        assert error.value.code == 404
+        assert error.value.code == 401
     assert dict(os.environ) == before
     service.stop()
     for file in directory.glob("ontology.sqlite3*"):

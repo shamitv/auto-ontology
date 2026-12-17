@@ -330,3 +330,66 @@ def test_active_cancel(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> N
             pool.replace.assert_called_once()
         finally:
             stop.set()
+
+
+def test_registry_and_anonymous_coverage(client: TestClient) -> None:
+    import re
+    from py_ontology.web.security import POLICY, ProtectedRoute
+
+    assert all(isinstance(r, ProtectedRoute) for r in client.app.routes)
+    exposed = {f"{next(iter(r.methods))} {r.path}" for r in client.app.routes}
+    assert exposed == set(POLICY)
+    with pytest.raises(RuntimeError, match="Missing access policy"):
+        client.app.get("/api/accident")(lambda: None)
+    for key, permission in POLICY.items():
+        if permission == "public":
+            continue
+        method, path = key.split()
+        result = client.request(
+            method,
+            re.sub(r"\{[^}]+\}", "unknown", path),
+            headers={"x-auto-ontology-user-id": "forged"},
+        )
+        assert result.status_code == 401, (key, result.status_code)
+    assert client.post("/api/semantic-compilation/trigger").status_code == 404
+    assert client.get("/api/sso-providers").status_code == 404
+
+
+def test_catalog_and_source_redaction(client: TestClient) -> None:
+    from py_ontology.web.sources import labels
+
+    login(client)
+    assert client.get("/api/datasources/dbs").status_code == 200
+    assert client.get("/api/semantic-compilation/status").status_code == 200
+    assert client.get("/api/groups").status_code == 200
+    descriptor = {"database": "warehouse", "type": "postgres", "user": "reader"}
+    denied = client.post(
+        "/api/connections",
+        json={"connection": {**descriptor, "password": "private-secret"}},
+    )
+    assert denied.status_code == 422
+    assert "private-secret" not in denied.text
+    assert (
+        client.post("/api/connections", json={"connection": descriptor}).status_code
+        == 201
+    )
+    assert client.get("/api/connections").json()["count"] == 1
+    assert client.delete("/api/connections/warehouse").status_code == 200
+    client.app.state.source_labels = labels(
+        ("postgresql://bob:private-secret@example.org/warehouse?key=value",)
+    )
+    assert client.get("/api/connections/env").json()["data"] == ["postgresql://***"]
+    assert (
+        client.post("/api/connections", json={"connection": descriptor}).status_code
+        == 409
+    )
+    login(client, invite_viewer(client))
+    assert client.get("/api/connections").status_code == 200
+    assert client.get("/api/datasources/dbs").status_code == 200
+    for method, path in (
+        ("POST", "/api/connections"),
+        ("GET", "/api/groups"),
+        ("POST", "/api/model/import"),
+        ("GET", "/api/analytics"),
+    ):
+        assert client.request(method, path).status_code == 403

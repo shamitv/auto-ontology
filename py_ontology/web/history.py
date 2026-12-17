@@ -4,16 +4,20 @@
 """Browser conversations and admin analytics share the chat worker's SQLite rows."""
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Any
+from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response, HTTPException, Query
-from sqlalchemy import select, func
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from sqlalchemy import func, select
 
 from auto_ontology.dal.application import (
-    conversations as chats,
-    messages,
     analytics as events,
+)
+from auto_ontology.dal.application import (
+    conversations as chats,
+)
+from auto_ontology.dal.application import (
+    messages,
     users,
 )
 from auto_ontology.dal.session import store, write_transaction

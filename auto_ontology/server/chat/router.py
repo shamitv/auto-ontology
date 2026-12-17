@@ -135,13 +135,15 @@ SSE_RESPONSES: dict[int | str, dict[str, Any]] = {
 # just leaves the client as ``None`` and ``_build_charts_event`` soft-fails
 # per run.
 try:
-    _non_reasoning_llm = get_non_reasoning_llm_client(max_tokens=2048)
+    _non_reasoning_llm = (
+        None if session.is_local() else get_non_reasoning_llm_client(max_tokens=2048)
+    )
 except (ValueError, EnvironmentError) as e:
     logger.warning("Chart generation: failed to init non-reasoning LLM: %s", e)
     _non_reasoning_llm = None
 
 try:
-    _reasoning_llm = get_llm_client()
+    _reasoning_llm = None if session.is_local() else get_llm_client()
 except (ValueError, EnvironmentError) as e:
     logger.warning("Chart generation: failed to init reasoning LLM: %s", e)
     _reasoning_llm = None
