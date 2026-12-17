@@ -236,6 +236,15 @@ class StoreConn:
     ) -> list[dict[str, Any]]:
         return self.query(statement, parameters)
 
+    @contextmanager
+    def connection(self) -> Iterator[Connection]:
+        """Stream results or execute batches on the current transaction."""
+        if self._connection is not None:
+            yield self._connection
+        else:
+            with get_engine().connect() as connection:
+                yield connection
+
     def begin_nested(self) -> NestedTransaction:
         """Open a SAVEPOINT on this handle's transaction.
 
