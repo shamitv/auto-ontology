@@ -221,3 +221,112 @@ def test_settings(client: TestClient) -> None:
     assert client.get("/api/custom-prompts").status_code == 200
     assert client.post("/api/custom-prompts", json={}).status_code == 403
     assert client.get(base + "feature-flags").status_code == 403
+
+
+def test_chat_isolation(client: TestClient) -> None:
+    login(client)
+    viewer = invite_viewer(client)
+    created = client.post("/api/conversations", json={"title": "private"}).json()
+    cid = created["id"]
+    path = "/api/conversations/" + cid
+    message = {"content": "hello", "role": "user"}
+    assert client.post(path + "/messages", json=message).status_code == 201
+    assert client.get(path).json()["messages"][0]["content"] == "hello"
+    assert "[DONE]" in client.get("/api/chat/watch?conversation_id=" + cid).text
+    login(client, viewer)
+    assert client.get("/api/conversations").json() == []
+    assert client.get(path).status_code == 404
+    assert client.post(path + "/messages", json=message).status_code == 404
+    assert client.patch(path, json={"title": "other"}).status_code == 404
+    assert client.delete(path).status_code == 403
+    assert client.get("/api/chat/watch?conversation_id=" + cid).status_code == 404
+    assert client.post("/api/chat/cancel?conversation_id=" + cid).status_code == 404
+    assert (
+        client.post(
+            "/api/chat/completions", json={"question": "what", "conversation_id": cid}
+        ).status_code
+        == 404
+    )
+
+
+def test_chat_events(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.server.chat import router
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    login(client)
+    monkeypatch.setattr(router, "semantic_layer_calculated", lambda: True)
+    monkeypatch.setattr(router, "_build_charts_event", lambda *a: None)
+    pool = Mock()
+    client.app.state.chat_pool = pool
+    worker = pool.acquire.return_value
+    worker.events.return_value = iter(
+        [
+            {"type": "sql", "sql": "SELECT 1"},
+            {"type": "result", "answer": {"response": "one"}},
+        ]
+    )
+    cid = str(uuid4())
+    result = client.post(
+        "/api/chat/completions",
+        json={"question": "count", "conversation_id": cid},
+        headers={"x-auto-ontology-source": "forged"},
+    )
+    assert result.status_code == 200
+    assert result.headers["content-type"].startswith("text/event-stream")
+    assert (
+        result.text.index("SELECT 1")
+        < result.text.index("one")
+        < result.text.index("[DONE]")
+    )
+    history = client.get("/api/conversations/" + cid).json()["messages"]
+    assert [m["content"] for m in history] == ["count", "one"]
+    event = client.get("/api/analytics").json()["data"][0]
+    assert event["source"] == "app" and event["user"]["email"] == OWNER
+    assert worker.submit.call_args.kwargs["subject_token"] is None
+
+
+def test_active_cancel(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.server.chat import router
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from unittest.mock import Mock
+    from uuid import uuid4
+    from collections.abc import Iterator
+    from typing import Any
+
+    login(client)
+    viewer = invite_viewer(client)
+    started, stop = Event(), Event()
+
+    def events() -> Iterator[dict[str, Any]]:
+        yield {"type": "step", "node": "running"}
+        started.set()
+        assert stop.wait(10)
+
+    monkeypatch.setattr(router, "semantic_layer_calculated", lambda: True)
+    pool = Mock()
+    client.app.state.chat_pool = pool
+    pool.acquire.return_value.events.side_effect = events
+    pool.replace.side_effect = lambda worker: stop.set()
+    cid = str(uuid4())
+    suffix = "?conversation_id=" + cid
+    with TestClient(client.app) as other, ThreadPoolExecutor(2) as threads:
+        login(other, viewer)
+        future = threads.submit(
+            client.post,
+            "/api/chat/completions",
+            json={"question": "why", "conversation_id": cid},
+        )
+        try:
+            assert started.wait(8)
+            assert other.get("/api/chat/watch" + suffix).status_code == 404
+            assert other.post("/api/chat/cancel" + suffix).status_code == 404
+            assert not stop.is_set()
+            assert client.post("/api/chat/cancel" + suffix).json() == {
+                "cancelled": True
+            }
+            assert "[DONE]" in future.result(timeout=5).text
+            pool.replace.assert_called_once()
+        finally:
+            stop.set()

@@ -84,7 +84,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from auto_ontology.dal import datasources as datasources_dal
+from auto_ontology.dal import datasources as datasources_dal, session
 from auto_ontology.dal.terms import semantic_layer_calculated
 from auto_ontology.semantic.constraints import integration
 from auto_ontology.retrieval.text_to_sql import governed
@@ -243,6 +243,7 @@ class _Slot:
     # replaced rather than returned to the pool: whatever failed may have left
     # it in a state the next question, possibly another user's, would inherit.
     worker_failed: bool = False
+    pool: Any = None
 
 
 # Keyed by authenticated user + conversation_id (or a per-request unique key
@@ -291,7 +292,7 @@ def _release(slot: _Slot) -> None:
         if _active_slots.get(slot.key) is slot:
             del _active_slots[slot.key]
 
-    pool = get_pool()
+    pool = slot.pool if slot.pool is not None else get_pool()
     if slot.cancelled.is_set() or slot.worker_failed:
         pool.replace(slot.worker)
     else:
@@ -450,6 +451,8 @@ def _pump(slot: _Slot) -> None:
 
     try:
         for item in slot.worker.events():
+            if slot.cancelled.is_set():
+                break
             if item is None:
                 # Just a queue-poll heartbeat from the worker side; the
                 # heartbeat clients actually see is generated per-consumer
@@ -478,7 +481,12 @@ def _pump(slot: _Slot) -> None:
     except RuntimeError as exc:
         logger.exception("Agent stream failed")
         slot.worker_failed = True
-        error_event = {"type": "error", "message": f"Agent stream failed: {exc}"}
+        error_event = {
+            "type": "error",
+            "message": "Agent stream failed"
+            if session.is_local()
+            else f"Agent stream failed: {exc}",
+        }
         persist_event(error_event)
         with slot.buffer_lock:
             slot.buffer.append(error_event)
@@ -545,6 +553,25 @@ def _stream_slot(slot: _Slot) -> Generator[str, None, None]:
     yield "data: [DONE]\n\n"
 
 
+def _check_owner(
+    user_id: str, conversation_id: UUID, *, allow_new: bool = False
+) -> None:
+    from sqlalchemy import select
+    from auto_ontology.dal.application import conversations as chats
+
+    rows = session.store().query_read(
+        select(chats.c.user_id).where(chats.c.id == str(conversation_id))
+    )
+    if (not rows and not allow_new) or (rows and rows[0]["user_id"] != user_id):
+        raise HTTPException(404, "Conversation not found")
+
+
+def _source(request: Request) -> str:
+    if session.is_local():
+        return "api" if request.state.api_token else "app"
+    return request.headers.get("x-auto-ontology-source") or "api"
+
+
 @router.post(
     "/chat/completions",
     response_class=EventStreamResponse,
@@ -575,7 +602,14 @@ async def chat_completions(
     runs the question statelessly: no history, no persisted turn, and no chart
     step (``_build_charts_event`` needs a conversation to save into).
     """
-    if not governed.enabled() and not integration.enabled():
+    if session.is_local() and request.conversation_id is not None:
+        await asyncio.to_thread(
+            _check_owner,
+            http_request.state.user_id,
+            request.conversation_id,
+            allow_new=True,
+        )
+    if not session.is_local() and not governed.enabled() and not integration.enabled():
         logger.info("Chat completions request: %s", request.model_dump())
 
     # Block chat when the semantic layer hasn't been built — no connectors/graph
@@ -596,12 +630,20 @@ async def chat_completions(
         else str(uuid.uuid4())
     )
 
-    subject_token = _subject_token(http_request)
-
-    pool = get_pool()
+    if session.is_local():
+        # Never pass the local API key to a warehouse, or start a legacy
+        # worker with an unrelated catalog and process environment.
+        subject_token = None
+        pool = getattr(http_request.app.state, "chat_pool", None)
+        if pool is None:
+            raise HTTPException(503, "The local query worker is unavailable")
+    else:
+        subject_token = _subject_token(http_request)
+        pool = get_pool()
     worker = await asyncio.to_thread(pool.acquire)
     slot = _Slot(
         key=key,
+        pool=pool,
         worker=worker,
         user_id=user_id,
         conversation_id=request.conversation_id,
@@ -635,7 +677,7 @@ async def chat_completions(
                 conversation_id=request.conversation_id,
                 user_id=user_id,
                 question=request.question,
-                source=http_request.headers.get("x-auto-ontology-source") or "api",
+                source=_source(http_request),
             )
         except ConversationAccessError as exc:
             _release(slot)
@@ -664,7 +706,7 @@ async def chat_completions(
                 create_stateless_analytics,
                 user_id=user_id,
                 question=request.question,
-                source=http_request.headers.get("x-auto-ontology-source") or "api",
+                source=_source(http_request),
             )
         except Exception:  # noqa: BLE001 — analytics is best-effort
             logger.exception("Failed to create stateless conversation analytics")
@@ -711,6 +753,8 @@ async def chat_watch(conversation_id: UUID, request: Request) -> StreamingRespon
     """
 
     user_id = resolve_internal_user(request, required=True)
+    if session.is_local():
+        await asyncio.to_thread(_check_owner, user_id, conversation_id)
     key = f"{user_id}:{conversation_id}"
     with _slot_lock:
         slot = _active_slots.get(key)
@@ -745,6 +789,8 @@ async def chat_cancel(conversation_id: UUID, request: Request) -> dict[str, bool
     """
 
     user_id = resolve_internal_user(request, required=True)
+    if session.is_local():
+        await asyncio.to_thread(_check_owner, user_id, conversation_id)
     key = f"{user_id}:{conversation_id}"
     with _slot_lock:
         slot = _active_slots.get(key)
