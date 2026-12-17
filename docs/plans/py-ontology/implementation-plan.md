@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Phases 1 and 2 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–3 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -78,10 +78,11 @@ until later phases provide the full application.
 This build starts a loopback FastAPI server with a private SQLite store.
 It serves a status page, `/api/health/live`, `/api/health` and `/api/version`.
 Readiness checks the installed schema revision and returns HTTP 503 on a
-mismatch. A healthy service still reports `queryable: false`. Local vector
-retrieval, sign-in, API permissions, the compiled UI and its source tarball,
-ingestion and queries follow in later phases. Existing deployments continue
-to use their current API and database.
+mismatch. The package supports SQLite vector retrieval and an
+[offline reindex command](#rebuild-local-vectors). A healthy service still
+reports `queryable: false`. Sign-in, API permissions, the compiled UI and its
+source tarball, ingestion and queries follow in later phases. Existing
+deployments continue to use their current API and database.
 
 On Linux with CPython 3.12, build the wheel at the repository root with
 `uv`. Install it from an empty directory with just Python and pip.
@@ -115,9 +116,10 @@ with OntologyService(data_dir="./data", port=0) as service:
 Use `--config ontology.toml` or `OntologyService(config="ontology.toml")`
 for the [configuration example and environment variables](architecture.md#configuration).
 Arguments override environment values, which override TOML. Model,
-administrator and source settings are validated for structure only. This
-build opens its own SQLite database. It needs no credentials and makes no
-model or warehouse connections. Startup credentials stay out of SQLite.
+administrator and source settings are validated for structure at startup.
+Starting the server opens its own SQLite database. Startup needs no
+credentials and makes no model or warehouse connections. Credentials
+supplied at startup stay out of SQLite.
 The local connection data layer accepts only basic catalog metadata until
 Phase 6 adds encrypted credential storage.
 `wait_until_queryable()` raises immediately with an explanation.
@@ -229,8 +231,7 @@ A late worker cannot publish results into the replacement scope.
 The [DAL snapshot](../../../auto_ontology/dal/tests/dal_surface.json) adds
 the local schema, migration, engine and query helpers, scope invalidation
 and an optional `short_wait` argument for upload claims. PostgreSQL callers
-retain the original transaction defaults. Local imports report embeddings
-as unavailable until Phase 3.
+retain the original transaction defaults.
 
 ## Phase 3. Replace pgvector with local retrieval
 
@@ -253,6 +254,67 @@ sources, cross-user exclusion, zero vectors, two different dimensions and a
 model change at the same dimension. Interrupt a rebuild and a reset, restart
 and check for stale or missing records. Record latency, memory and file size
 for 1,000, 10,000 and 100,000 vectors.
+
+### Rebuild local vectors
+
+Stop the service and run the command as the owner of its existing data
+directory. The CLI takes the same exclusive lock as `start`. It reads the
+committed catalog and uploaded transcripts from SQLite. A fresh instance
+has nothing to index. Reindexing never connects to the source warehouse
+or includes private application chat history.
+
+```bash
+py-ontology reindex --data-dir ./data --status
+py-ontology reindex --data-dir ./data --config ontology.toml
+py-ontology reindex --data-dir ./data --config ontology.toml --database chinook
+```
+
+Use the [embedding settings](architecture.md#configuration) in the TOML
+file or supply `EMBED_ENDPOINT` and `EMBED_MODEL` together in the environment.
+Include `EMBED_API_KEY` only when the provider requires it. Choose an endpoint
+that may receive catalog metadata, semantic definitions and uploaded
+transcript text. A rebuild sends query and passage probes, then batches
+of documents. `--status` reads saved progress without contacting the endpoint.
+It can detect a change of configured model or URL. Only a probe can detect
+a change in the length of the vectors returned by that model.
+
+- Omit `--database` to include every source and global definitions. Use an
+  existing catalog name to limit the command to one source.
+- Progress shows the source, collection, saved row count, expected count,
+  state and elapsed time. Press Ctrl+C to interrupt. Rerun the same command
+  without `--force` to resume at the last committed batch.
+- Unchanged indexes are skipped. A different model, dimension, input
+  manifest or source generation invalidates the checkpoint. Use `--force`
+  to discard unfinished work and regenerate even unchanged indexes.
+- The previous generation remains searchable while compatible. SQLite
+  switches all selected replacements together after verifying the expected
+  placements. Allow disk space for both generations during a rebuild.
+
+Local model imports invalidate affected indexes in the catalog transaction.
+When embedding is requested, a configured endpoint lets the import rebuild
+those indexes after commit. A failure returns `reindex_required` and leaves
+the imported model in place. An unconfigured instance reports `unavailable`.
+
+### Verify Phase 3
+
+Run the SQLite tests and the installed CLI test from a checkout.
+
+```bash
+uv run --locked pytest auto_ontology/dal/tests/local \
+  auto_ontology/vdb/tests/test_{profile,runtime,sqlite,vector_contract,shared_vdb}.py
+uv run --locked pytest dev_tools/tests/test_{packaging,service_cli}.py
+```
+
+The [wheel test](../../../dev_tools/check_wheel.py) uses a keyless loopback
+embedding fixture. It stops a running rebuild, resumes from a saved batch,
+retrieves a turn after reopening the instance and checks status with the
+endpoint stopped. The base installation excludes `pgvector` and
+`langchain-postgres`. The existing PostgreSQL deployment selects the
+`legacy-postgres` extra. The two analysis modules in the DAL snapshot now
+accept the shared [vector store interface](../../../auto_ontology/vdb/base.py).
+
+See the [benchmark results and reproduction steps](vector-benchmark.md)
+for latency, memory and disk usage at all three sizes.
 
 ## Phase 4. Move web authentication and authorization to FastAPI
 
