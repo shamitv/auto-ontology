@@ -11,6 +11,7 @@ from threading import Thread
 from contextlib import closing
 import sys
 from importlib.metadata import version
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -98,6 +99,8 @@ def _check_reindex(directory: Path) -> None:
 def main() -> None:
     assert Path(py_ontology.__file__).resolve().is_relative_to(sys.prefix)
     assert py_ontology.__version__ == version("py-ontology")
+    assert find_spec("langchain_postgres") is None
+    assert find_spec("pgvector") is None
     assert head_revision()
     assert load_registry()
     assert load_system_prompt()

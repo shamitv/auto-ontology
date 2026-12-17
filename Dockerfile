@@ -68,7 +68,7 @@ COPY vendor/ vendor/
 
 # Resolve and install the dependency closure into /opt/venv.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --no-dev --no-install-project --extra kumo
+    uv sync --no-dev --no-install-project --extra kumo --extra legacy-postgres
 
 ############################
 # Stage 2: runtime

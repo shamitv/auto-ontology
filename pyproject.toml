@@ -39,7 +39,6 @@ dependencies = [
     "pyyaml>=6.0.3",
     "sqlalchemy>=2.0.52",
     "alembic>=1.19.1",
-    "langchain-postgres>=0.0.17",
     "pyhive[hive-pure-sasl]>=0.7.0",
     "thrift>=0.24.0",
     "thrift-sasl>=0.4.3",
@@ -80,6 +79,9 @@ py-ontology = "py_ontology.cli:main"
 kumo = ["kumo-relational-client[relational]>=1.0.0,<2"]
 # Compatibility for existing uv sync --extra fabric invocations.
 fabric = []
+legacy-postgres = [
+    "langchain-postgres>=0.0.17",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -115,6 +117,7 @@ format = "flat"
 
 [dependency-groups]
 dev = [
+    "langchain-postgres>=0.0.17",
     "pytest>=9.1.1",
     "ruff>=0.16.5",
 ]

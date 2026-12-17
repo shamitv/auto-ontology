@@ -143,7 +143,7 @@ jobs:
       # kumo-relational-engine is already in
       # the base tree, so this costs a few seconds and needs no index access.
       - name: Install dependencies
-        run: uv sync --locked --extra kumo
+        run: uv sync --locked --extra kumo --extra legacy-postgres
 
       # Everything below is the documented local setup from
       # dev_tools/fixtures/sql/README.md, in the same order. No credentials:
