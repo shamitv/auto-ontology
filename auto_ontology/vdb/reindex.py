@@ -112,7 +112,9 @@ class _Build:
                     g.c.collection == self.collection,
                     g.c.database_name == self.database,
                 )
-                .order_by(g.c.active.desc())
+                # A forced rebuild may have the same manifest as the live
+                # generation. Resume its checkpoint before skipping live rows.
+                .order_by(g.c.active.asc())
             )
             for row in old:
                 compatible = (
@@ -125,14 +127,6 @@ class _Build:
                 )
                 if row["active"]:
                     if compatible and self.stored(row["id"]) == self.rows.keys():
-                        # A previous attempt for another model is no longer wanted.
-                        store().query_write(
-                            g.delete().where(
-                                g.c.collection == self.collection,
-                                g.c.database_name == self.database,
-                                ~g.c.active,
-                            )
-                        )
                         return False
                 elif compatible and self.stored(row["id"]) <= self.rows.keys():
                     self.generation = row["id"]

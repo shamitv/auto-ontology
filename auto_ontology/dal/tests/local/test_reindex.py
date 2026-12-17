@@ -117,6 +117,12 @@ def test_interrupted_rebuild(
         assert attempts[0].completed == 32
         assert get_data_vdb().retrieval([[0, 1]], 1)[0][0]["_distance"] == 0
         assert len(status()) == 1
+        with pytest.raises(KeyboardInterrupt):
+            rebuild(force=True, report=stop)
+        attempts.clear()
+        assert rebuild(report=attempts.append) == 171
+        assert attempts[0].completed == 32
+        assert len(status()) == 1
         assert rebuild(force=True) == 171
 
 
@@ -165,3 +171,23 @@ def test_import_publication(
         }
         with pytest.raises(ReindexRequired):
             get_data_vdb().retrieval([[1, 0]])
+
+
+def test_reset_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.dal import reset
+    from auto_ontology.vdb.reindex import Progress, sources
+
+    def clear_after_last_batch(item: Progress) -> None:
+        if item.collection == "conversation_semantic" and item.completed == item.total:
+            reset.delete_all_data("memory")
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        with pytest.raises(RuntimeError, match="Reindex failed"):
+            rebuild(report=clear_after_last_batch)
+    with open_storage(tmp_path):
+        assert "memory" not in sources()
+        assert status() == []
