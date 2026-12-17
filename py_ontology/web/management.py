@@ -52,6 +52,7 @@ class ChangePassword(Password):
 
 class Invitation(Input):
     email: str
+    name: str | None = Field(default=None, max_length=128)
     role: Literal["viewer"] = "viewer"
 
 
@@ -238,13 +239,16 @@ def change_password(request: Request, body: ChangePassword) -> dict[str, bool]:
     return {"success": True}
 
 
-def _issue(request: Request, email: str, target: str | None = None) -> dict[str, Any]:
+def _issue(
+    request: Request, email: str, target: str | None = None, *, name: str | None = None
+) -> dict[str, Any]:
     secret = secrets.token_urlsafe(32)
     expires = datetime.now(UTC) + timedelta(hours=1 if target else 24)
     store().query_write(tickets.delete().where(tickets.c.email == email))
     store().query_write(
         tickets.insert().values(
             email=email,
+            name=name,
             created_by=request.state.user_id,
             target_user_id=target,
             expires_at=expires,
@@ -260,20 +264,36 @@ def _issue(request: Request, email: str, target: str | None = None) -> dict[str,
 
 @router.get("/invitations", response_model=dict[str, list[out.PendingInvitation]])
 def pending() -> dict[str, Any]:
-    fields = [
-        tickets.c.id,
-        tickets.c.email,
-        tickets.c.expires_at,
-        tickets.c.target_user_id,
-        tickets.c.created_at,
-    ]
-    return {
-        "invitations": store().query_read(
-            select(*fields).where(
-                tickets.c.accepted_at.is_(None),
-                tickets.c.expires_at > datetime.now(UTC),
-            )
+    rows = store().query_read(
+        select(
+            tickets.c.id,
+            tickets.c.email,
+            tickets.c.name,
+            tickets.c.expires_at,
+            tickets.c.target_user_id,
+            tickets.c.created_at,
+            users.c.role,
+            users.c.name.label("account_name"),
         )
+        .select_from(tickets.outerjoin(users, tickets.c.target_user_id == users.c.id))
+        .where(tickets.c.accepted_at.is_(None))
+        .order_by(tickets.c.created_at.desc())
+    )
+    now = datetime.now(UTC)
+    return {
+        "invitations": [
+            {
+                **row,
+                "name": row["account_name"]
+                or row["name"]
+                or row["email"].split("@")[0],
+                "kind": "reset" if row["target_user_id"] else "invite",
+                "role": row["role"] or "viewer",
+                "status": "active" if row["expires_at"] > now else "expired",
+                "url": None,  # Only the digest survives issue.
+            }
+            for row in rows
+        ]
     }
 
 
@@ -283,7 +303,7 @@ def invite(body: Invitation, request: Request) -> dict[str, Any]:
     with write_transaction():
         if store().query_read(select(users.c.id).where(users.c.email == email)):
             raise HTTPException(409, "Account already exists")
-        return _issue(request, email)
+        return _issue(request, email, name=(body.name or "").strip() or None)
 
 
 @router.post("/invitations/reset", status_code=201, response_model=out.InvitationLink)
@@ -336,6 +356,9 @@ def accept(token: str, body: Accept) -> dict[str, str]:
             _replace_password(target, encoded)
         else:
             _create(
-                row["email"], body.name or row["email"].split("@")[0], encoded, "viewer"
+                row["email"],
+                body.name or row["name"] or row["email"].split("@")[0],
+                encoded,
+                "viewer",
             )
         return {"email": row["email"]}

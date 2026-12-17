@@ -5442,6 +5442,18 @@
             "title": "Email",
             "type": "string"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "role": {
             "const": "viewer",
             "default": "viewer",
@@ -6510,6 +6522,34 @@
             "title": "Id",
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "invite",
+              "reset"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "target_user_id": {
             "anyOf": [
               {
@@ -6520,9 +6560,18 @@
               }
             ],
             "title": "Target User Id"
+          },
+          "url": {
+            "title": "Url",
+            "type": "null"
           }
         },
         "required": [
+          "name",
+          "role",
+          "kind",
+          "status",
+          "url",
           "id",
           "email",
           "target_user_id",

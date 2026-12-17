@@ -525,3 +525,38 @@ def test_credentials_and_private_failures(client: TestClient) -> None:
         ).status_code
         == 403
     )
+
+
+def test_invitation_metadata_and_expiry(client: TestClient) -> None:
+    from datetime import UTC, datetime
+    from auto_ontology.dal.application import invitations
+
+    login(client)
+    email = "new@example.org"
+    info = {"email": email, "name": "Ada", "role": "viewer"}
+    issued = client.post("/api/invitations", json=info).json()
+    token = issued["url"].split("/")[-1]
+    store().query_write(invitations.update().values(expires_at=datetime.now(UTC)))
+    pending = client.get("/api/invitations").json()["invitations"][0]
+    assert (
+        pending["status"] == "expired"
+        and pending["name"] == "Ada"
+        and pending["url"] is None
+    )
+    assert (
+        client.post(
+            "/api/invitations/" + token + "/accept", json={"password": PASSWORD}
+        ).status_code
+        == 400
+    )
+    assert client.delete("/api/invitations/" + pending["id"]).status_code == 200
+    issued = client.post("/api/invitations", json=info).json()
+    token = issued["url"].split("/")[-1]
+    assert (
+        client.post(
+            "/api/invitations/" + token + "/accept", json={"password": PASSWORD}
+        ).status_code
+        == 200
+    )
+    login(client, email)
+    assert client.get("/api/auth/session").json()["user"]["name"] == "Ada"

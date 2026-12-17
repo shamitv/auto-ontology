@@ -99,6 +99,7 @@ invitations = Table(
     _id(),
     Column("email", Text(collation="NOCASE"), nullable=False),
     Column("token_hash", Text, nullable=False, unique=True),
+    Column("name", Text),
     Column("created_by", Text, ForeignKey("app_user.id", ondelete="SET NULL")),
     Column("target_user_id", Text, ForeignKey("app_user.id", ondelete="CASCADE")),
     Column("accepted_at", UTCDateTime()),

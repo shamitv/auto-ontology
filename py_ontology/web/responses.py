@@ -51,6 +51,11 @@ class InvitationLink(BaseModel):
 
 
 class PendingInvitation(BaseModel):
+    name: str
+    role: Literal["viewer", "admin"]
+    kind: Literal["invite", "reset"]
+    status: Literal["active", "expired"]
+    url: None
     id: str
     email: str
     target_user_id: str | None
