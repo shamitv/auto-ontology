@@ -1539,6 +1539,25 @@ def apply_import_model(
             document, id_map, created, skipped, embed_buffer, schema_cache
         )
         _mark_term_dependents(renamed_terms, embed_buffer)
+        if session.is_local() and (replace or any(created.values())):
+            from auto_ontology.vdb import DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION
+            from auto_ontology.vdb.schema import generations
+
+            # Commit the invalidation with the changed rows. Publication can then
+            # fail or be interrupted without returning obsolete definitions.
+            sources = select(s.catalog_database.c.name).where(
+                s.catalog_database.c.id.in_(live_db_ids)
+            )
+            affected = (
+                generations.c.database_name.in_(sources)
+                | (generations.c.database_name == "")
+            ) & generations.c.collection.in_(
+                [DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION]
+            )
+            store().query_write(
+                generations.delete().where(affected, ~generations.c.active)
+            )
+            store().query_write(generations.update().where(affected).values(stale=True))
 
     if embed_buffer is not None:
         _queue_replacement_rows(embed_buffer)

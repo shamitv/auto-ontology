@@ -114,7 +114,9 @@ class SQLiteVDB:
 
     def _generation(self, database: str, profile: Profile) -> str:
         version = scope_version(database)
-        if version != self._versions.get(database.lower(), 0):
+        if version != self._versions.get(database.lower(), 0) or scope_version(
+            ""
+        ) != self._versions.get("", 0):
             raise ReindexRequired("Source changed during embedding")
         rows = store().query_read(
             select(g).where(

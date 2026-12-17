@@ -138,3 +138,45 @@ def test_scope_before_top_k(local: SQLiteVDB) -> None:
             other.retrieval([[1] * size])
         with pytest.raises(ReindexRequired):
             other.run([record("new", [1] * size)])
+
+
+def test_reset_rolls_back_vectors_with_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.dal import reset, schema
+
+    with open_storage(tmp_path):
+        session.store().query_write(
+            schema.catalog_database.insert().values(name="shop")
+        )
+        for collection in COLLECTIONS:
+            SQLiteVDB(collection, MODEL).run(
+                [record("a", [1, 2]), record("b", [1, 2], "other")]
+            )
+        delete = reset._delete_data_vectors
+
+        def interrupt(name: str) -> int:
+            delete(name)
+            raise RuntimeError("stop")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(reset, "_delete_data_vectors", interrupt)
+            with pytest.raises(RuntimeError, match="stop"):
+                reset.delete_all_data("shop")
+    with open_storage(tmp_path):
+        assert session.store().query_read("SELECT name FROM catalog_database") == [
+            {"name": "shop"}
+        ]
+        old = SQLiteVDB(DATA_VDB_COLLECTION, MODEL)
+        result = reset.delete_all_data("shop")
+        assert (result.semantic_rows, result.data_rows) == (1, 4)
+        for collection in COLLECTIONS:
+            assert SQLiteVDB(collection, MODEL).stored_placements(["a", "b"]) == {
+                ("b", "other")
+            }
+        with pytest.raises(ReindexRequired):
+            old.run([record("a", [1, 2])])
+        reset.delete_all_data()
+        with pytest.raises(ReindexRequired):
+            old.run([record("b", [1, 2], "other")])
+        assert not session.store().query_read("SELECT * FROM app_vector")

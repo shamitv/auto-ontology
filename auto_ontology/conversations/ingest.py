@@ -37,7 +37,7 @@ from auto_ontology.catalog.constants import Labels
 from auto_ontology.catalog.store.rows import upsert_row
 from auto_ontology.conversations.embedding_rows import ConversationEmbeddingRowsOp
 from auto_ontology.conversations.model import Conversation
-from auto_ontology.dal.session import write_transaction
+from auto_ontology.dal.session import is_local, write_transaction
 from auto_ontology.utils import get_embed_params
 from auto_ontology.utils.embedding import batch_embed_chunks
 from auto_ontology.vdb import get_conversation_vdb
@@ -134,9 +134,11 @@ def ingest_conversation(
         if any(after.get(index) != turn for index, turn in before.items()):
             _delete_notes(database_id, conversation.conversation_id)
 
-    # After the commit: a rolled-back write still has these turns, and their
-    # vectors with them.
-    if removed:
+        if removed and is_local():
+            get_conversation_vdb().delete_by_ids(removed)
+
+    # The legacy backend needs a separate connection after commit.
+    if removed and not is_local():
         _forget_turn_vectors(database_name=database_name, turn_ids=removed)
     return pd.DataFrame(rows, columns=TURN_COLUMNS)
 
@@ -251,7 +253,7 @@ def run_conversation_ingest(
     turns_df = ingest_conversation(conversation, database_name=database_name)
     embed_rows = ConversationEmbeddingRowsOp(database_name=database_name)(turns_df)
 
-    vdb = None
+    vdb = get_conversation_vdb() if is_local() else None
     rows_written = 0
     for chunk in batch_embed_chunks(
         embed_rows, get_embed_params(), label=database_name
@@ -260,6 +262,15 @@ def run_conversation_ingest(
         if not records:
             # Every row in the chunk came back without an embedding. Already
             # logged as a warning by the embed step; nothing to write.
+            continue
+        if is_local():
+            # The handle captured its scope version before the first remote call.
+            with write_transaction():
+                if reset and not rows_written:
+                    vdb.delete_by_conversation(
+                        database_name, str(conversation.conversation_id)
+                    )
+                rows_written += vdb.run(records, upsert=True)
             continue
         if vdb is None:
             # Reset lazily, on the first chunk that actually has something to

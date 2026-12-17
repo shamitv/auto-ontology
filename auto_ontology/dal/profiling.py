@@ -116,6 +116,8 @@ def invalidate_scope(database_name: str | None) -> None:
         .where(run.c.status.in_(("queued", "running")))
     )
     if database_name is None:
+        # The empty scope also fences writers whose sources have no jobs yet.
+        store().query_write(insert(scopes).values(scope="").on_conflict_do_nothing())
         statement = scopes.update().values(generation=scopes.c.generation + 1)
     else:
         key = database_name.lower()

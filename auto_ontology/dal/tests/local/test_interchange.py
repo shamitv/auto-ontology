@@ -25,6 +25,14 @@ def test_native_import_is_atomic(
 
     read = session.store().query_read
     table_id = read(select(schema.catalog_table.c.id).limit(1))[0]["id"]
+    from auto_ontology.vdb.tests.test_sqlite import MODEL
+    from auto_ontology.vdb.tests.test_vector_contract import record
+    from auto_ontology.vdb import SEMANTIC_VDB_COLLECTION
+    from auto_ontology.vdb.sqlite import SQLiteVDB
+    from auto_ontology.vdb.profile import ReindexRequired
+
+    index = SQLiteVDB(SEMANTIC_VDB_COLLECTION, MODEL)
+    index.run([record("old", [1, 0], "pagila")])
     job = profiling.submit_profile([table_id], requester="owner")
     assert profiling.claim_run(job)
     before = read(
@@ -42,9 +50,12 @@ def test_native_import_is_atomic(
         )
         == before
     )
+    assert index.retrieval([[1, 0]])[0]
     assert profiling.can_dispatch(job)
     result = service.import_model(document)
     assert profiling.run_status(job) == "cancelled"
+    with pytest.raises(ReindexRequired):
+        index.retrieval([[1, 0]])
     assert result["embeddings"] == {"status": "unavailable"}
     assert result["terms"] == len(full_catalog)
     assert not any(service.import_model(document)["created"].values())

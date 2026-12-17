@@ -32,6 +32,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -42,7 +43,7 @@ from auto_ontology.conversations import (
     turns_from_messages,
     turns_from_sessions,
 )
-from auto_ontology.dal import conversation_uploads as uploads_dal
+from auto_ontology.dal import conversation_uploads as uploads_dal, session
 from auto_ontology.dal.conversation_uploads import (
     DeletedUpload,
     NotBuildableError,
@@ -393,8 +394,9 @@ def _forget_graph(database_name: str, conversation_id: str) -> None:
     Both cite turns by index and a re-ingest renumbers them, so until a
     rebuild they would send retrieval to the wrong turns. None is better.
     """
-    removed = uploads_dal.delete_conversation_graph(database_name, conversation_id)
-    _forget_vectors(database_name, conversation_id, include_turns=False)
+    with session.write_transaction() if session.is_local() else nullcontext():
+        removed = uploads_dal.delete_conversation_graph(database_name, conversation_id)
+        _forget_vectors(database_name, conversation_id, include_turns=False)
     logger.info(
         "Dropped %d graph node(s) of %s/%s before re-ingesting it",
         removed,
@@ -423,7 +425,10 @@ def delete_conversation_upload(
     upload = uploads_dal.get_upload(upload_id)
     if upload is None:
         return None
-    with share_scope(upload["database_name"]):
+    with (
+        share_scope(upload["database_name"]),
+        session.write_transaction() if session.is_local() else nullcontext(),
+    ):
         return _delete(upload_id, attempt)
 
 
