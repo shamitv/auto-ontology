@@ -252,3 +252,48 @@ def _ordinal(
         # like a bug, and silence here would be read as "no date known".
         text += " (the day the conversation began)"
     return text
+
+
+def node_embedding_row(
+    row: dict[str, Any], database_name: str, conversation_id: str, text: str
+) -> dict[str, Any]:
+    return build_embed_row(
+        text=text,
+        node_id=str(row["id"]),
+        label=Labels.CONVERSATION,
+        name=row["name"],
+        schema_name="",
+        database_name=database_name,
+        extra={
+            "conversation_id": conversation_id,
+            # Comma-joined rather than a list: the vector store's
+            # metadata is flat, and retrieval only ever asks whether a
+            # kind is present.
+            "kinds": ",".join(row["kinds"]),
+            # The turns this node points at, so a retrieval that has
+            # the vector hit already knows what to read without going
+            # back to Postgres for the row.
+            "turn_indexes": row["turn_indexes"],
+        },
+    )
+
+
+def path_embedding_row(
+    row: dict[str, Any], database_name: str, conversation_id: str
+) -> dict[str, Any]:
+    return build_embed_row(
+        text=row["text"],
+        node_id=row["id"],
+        label=Labels.CONVERSATION,
+        name=f"{row['type']}:{row['role']}",
+        schema_name="",
+        database_name=database_name,
+        extra={
+            "conversation_id": conversation_id,
+            "type": row["type"],
+            "role": row["role"],
+            "source_id": row["source_id"],
+            "target_id": row["target_id"],
+            "turn_indexes": row["turn_indexes"],
+        },
+    )

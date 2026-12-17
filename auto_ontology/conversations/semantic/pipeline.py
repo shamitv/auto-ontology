@@ -1171,10 +1171,9 @@ def _embed(
     recoverable from the stored rows. Returns ``None`` for a failure, so a
     caller that records the build can say the route is missing.
     """
-    from auto_ontology.catalog.constants import Labels
     from auto_ontology.utils import get_embed_params
     from auto_ontology.utils.embedding import embed_texts
-    from auto_ontology.utils.embedding_rows import build_embed_row
+    from auto_ontology.conversations.embedding_rows import node_embedding_row
     from auto_ontology.vdb import get_conversation_semantic_vdb
     from auto_ontology.vdb.records import to_vdb_records
 
@@ -1202,25 +1201,7 @@ def _embed(
         for text, row in zip(texts, stored):
             if not row.get("vector"):
                 continue
-            embed_row = build_embed_row(
-                text=text,
-                node_id=str(row["id"]),
-                label=Labels.CONVERSATION,
-                name=row["name"],
-                schema_name="",
-                database_name=database_name,
-                extra={
-                    "conversation_id": conversation_id,
-                    # Comma-joined rather than a list: the vector store's
-                    # metadata is flat, and retrieval only ever asks whether a
-                    # kind is present.
-                    "kinds": ",".join(row["kinds"]),
-                    # The turns this node points at, so a retrieval that has
-                    # the vector hit already knows what to read without going
-                    # back to Postgres for the row.
-                    "turn_indexes": row["turn_indexes"],
-                },
-            )
+            embed_row = node_embedding_row(row, database_name, conversation_id, text)
             embed_row["metadata"]["embedding"] = row["vector"]
             rows.append(embed_row)
 
@@ -1266,11 +1247,10 @@ def _embed_paths(
     is: the graph is committed, and a missing path vector costs this transcript
     its path route until a backfill. ``None`` for a failure, as there.
     """
-    from auto_ontology.catalog.constants import Labels
     from auto_ontology.conversations.semantic.paths import path_rows
     from auto_ontology.utils import get_embed_params
     from auto_ontology.utils.embedding import embed_texts
-    from auto_ontology.utils.embedding_rows import build_embed_row
+    from auto_ontology.conversations.embedding_rows import path_embedding_row
     from auto_ontology.vdb import get_one_hop_path_vdb
     from auto_ontology.vdb.records import to_vdb_records
 
@@ -1298,22 +1278,7 @@ def _embed_paths(
         for row, vector in zip(rows, vectors):
             if not vector:
                 continue
-            embed_row = build_embed_row(
-                text=row["text"],
-                node_id=row["id"],
-                label=Labels.CONVERSATION,
-                name=f"{row['type']}:{row['role']}",
-                schema_name="",
-                database_name=database_name,
-                extra={
-                    "conversation_id": conversation_id,
-                    "type": row["type"],
-                    "role": row["role"],
-                    "source_id": row["source_id"],
-                    "target_id": row["target_id"],
-                    "turn_indexes": row["turn_indexes"],
-                },
-            )
+            embed_row = path_embedding_row(row, database_name, conversation_id)
             embed_row["metadata"]["embedding"] = vector
             records.append(embed_row)
 

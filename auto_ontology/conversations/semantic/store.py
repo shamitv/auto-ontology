@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import and_, delete, insert, or_, select
 
 from auto_ontology.dal import schema as s
+from auto_ontology.dal.dialect import overlaps
 from auto_ontology.dal.session import store, write_transaction
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ def fetch_nodes(
             return []
         query = query.where(s.conversation_node.c.id.in_(list(ids)))
     if kinds:
-        query = query.where(s.conversation_node.c.kinds.overlap(list(kinds)))
+        query = query.where(overlaps(s.conversation_node.c.kinds, list(kinds)))
     return store().query_read(query.order_by(s.conversation_node.c.name))
 
 
