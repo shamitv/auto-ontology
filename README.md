@@ -41,10 +41,10 @@ enough.
 
 For the standalone Python package under development, see the
 [development wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-development-wheel).
-It starts a local FastAPI server with private SQLite storage. Instance
-owners can [rebuild local vector indexes](docs/plans/py-ontology/implementation-plan.md#rebuild-local-vectors)
-with the service stopped. Use the deployment below for sign-in and ontology
-workflows.
+It starts a loopback FastAPI server with private SQLite storage. First
+launch prompts for an administrator account. See [local API sign-in](docs/plans/py-ontology/local-api.md)
+and [rebuilding vector indexes](docs/plans/py-ontology/implementation-plan.md#rebuild-local-vectors).
+Use the deployment below for the full browser and ontology workflows.
 
 This runs Auto Ontology with Docker Compose against Wide World Importers,
 Microsoft's sample sales database. You need Docker with Compose v2,

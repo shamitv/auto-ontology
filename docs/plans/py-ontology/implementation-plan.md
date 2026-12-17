@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Phases 1–3 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–4 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -80,8 +80,9 @@ It serves a status page, `/api/health/live`, `/api/health` and `/api/version`.
 Readiness checks the installed schema revision and returns HTTP 503 on a
 mismatch. The package supports SQLite vector retrieval and an
 [offline reindex command](#rebuild-local-vectors). A healthy service still
-reports `queryable: false`. Sign-in, API permissions, the compiled UI and its
-source tarball, ingestion and queries follow in later phases. Existing
+reports `queryable: false`. [Sign in through the FastAPI API](local-api.md).
+The compiled UI and its source tarball, ingestion and query workers follow
+in later phases. Existing
 deployments continue to use their current API and database.
 
 On Linux with CPython 3.12, build the wheel at the repository root with
@@ -98,12 +99,17 @@ py-ontology --version
 py-ontology start --data-dir ./data --port 0
 ```
 
-Open the printed URL. Press Ctrl+C to stop the instance and release its
+On first start, enter the administrator email and type the hidden password
+twice. Use at least 12 characters. Open the printed URL for the status page.
+Press Ctrl+C to stop the instance and release its
 directory lock. Omit `--port` for port 3010. The service creates its data
 directory with mode `0700`. If the directory already exists, it must be
 private and owned by the current user. Use a separate directory per instance.
 
 The Python interface owns the same process and stops it on context exit.
+The example reopens the directory initialized above. For a new directory,
+supply `admin_email` and `admin_password` or set `AUTO_ONTOLOGY_ADMIN_EMAIL`
+and `AUTO_ONTOLOGY_ADMIN_PASSWORD` in the environment.
 
 ```python
 from py_ontology import OntologyService
@@ -117,9 +123,10 @@ Use `--config ontology.toml` or `OntologyService(config="ontology.toml")`
 for the [configuration example and environment variables](architecture.md#configuration).
 Arguments override environment values, which override TOML. Model,
 administrator and source settings are validated for structure at startup.
-Starting the server opens its own SQLite database. Startup needs no
-credentials and makes no model or warehouse connections. Credentials
-supplied at startup stay out of SQLite.
+Starting the server makes no model or warehouse connections. SQLite stores
+an Argon2id hash of the first administrator's password. Supplying different
+credentials on a later start leaves the account unchanged. Model keys and
+source passwords supplied at startup stay out of SQLite.
 The local connection data layer accepts only basic catalog metadata until
 Phase 6 adds encrypted credential storage.
 `wait_until_queryable()` raises immediately with an explanation.
@@ -344,6 +351,30 @@ expired cookies, revoked tokens, last-admin protection, and two users trying
 to read, watch or cancel each other's chats. Validate upload bytes, streamed
 events, cancellation, history and error payloads. Fail CI on a route with
 neither an explicit public declaration nor a permission.
+
+### Verify Phase 4
+
+The [local API guide](local-api.md) covers sign-in, session and API token
+use, invitation redemption and the remaining worker dependencies. The
+[standalone public contract](../../openapi/py-ontology-api.json) comes from
+FastAPI. The [contract check](../../../dev_tools/generate_public_openapi.py)
+compares all 150 legacy operations. It requires 145 shared operations to
+keep their grants and records why five are retired and eleven are added.
+The previous Next.js and MCP contract remains available for existing deployments.
+
+```bash
+uv run --locked python -m dev_tools.generate_public_openapi --check
+uv run --locked pytest dev_tools/tests/test_local_web.py \
+  dev_tools/tests/test_service_cli.py dev_tools/tests/test_service_lifecycle.py \
+  dev_tools/tests/test_packaging.py
+uv run --locked pytest auto_ontology/dal/tests/test_model_interchange.py -k 'http and sqlite'
+```
+
+The tests use temporary instances, an isolated installed wheel and a
+controlled chat worker. They check access before request parsing, permission
+changes, single-use links, live cancellation, history isolation and binary
+transfers. The worker tests exercise the HTTP and persistence paths without
+contacting a model provider.
 
 ## Phase 5. Compile and serve the existing UI
 
