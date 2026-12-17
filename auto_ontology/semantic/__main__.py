@@ -41,7 +41,7 @@ def main() -> None:
     )
 
     from auto_ontology.semantic.compile import run_semantic_compilation
-    from auto_ontology.vdb.postgres import dispose_engine
+    from auto_ontology.vdb import dispose_engine
 
     try:
         run_semantic_compilation(args.database_name)

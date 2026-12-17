@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 from auto_ontology.version import get_app_version  # noqa: E402
 from auto_ontology.dal import close_store  # noqa: E402
-from auto_ontology.vdb.postgres import dispose_engine  # noqa: E402
+from auto_ontology.vdb import dispose_engine  # noqa: E402
 from auto_ontology.dal.schema_version import require_current_schema  # noqa: E402
 from auto_ontology.server.chat.router import router as chat_router  # noqa: E402
 from auto_ontology.server.chat.worker import get_pool, shutdown_pool  # noqa: E402

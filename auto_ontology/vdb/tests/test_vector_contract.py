@@ -3,12 +3,14 @@
 
 """Fixed inputs and an independent scalar oracle for both storage engines."""
 
+import subprocess
+import sys
 from math import hypot, sumprod
 from typing import Any
 
 import pytest
 
-from auto_ontology.vdb.postgres import _row_id, placement_row_id
+from auto_ontology.vdb.base import _row_id, placement_row_id
 
 POINTS = {"a": [3, 4], "b": [0, 10], "c": [6, 8], "d": [-4, 0], "e": [4, 0]}
 
@@ -47,3 +49,15 @@ def test_reference_order_and_stable_placement() -> None:
     result = ranked([2, 0])
     assert [key for key, _ in result] == ["e", "c", "a", "b", "d"]
     assert [score for _, score in result] == pytest.approx([0, 0.4, 0.4, 1, 2])
+
+
+def test_default_import_and_cleanup_do_not_load_vector_driver() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from auto_ontology.utils.retriever import close_retrievers; "
+            "close_retrievers(); assert 'langchain_postgres' not in sys.modules",
+        ],
+        check=True,
+    )

@@ -51,7 +51,7 @@ from auto_ontology.ingestion_service.profiling_jobs import ProfilingDispatcher  
 from auto_ontology.ingestion_service.router import router  # noqa: E402
 from auto_ontology.ingestion_service.semantic_scheduler import SemanticScheduler  # noqa: E402
 from auto_ontology.version import get_app_version  # noqa: E402
-from auto_ontology.vdb.postgres import dispose_engine  # noqa: E402
+from auto_ontology.vdb import dispose_engine  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
