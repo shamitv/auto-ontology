@@ -105,3 +105,67 @@ def test_tokens(client: TestClient) -> None:
     assert client.get("/api/api-tokens", headers=headers).status_code == 403
     assert client.delete("/api/api-tokens/" + data["id"]).status_code == 200
     assert client.get("/api/api-tokens", headers=headers).status_code == 401
+
+
+def invite_viewer(client: TestClient) -> str:
+    email = "viewer@example.org"
+    created = client.post("/api/invitations", json={"email": email})
+    assert created.status_code == 201, created.text
+    token = created.json()["url"].split("/")[-1]
+    assert token not in client.get("/api/invitations").text
+    path = f"/api/invitations/{token}/accept"
+    assert client.post(path, json={"password": PASSWORD}).status_code == 200
+    assert client.post(path, json={"password": PASSWORD}).status_code == 400
+    return email
+
+
+def test_admin_and_reset(client: TestClient) -> None:
+    from auto_ontology.dal import groups
+
+    owner = login(client)
+    path = "/api/users/" + owner
+    for update in ({"role": "viewer"}, {"banned": True}):
+        assert client.patch(path, json=update).status_code == 409
+    assert client.delete(path).status_code == 409
+    viewer = invite_viewer(client)
+    with TestClient(client.app) as other:
+        user_id = login(other, viewer)
+        groups.create_group(
+            name="team",
+            role="admin",
+            color="#ffcc33",
+            description=None,
+            user_ids=[user_id],
+        )
+        assert other.get("/api/users").status_code == 403
+        assert other.post("/api/invitations", json={}).status_code == 403
+        assert other.delete(path).status_code == 403
+        assert "password_hash" not in client.get("/api/users").text
+        assert (
+            other.patch(
+                "/api/auth/profile", json={"name": "Viewer", "birthday": "2000-01-01"}
+            ).json()["name"]
+            == "Viewer"
+        )
+        assert (
+            other.patch("/api/auth/profile", json={"role": "admin"}).status_code == 422
+        )
+        reset = client.post("/api/invitations/reset", json={"userId": user_id}).json()
+        link = "/api/invitations/" + reset["url"].split("/")[-1] + "/accept"
+        assert (
+            other.post(link, json={"password": "new test password"}).status_code == 200
+        )
+        assert other.get("/api/auth/session").status_code == 401
+        login(other, viewer, "new test password")
+        assert (
+            client.patch("/api/users/" + user_id, json={"banned": True}).status_code
+            == 200
+        )
+        assert other.get("/api/auth/session").status_code == 401
+        assert (
+            other.post(
+                "/api/auth/sign-in/email",
+                json={"email": viewer, "password": "new test password"},
+            ).status_code
+            == 401
+        )
