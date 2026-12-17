@@ -26,9 +26,18 @@ from py_ontology.config import load_settings
 from py_ontology.service import QUERY_UNAVAILABLE
 
 
-def create_app() -> FastAPI:
+def create_app(authority: str | None = None) -> FastAPI:
     """Keep the development API independent of model and source clients."""
-    app = FastAPI(title="Py-Ontology", version=__version__)
+    from py_ontology.web import security, signin
+
+    app = FastAPI(
+        title="Py-Ontology",
+        version=__version__,
+        openapi_url=None,
+        redirect_slashes=False,
+    )
+    security.install(app, authority)
+    security.register(app, signin.router)
     page = (files("py_ontology") / "static" / "index.html").read_text(encoding="utf-8")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -112,8 +121,9 @@ def main(control: socket.socket) -> int:
             if not bootstrap(settings.admin_email, settings.admin_password):
                 _send(control, bootstrap_required=True)
                 return 1
+            host = f"[{settings.host}]" if family == socket.AF_INET6 else settings.host
             config = uvicorn.Config(
-                create_app(),
+                create_app(f"{host}:{listener.getsockname()[1]}"),
                 log_level=settings.log_level.lower(),
                 access_log=False,
                 proxy_headers=False,

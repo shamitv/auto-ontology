@@ -25,6 +25,15 @@ def resolve_internal_user(request: Request, *, required: bool) -> str | None:
     independently authenticated here.
     """
 
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        # Authenticated by the packaged route before request parsing. A
+        # missing principal must never trigger the legacy unchecked path.
+        user_id = getattr(request.state, "user_id", None)
+        if not user_id:
+            raise HTTPException(401, detail="Authentication required")
+        return user_id
     user_id = (request.headers.get(INTERNAL_USER_HEADER) or "").strip()
     if user_id:
         return user_id

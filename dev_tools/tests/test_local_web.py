@@ -3,13 +3,16 @@
 
 """Exercise the standalone browser boundary against a private on-disk store."""
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from auto_ontology.dal.application import users
 from auto_ontology.dal.session import store
+from py_ontology._server import create_app
 from py_ontology._storage import open_storage
 from py_ontology.web.accounts import authenticate, bootstrap
 
@@ -30,3 +33,75 @@ def test_provision_once(tmp_path: Path) -> None:
         assert account["email"] == OWNER
         assert account["password_hash"].startswith("$argon2id$")
         assert authenticate(OWNER, PASSWORD)[0]["role"] == "admin"
+
+
+def login(client: TestClient, email: str = OWNER, password: str = PASSWORD) -> str:
+    result = client.post(
+        "/api/auth/sign-in/email", json={"email": email, "password": password}
+    )
+    assert result.status_code == 200, result.text
+    assert "HttpOnly" in result.headers["set-cookie"]
+    client.headers["X-CSRF-Token"] = result.json()["csrf_token"]
+    return result.json()["user"]["id"]
+
+
+@pytest.fixture()
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    with open_storage(tmp_path):
+        bootstrap(OWNER, PASSWORD)
+        with TestClient(create_app()) as c:
+            yield c
+
+
+def test_boundary(client: TestClient) -> None:
+    from datetime import UTC, datetime
+
+    from auto_ontology.dal.application import sessions
+    from py_ontology.web.security import COOKIE
+
+    session = "/api/auth/session"
+    assert (
+        client.get(session, headers={"x-auto-ontology-user-id": "forged"}).status_code
+        == 401
+    )
+    assert client.get(session, headers={"Host": "foreign.example"}).status_code == 403
+    assert (
+        client.get(session, headers={"Origin": "https://foreign.example"}).status_code
+        == 403
+    )
+    assert client.post("/api/auth/sign-up/email").status_code == 404
+    uid = login(client)
+    result = client.get(session, headers={"x-auto-ontology-user-id": "forged"})
+    assert result.json()["user"]["id"] == uid
+    assert "no-store" in result.headers["cache-control"]
+    csrf = client.headers.pop("X-CSRF-Token")
+    assert client.post("/api/auth/sign-out").status_code == 403
+    client.headers["X-CSRF-Token"] = csrf
+    secret = client.cookies[COOKIE]
+    assert client.post("/api/auth/sign-out").status_code == 200
+    client.cookies.set(COOKIE, secret)
+    assert client.get(session).status_code == 401
+    client.cookies.clear()
+    login(client)
+    store().query_write(sessions.update().values(expires_at=datetime.now(UTC)))
+    assert client.get(session).status_code == 401
+
+
+def test_throttle(client: TestClient) -> None:
+    for i in range(7):
+        response = client.post(
+            "/api/auth/sign-in/email", json={"email": OWNER, "password": "invalid"}
+        )
+        assert response.status_code == (401 if i < 6 else 429)
+
+
+def test_tokens(client: TestClient) -> None:
+    login(client)
+    result = client.post("/api/api-tokens", json={"name": "demo", "expires_in_days": 1})
+    assert result.status_code == 201
+    data = result.json()
+    assert data["token"] not in client.get("/api/api-tokens").text
+    headers = {"x-api-key": data["token"]}
+    assert client.get("/api/api-tokens", headers=headers).status_code == 403
+    assert client.delete("/api/api-tokens/" + data["id"]).status_code == 200
+    assert client.get("/api/api-tokens", headers=headers).status_code == 401

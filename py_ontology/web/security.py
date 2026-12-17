@@ -1,0 +1,226 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Authorize each matched operation before parsing JSON or multipart uploads."""
+
+from __future__ import annotations
+
+import hmac
+import json
+from datetime import UTC, datetime
+from importlib.resources import files
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from sqlalchemy import or_, select
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from auto_ontology.dal.application import sessions, tokens, users
+from auto_ontology.dal.session import store
+from auto_ontology.server.users.permissions import permissions_for_role
+from py_ontology.web.accounts import LoginThrottle, digest, public_user
+
+POLICY = json.loads(files("py_ontology.web").joinpath("permissions.json").read_text())
+COOKIE = "py_ontology_session"
+
+
+def csrf(secret: str) -> str:
+    return digest("csrf:" + secret)
+
+
+def authorize(request: Request, permission: str) -> None:
+    safe = request.method in ("GET", "HEAD")
+    if permission == "public":
+        # Public writes (login and invitation redemption) require a non-simple
+        # request. Cross-origin preflights are never granted.
+        if (
+            not safe
+            and request.headers.get("content-type", "").split(";")[0].strip().lower()
+            != "application/json"
+        ):
+            raise HTTPException(415, "JSON required")
+        return
+    headers = request.headers
+    auth = headers.get("authorization")
+    api_key = headers.get("x-api-key")
+    denied = HTTPException(401, "Authentication required")
+    if auth is not None:
+        scheme, _, value = auth.partition(" ")
+        if scheme.lower() != "bearer" or api_key is not None:
+            raise denied
+        api_key = value
+    now = datetime.now(UTC)
+    if api_key is not None:
+        if not api_key.startswith("auto_ontology_"):
+            raise denied
+        source = tokens
+        secret = api_key
+        valid = [
+            tokens.c.revoked_at.is_(None),
+            or_(tokens.c.expires_at.is_(None), tokens.c.expires_at > now),
+        ]
+    else:
+        source = sessions
+        secret = request.cookies.get(COOKIE, "")
+        valid = [sessions.c.expires_at > now]
+    if not secret or len(secret) > 256:
+        raise denied
+    rows = store().query_read(
+        select(users)
+        .select_from(users.join(source))
+        .where(source.c.token_hash == digest(secret), ~users.c.banned, *valid)
+    )
+    if not rows:
+        raise denied
+    account = public_user(rows[0])
+    resource = permission.split(":")[0]
+    if resource in {"session", "user", "apiToken"} and source is tokens:
+        raise HTTPException(403, "Sign in with a browser session")
+    if (
+        source is sessions
+        and not safe
+        and not hmac.compare_digest(
+            headers.get("x-csrf-token", "").encode(), csrf(secret).encode()
+        )
+    ):
+        raise HTTPException(403, "Invalid CSRF token")
+    if resource == "user":
+        allowed = account["role"] == "admin"
+    else:
+        allowed = resource == "session" or permission in permissions_for_role(
+            account["role"]
+        )
+    if not allowed:
+        raise HTTPException(403, "Permission denied")
+    request.state.account = account
+    request.state.user_id = account["id"]
+    request.state.api_token = source is tokens
+
+
+class ProtectedRoute(APIRoute):
+    def get_route_handler(self) -> Any:
+        (method,) = self.methods
+        key = f"{method} {self.path}"
+        if key not in POLICY:
+            raise RuntimeError(f"Missing access policy for {key}")
+        permission = POLICY[key]
+        grant: str | dict[str, list[str]] = "public"
+        if permission != "public":
+            resource, action = permission.split(":")
+            grant = {resource: [action]}
+        self.openapi_extra = {
+            **(self.openapi_extra or {}),
+            "x-auto-ontology-permissions": grant,
+        }
+        if permission != "public":
+            security = [{"browserSession": []}]
+            if resource not in {"session", "user", "apiToken"}:
+                security.extend([{"apiKey": []}, {"bearerToken": []}])
+            self.openapi_extra["security"] = security
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            await run_in_threadpool(authorize, request, permission)
+            return await handler(request)
+
+        return guarded
+
+
+class SameOrigin:
+    """Use ASGI directly so streaming responses and request bytes remain intact."""
+
+    def __init__(self, app: ASGIApp, authority: str | None) -> None:
+        self.app = app
+        self.authority = authority
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        host = headers.get("host", "").lower()
+        expected = self.authority or "testserver"
+        # Bind to the listener's actual port, including when the caller chose 0.
+        invalid = (
+            host != expected
+            or len(headers.getlist("host")) != 1
+            or len(headers.getlist("origin")) > 1
+            or headers.get("origin", f"{scope['scheme']}://{host}")
+            != f"{scope['scheme']}://{host}"
+            or headers.get("sec-fetch-site") == "cross-site"
+        )
+        if invalid:
+            await JSONResponse({"detail": "Invalid host or origin"}, 403)(
+                scope, receive, send
+            )
+            return
+        scope["headers"] = [
+            (k, v)
+            for k, v in scope["headers"]
+            if not k.lower().startswith(
+                (b"x-auto-ontology-", b"x-forwarded-", b"forwarded")
+            )
+        ]
+
+        async def private(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                response = MutableHeaders(scope=message)
+                response["cache-control"] = "private, no-store"
+                response["x-content-type-options"] = "nosniff"
+                response["referrer-policy"] = "no-referrer"
+                response["x-frame-options"] = "DENY"
+            await send(message)
+
+        await self.app(scope, receive, private)
+
+
+def install(app: FastAPI, authority: str | None) -> None:
+    app.router.route_class = ProtectedRoute
+    app.add_middleware(SameOrigin, authority=authority)
+    app.state.throttle = LoginThrottle()
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(request: Request, exc: RequestValidationError) -> Response:
+        # Never echo fields containing passwords, connection secrets or raw files.
+        return JSONResponse(
+            {
+                "detail": [
+                    {"loc": e["loc"], "type": e["type"], "msg": "Invalid request field"}
+                    for e in exc.errors()
+                ]
+            },
+            422,
+        )
+
+
+def register(app: FastAPI, router: Any, *, skip: set[str] | None = None) -> None:
+    """Copy the HTTP contract, never the private server middleware or lifespan."""
+    for route in router.routes:
+        if not isinstance(route, APIRoute):
+            raise RuntimeError(f"Unexpected nested route {route!r}")
+        (method,) = route.methods
+        if skip and f"{method} {route.path}" in skip:
+            continue
+        app.add_api_route(
+            "/api" + route.path,
+            route.endpoint,
+            methods=route.methods,
+            response_model=route.response_model,
+            status_code=route.status_code,
+            response_class=route.response_class,
+            responses=route.responses,
+            response_model_exclude_none=route.response_model_exclude_none,
+            response_model_exclude_unset=route.response_model_exclude_unset,
+            response_model_exclude_defaults=route.response_model_exclude_defaults,
+            response_model_by_alias=route.response_model_by_alias,
+            description=route.description,
+            summary=route.summary,
+            dependencies=route.dependencies,
+            openapi_extra=route.openapi_extra,
+            tags=route.tags or [route.path.split("/")[1]],
+        )
