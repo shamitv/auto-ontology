@@ -2015,6 +2015,19 @@ def _http_client() -> TestClient:
     from fastapi.testclient import TestClient
     from auto_ontology.server.model_interchange.router import router
 
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        from py_ontology._server import create_app
+        from py_ontology.web.accounts import bootstrap
+
+        credentials = {"email": "admin@example.org", "password": "local test account"}
+        bootstrap(**credentials)
+        client = TestClient(create_app())
+        result = client.post("/api/auth/sign-in/email", json=credentials)
+        assert result.status_code == 200
+        client.headers["X-CSRF-Token"] = result.json()["csrf_token"]
+        return client
     app = FastAPI()
     app.include_router(router, prefix="/api")
     return TestClient(app)
