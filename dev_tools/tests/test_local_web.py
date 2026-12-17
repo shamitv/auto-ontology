@@ -169,3 +169,55 @@ def test_admin_and_reset(client: TestClient) -> None:
             ).status_code
             == 401
         )
+
+
+def test_settings(client: TestClient) -> None:
+    from auto_ontology.server.chat import settings_dal
+    from auto_ontology.dal.application import configurations
+    from auto_ontology.infra import feature_flags as flags
+
+    login(client)
+    base = "/api/configurations/"
+    for key in (
+        "semantic-compilation",
+        "visualization",
+        "pii-detection",
+        "distinct-value-probing",
+    ):
+        assert client.put(base + key, json={"enabled": True}).status_code == 200
+        assert client.get(base + key).json() == {"enabled": True}
+    assert store().query_read(
+        select(configurations).where(configurations.c.key == "pending_semantic_compile")
+    )
+    assert (
+        client.put(
+            base + "feature-flags", json={"key": "unknown", "enabled": True}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.put(base + "sql-query-timeout", json={"seconds": 36}).status_code == 200
+    )
+    assert flags.get_sql_query_timeout_seconds() == 36
+    assert (
+        client.put(base + "sql-query-timeout", json={"seconds": -1}).status_code == 422
+    )
+    assert client.get(base + "feature-flags").json()["flags"]
+    assert (
+        client.post("/api/custom-prompts", json={"content": "prefer dates"}).status_code
+        == 201
+    )
+    assert "prefer dates" in settings_dal.fetch_custom_prompts()
+    assert (
+        client.post(
+            "/api/acronyms", json={"name": "ABC", "description": "an example"}
+        ).status_code
+        == 201
+    )
+    assert client.get("/api/acronyms?name=ABC").json() == {"exists": True}
+    assert settings_dal.fetch_acronyms()[0]["name"] == "ABC"
+    viewer = invite_viewer(client)
+    login(client, viewer)
+    assert client.get("/api/custom-prompts").status_code == 200
+    assert client.post("/api/custom-prompts", json={}).status_code == 403
+    assert client.get(base + "feature-flags").status_code == 403

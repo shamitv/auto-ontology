@@ -28,7 +28,7 @@ from py_ontology.service import QUERY_UNAVAILABLE
 
 def create_app(authority: str | None = None) -> FastAPI:
     """Keep the development API independent of model and source clients."""
-    from py_ontology.web import security, signin, management
+    from py_ontology.web import security, signin, management, settings
 
     app = FastAPI(
         title="Py-Ontology",
@@ -39,6 +39,7 @@ def create_app(authority: str | None = None) -> FastAPI:
     security.install(app, authority)
     security.register(app, signin.router)
     security.register(app, management.router)
+    security.register(app, settings.router)
     page = (files("py_ontology") / "static" / "index.html").read_text(encoding="utf-8")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
