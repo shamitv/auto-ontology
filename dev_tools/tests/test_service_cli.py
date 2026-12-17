@@ -37,7 +37,12 @@ def test_cli_stops_child_and_releases_lock(tmp_path, signum):
     config.write_text('data_dir = "private"\nport = 3010\nlog_level = "ERROR"\n')
     process = subprocess.Popen(
         [*COMMAND, "start", "--config", str(config), "--port", "0"],
-        env={"PATH": os.environ["PATH"], "PY_ONTOLOGY_PORT": "3011"},
+        env={
+            "PATH": os.environ["PATH"],
+            "PY_ONTOLOGY_PORT": "3011",
+            "AUTO_ONTOLOGY_ADMIN_EMAIL": "owner@example.org",
+            "AUTO_ONTOLOGY_ADMIN_PASSWORD": "private-password",
+        },
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

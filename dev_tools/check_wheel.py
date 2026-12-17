@@ -147,7 +147,12 @@ def main() -> None:
             session.store().query_write(
                 "INSERT INTO app_configuration (key,value) VALUES ('probe','kept')"
             )
-        service = py_ontology.OntologyService(data_dir=directory, port=0)
+        service = py_ontology.OntologyService(
+            data_dir=directory,
+            port=0,
+            admin_email="owner@example.org",
+            admin_password="private-password",
+        )
         with service:
             with urlopen(service.url + "/api/health", timeout=5) as response:
                 health = json.load(response)

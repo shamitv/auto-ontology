@@ -107,6 +107,11 @@ def main(control: socket.socket) -> int:
             ) as listener,
             open_storage(settings.data_dir, settings.embedding),
         ):
+            from py_ontology.web.accounts import bootstrap
+
+            if not bootstrap(settings.admin_email, settings.admin_password):
+                _send(control, bootstrap_required=True)
+                return 1
             config = uvicorn.Config(
                 create_app(),
                 log_level=settings.log_level.lower(),
@@ -115,7 +120,7 @@ def main(control: socket.socket) -> int:
                 timeout_graceful_shutdown=3,
             )
             _Server(config, control, listener.getsockname()[1]).run(sockets=[listener])
-    except (OSError, RuntimeError, SQLAlchemyError) as error:
+    except (OSError, RuntimeError, ValueError, SQLAlchemyError) as error:
         message = (
             "SQLite storage unavailable. Check directory permissions and restore a verified backup if needed."
             if isinstance(error, SQLAlchemyError)

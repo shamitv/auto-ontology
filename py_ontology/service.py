@@ -25,6 +25,10 @@ QUERY_UNAVAILABLE = (
 )
 
 
+class BootstrapRequired(RuntimeError):
+    """Only the instance owner can provision a fresh installation."""
+
+
 class OntologyService:
     """Run the same loopback service as the CLI, using the current interpreter.
 
@@ -95,6 +99,10 @@ class OntologyService:
             if not response:
                 raise RuntimeError("Service exited before reporting readiness")
             result = json.loads(response)
+            if result.get("bootstrap_required"):
+                raise BootstrapRequired(
+                    "First start requires AUTO_ONTOLOGY_ADMIN_EMAIL and AUTO_ONTOLOGY_ADMIN_PASSWORD or matching configuration settings"
+                )
             if "error" in result:
                 raise RuntimeError(result["error"])
             host = self.settings.host

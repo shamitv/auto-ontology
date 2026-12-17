@@ -4,11 +4,13 @@
 """Run a local Py-Ontology development instance."""
 
 import argparse
+from getpass import getpass
 import signal
 import sys
 from collections.abc import Sequence
 
 from py_ontology import OntologyService, __version__
+from py_ontology.service import BootstrapRequired
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -67,7 +69,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 status_only=options["status"],
             )
             return 0
-        with OntologyService(**options) as service:
+        service = OntologyService(**options)
+        try:
+            service.start()
+        except BootstrapRequired:
+            if not sys.stdin.isatty():
+                raise
+            email = service.settings.admin_email or input("Administrator email: ")
+            password = getpass("Administrator password (12+ characters): ")
+            if password != getpass("Confirm password: "):
+                raise ValueError("Passwords do not match") from None
+            service = OntologyService(
+                **options, admin_email=email, admin_password=password
+            )
+        with service:
             print(
                 f"Py-Ontology {__version__} (development) at {service.url}", flush=True
             )

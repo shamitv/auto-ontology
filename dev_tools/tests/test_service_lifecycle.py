@@ -26,6 +26,12 @@ def _read(url: str) -> bytes:
         return response.read()
 
 
+@pytest.fixture(autouse=True)
+def owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTO_ONTOLOGY_ADMIN_EMAIL", "owner@example.org")
+    monkeypatch.setenv("AUTO_ONTOLOGY_ADMIN_PASSWORD", "private-password")
+
+
 def test_service_owns_listener_and_keeps_secrets_private(tmp_path, monkeypatch):
     directory = tmp_path / "instance"
     monkeypatch.setenv("AUTO_ONTOLOGY_ADMIN_PASSWORD", "private-password")
