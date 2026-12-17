@@ -51,6 +51,7 @@ def test_wheel_carries_runtime_resources(tmp_path: Path, built_wheel: Path) -> N
             "auto_ontology/dal/migrations_sqlite/env.py",
             "auto_ontology/dal/migrations_sqlite/versions/local_001_catalog.sql",
             "auto_ontology/dal/migrations_sqlite/versions/local_002_application.sql",
+            "auto_ontology/dal/migrations_sqlite/versions/local_004_vectors.sql",
         ):
             assert wheel.read(path) == (ROOT / path).read_bytes()
         assert (

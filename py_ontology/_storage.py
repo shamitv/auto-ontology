@@ -17,6 +17,7 @@ from sqlalchemy import Engine, inspect
 from auto_ontology.dal import local_migrations as migrations, session
 from auto_ontology.dal.application import APPLICATION
 from auto_ontology.dal.local_schema import CATALOG
+from auto_ontology.vdb.schema import VECTORS
 from auto_ontology.dal.sqlite import enable_wal, local_engine
 
 
@@ -115,7 +116,7 @@ def open_storage(directory: Path) -> Iterator[Engine]:
         ) from error
     with session.local_store(path) as engine:
         enable_wal(engine)
-        expected = set(CATALOG.tables) | set(APPLICATION.tables)
+        expected = set(CATALOG.tables) | set(APPLICATION.tables) | set(VECTORS.tables)
         if not expected.issubset(inspect(engine).get_table_names()):
             raise RuntimeError("Incomplete SQLite schema. Restore a verified backup.")
         yield engine

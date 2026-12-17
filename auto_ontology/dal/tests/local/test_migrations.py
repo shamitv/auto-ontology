@@ -9,6 +9,7 @@ from sqlalchemy import inspect, select
 
 from auto_ontology.dal import application, local_migrations, schema, session
 from auto_ontology.dal.local_schema import CATALOG
+from auto_ontology.vdb.schema import VECTORS
 
 
 def test_upgrade_from_catalog(tmp_path: Path) -> None:
@@ -24,7 +25,7 @@ def test_upgrade_from_catalog(tmp_path: Path) -> None:
             == local_migrations.APPLICATION_ID
         )
         inspector = inspect(engine)
-        for tables in (CATALOG, application.APPLICATION):
+        for tables in (CATALOG, application.APPLICATION, VECTORS):
             for name, table in tables.tables.items():
                 assert {col["name"] for col in inspector.get_columns(name)} == set(
                     table.c.keys()
