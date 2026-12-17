@@ -96,6 +96,13 @@ class SQLiteVDB:
     def close(self) -> None:
         """The instance owns the DAL engine."""
 
+    def retrieval(
+        self, queries: list, top_k: int = 10, **kwargs: Any
+    ) -> list[list[dict]]:
+        from auto_ontology.vdb.search import search
+
+        return search(self.collection_name, self.profile, queries, top_k, **kwargs)
+
     def _collection(self) -> Any:
         self._check()
         return g.c.collection == self.collection_name

@@ -13,7 +13,7 @@ from auto_ontology.utils.embedding import EmbedParams
 from auto_ontology.vdb import COLLECTIONS, DATA_VDB_COLLECTION
 from auto_ontology.vdb.profile import Profile, ReindexRequired
 from auto_ontology.vdb.sqlite import SQLiteVDB
-from auto_ontology.vdb.tests.test_vector_contract import record
+from auto_ontology.vdb.tests.test_vector_contract import POINTS, ranked, record
 from py_ontology._storage import open_storage
 
 
@@ -85,3 +85,56 @@ def test_instance_boundary(tmp_path: Path) -> None:
         with pytest.raises(RuntimeError, match="different instance"):
             db.delete_all()
         assert SQLiteVDB(DATA_VDB_COLLECTION, MODEL).delete_all() == 1
+
+
+def test_multi_query_ranking(local: SQLiteVDB, monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.vdb import search
+
+    monkeypatch.setattr(search, "_BATCH", 2)
+    queries = [[2, 0], [0, 1], [-2, 1]]
+    assert local.retrieval(queries) == [[], [], []]
+    local.run([record(k, v) for k, v in POINTS.items()], upsert=True)
+    for q, hits in zip(queries, local.retrieval(queries, top_k=3), strict=True):
+        expected = ranked(q)[:3]
+        assert [hit["metadata"]["id"] for hit in hits] == [key for key, _ in expected]
+        assert [hit["_distance"] for hit in hits] == pytest.approx(
+            [score for _, score in expected], abs=1e-6
+        )
+        assert all("embedding" not in hit["metadata"] for hit in hits)
+    assert local.retrieval(queries, top_k=0) == [[], [], []]
+    with pytest.raises(ValueError):
+        local.retrieval([[0, 0]])
+
+
+def test_scope_before_top_k(local: SQLiteVDB) -> None:
+    local.run(
+        [
+            record("shared", [0, 1]),
+            record("other", [1, 0], "other"),
+            record("excluded", [1, 0], label="Column"),
+            record("private", [1, 0], user_id="ada"),
+            record("private2", [1, 0], user_id="ben"),
+        ]
+    )
+    where = {"label": ["Table"], "schema_name": "main", "database_name": "shop"}
+    for uid, expected in [(None, "shared"), ("ada", "private"), ("ben", "private2")]:
+        (hits,) = local.retrieval([[1, 0]], top_k=1, where=where, user_id=uid)
+        assert hits[0]["metadata"]["id"] == expected
+    assert local.retrieval([[1, 0]], where={"label": []}) == [[]]
+    for unsupported in (
+        {"unknown": "x"},
+        {"label": {"$ne": "x"}},
+        "1=1",
+        {"user_id": "ada"},
+    ):
+        with pytest.raises(ValueError):
+            local.retrieval([[1, 0]], where=unsupported)
+    for n, size in [("demo", 3), ("new", 2)]:
+        other = SQLiteVDB(
+            DATA_VDB_COLLECTION,
+            Profile.from_params(EmbedParams(n, "https://example.org/v1"), size),
+        )
+        with pytest.raises(ReindexRequired):
+            other.retrieval([[1] * size])
+        with pytest.raises(ReindexRequired):
+            other.run([record("new", [1] * size)])
