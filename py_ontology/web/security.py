@@ -35,6 +35,10 @@ def csrf(secret: str) -> str:
 
 
 def authorize(request: Request, permission: str) -> None:
+    from auto_ontology.dal.session import is_local
+
+    if not is_local():
+        raise HTTPException(503, "Local instance unavailable")
     safe = request.method in ("GET", "HEAD")
     if permission == "public":
         # Public writes (login and invitation redemption) require a non-simple
@@ -119,7 +123,10 @@ class ProtectedRoute(APIRoute):
             "x-auto-ontology-permissions": grant,
         }
         if permission != "public":
-            security = [{"browserSession": []}]
+            browser: dict[str, list[str]] = {"browserSession": []}
+            if method not in {"GET", "HEAD"}:
+                browser["csrfToken"] = []
+            security = [browser]
             if resource not in {"session", "user", "apiToken"}:
                 security.extend([{"apiKey": []}, {"bearerToken": []}])
             self.openapi_extra["security"] = security
@@ -187,6 +194,67 @@ def install(app: FastAPI, authority: str | None) -> None:
     app.router.route_class = ProtectedRoute
     app.add_middleware(SameOrigin, authority=authority)
     app.state.throttle = LoginThrottle()
+    generate = app.openapi
+
+    def public_contract() -> dict[str, Any]:
+        document = generate()
+        # Several shared handler docstrings describe the private gateway.
+        # The standalone contract must only advertise local credentials.
+        descriptions = {
+            (
+                "/api/groups",
+                "post",
+            ): "Create a group and its members. Requires the caller's own admin role.",
+            ("/api/tags", "post"): "Create a tag and record the authenticated author.",
+            (
+                "/api/tags/{tag_id}",
+                "patch",
+            ): "Rename a tag and record the authenticated editor.",
+            (
+                "/api/tags/{tag_id}/targets",
+                "post",
+            ): "Label an object the caller can edit.",
+            (
+                "/api/conversation-uploads",
+                "post",
+            ): "Upload a JSON transcript, index turns and queue its graph for the local worker.",
+        }
+        for (path, method), description in descriptions.items():
+            document["paths"][path][method]["description"] = description
+        for model in ("ConversationUpload", "Rule", "Tag", "TagItem"):
+            schema = document["components"]["schemas"][model]
+            schema["description"] = schema.get("description", "").split(".")[0] + "."
+        for path in ("/api/tags", "/api/tags/{tag_id}"):
+            operation = document["paths"][path]["get"]
+            params = operation.setdefault("parameters", [])
+            if not any(param["name"] == "authors" for param in params):
+                params.append(
+                    {
+                        "name": "authors",
+                        "in": "query",
+                        "required": False,
+                        "schema": {"type": "string", "enum": ["1"]},
+                        "description": "Include author profiles for callers with tag:manage.",
+                    }
+                )
+        document.setdefault("components", {})["securitySchemes"] = {
+            "browserSession": {"type": "apiKey", "in": "cookie", "name": COOKIE},
+            "csrfToken": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-CSRF-Token",
+                "description": "Use csrf_token from sign-in or the session response for browser writes.",
+            },
+            "apiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+            "bearerToken": {
+                "type": "http",
+                "scheme": "bearer",
+                "description": "Local API token",
+            },
+        }
+        return document
+
+    app.openapi = public_contract
 
     @app.exception_handler(RequestValidationError)
     def invalid(request: Request, exc: RequestValidationError) -> Response:

@@ -19,16 +19,21 @@ on:
       - 'frontend/types/openapi.ts'
       - 'frontend/package.json'
       - 'auto_ontology/**'
+      - 'py_ontology/**'
+      - 'dev_tools/generate_public_openapi.py'
       - 'dev_tools/generate_backend_openapi.py'
+      - '.github/workflows/ci-openapi.yml'
+      - 'pyproject.toml'
+      - 'uv.lock'
       - 'docs/openapi/**'
       # The spec is committed here as well, so a hand-edit must be caught.
       - 'mcp/auto_ontology_mcp/auto-ontology-api.json'
 
 jobs:
-  # The public spec is generated from the route handlers plus the *committed*
+  # The legacy deployment and MCP spec is generated from the route handlers plus the *committed*
   # backend spec, so this job needs Node only — no Python, no running server.
   public_spec:
-    name: Public spec is up to date
+    name: Legacy gateway and MCP spec are up to date
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -67,7 +72,7 @@ jobs:
             || { echo '::error::the committed OpenAPI spec is stale — run `pnpm openapi` and commit both files'; exit 1; }
 
   # Building the FastAPI apps needs the full backend environment, so this job
-  # is the expensive one; it only guards the internal spec it produces.
+  # checks the standalone public contract and the internal service schemas.
   backend_spec:
     name: Backend spec is up to date
     runs-on: ubuntu-latest
@@ -84,6 +89,9 @@ jobs:
 
       - name: Sync dependencies
         run: uv sync --frozen
+
+      - name: Check FastAPI public operations, security and reviewed changes
+        run: uv run --no-sync python -m dev_tools.generate_public_openapi --check
 
       - name: Regenerate
         run: uv run python -m dev_tools.generate_backend_openapi
