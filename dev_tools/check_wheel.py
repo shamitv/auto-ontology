@@ -16,6 +16,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
+import httpx
+
 import py_ontology
 from auto_ontology.dal import local_migrations, session
 from auto_ontology.dal.schema_version import head_revision
@@ -161,9 +163,34 @@ def main() -> None:
             assert health["queryable"] is False
             with urlopen(service.url, timeout=5) as response:
                 assert py_ontology.__version__ in response.read().decode("utf-8")
-        with service:
-            with urlopen(service.url + "/api/health", timeout=5) as response:
-                assert json.load(response)["status"] == "ok"
+            with httpx.Client(base_url=service.url, trust_env=False) as browser:
+                assert (
+                    browser.get(
+                        "/api/users", headers={"X-Auto-Ontology-User-Id": "forged"}
+                    ).status_code
+                    == 401
+                )
+                result = browser.post(
+                    "/api/auth/sign-in/email",
+                    json={"email": "owner@example.org", "password": "private-password"},
+                )
+                assert result.status_code == 200
+                assert result.json()["user"]["role"] == "admin"
+                assert (
+                    browser.post("/api/api-tokens", json={"name": "demo"}).status_code
+                    == 403
+                )
+                browser.headers["X-CSRF-Token"] = result.json()["csrf_token"]
+                token = browser.post("/api/api-tokens", json={"name": "demo"}).json()
+                assert browser.post("/api/auth/sign-out").status_code == 200
+                assert browser.get("/api/users").status_code == 401
+        # First-run credentials are unnecessary on restart.
+        with py_ontology.OntologyService(data_dir=directory, port=0) as reopened:
+            with httpx.Client(base_url=reopened.url, trust_env=False) as script:
+                script.headers["X-API-Key"] = token["token"]
+                assert script.get("/api/health").json()["status"] == "ok"
+                assert script.get("/api/datasources/dbs").status_code == 200
+                assert script.get("/api/users").status_code == 403
         with closing(sqlite3.connect(path)) as db:
             assert (
                 db.execute("PRAGMA application_id").fetchone()[0]

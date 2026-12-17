@@ -22,7 +22,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     start = commands.add_parser(
         "start",
         help="start the local service in the foreground",
-        description="Start the development status server. Press Ctrl+C to stop.",
+        description="Start the local API. On first launch, supply administrator settings or enter them at the terminal. Press Ctrl+C to stop.",
         argument_default=argparse.SUPPRESS,
     )
     start.add_argument("--config", help="path to a TOML configuration file")
@@ -94,6 +94,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 130
         return 0
+    except EOFError:
+        print("Administrator setup cancelled.", file=sys.stderr)
+        return 1
     except (OSError, ValueError, RuntimeError) as error:
         print(f"{parser.prog}: {error}", file=sys.stderr)
         return 1

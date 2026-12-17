@@ -109,3 +109,29 @@ def test_reindex_ownership_and_configuration(tmp_path: Path) -> None:
     assert "EMBED_ENDPOINT" in run().stderr
     assert run("--status", "--force").returncode == 2
     assert "Unknown catalog" in run("--status", "--database", "other").stderr
+
+
+def test_prompt_only_on_first_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from py_ontology import cli, OntologyService
+    from unittest.mock import Mock
+
+    for key in ("AUTO_ONTOLOGY_ADMIN_EMAIL", "AUTO_ONTOLOGY_ADMIN_PASSWORD"):
+        monkeypatch.delenv(key, raising=False)
+    args = ["start", "--data-dir", str(tmp_path / "instance"), "--port", "0"]
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert cli.main(args) == 1
+    assert "AUTO_ONTOLOGY_ADMIN_EMAIL" in capsys.readouterr().err
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    prompt = Mock(return_value="owner@example.org")
+    password = Mock(return_value="a private password")
+    monkeypatch.setattr("builtins.input", prompt)
+    monkeypatch.setattr(cli, "getpass", password)
+    monkeypatch.setattr(OntologyService, "wait", lambda self: None)
+    assert cli.main(args) == 0
+    assert cli.main(args) == 0
+    prompt.assert_called_once()
+    assert password.call_count == 2
+    captured = capsys.readouterr()
+    assert "a private password" not in captured.out + captured.err
