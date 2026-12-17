@@ -132,6 +132,13 @@ class SQLiteVDB:
                 raise ReindexRequired(
                     "Incompatible embeddings. Run py-ontology reindex."
                 )
+            # An incremental writer supersedes any manifest of the old inputs.
+            store().query_write(
+                g.update()
+                .where(g.c.id == row["id"])
+                .values(manifest=None, expected=None)
+            )
+            self._cancel_build(database)
             return row["id"]
         return store().query_write(
             g.insert()
@@ -199,6 +206,16 @@ class SQLiteVDB:
     def fetch_rows_for_diff(
         self, database_name: str, labels: list[str]
     ) -> dict[str, list[tuple[str, str | None, str]]]:
+        profile = self.profile
+        if store().query_read(
+            self._active(
+                g.c.database_name == database_name,
+                g.c.stale
+                | (g.c.identity != profile.identity)
+                | (g.c.dimensions != profile.dimensions),
+            )
+        ):
+            raise ReindexRequired("Incompatible embeddings. Run py-ontology reindex.")
         found: dict[str, list[tuple[str, str | None, str]]] = {}
         query = select(v.c.node_id, v.c.content, v.c.metadata, v.c.row_id).where(
             v.c.generation_id.in_(self._active(g.c.database_name == database_name)),

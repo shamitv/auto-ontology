@@ -346,7 +346,41 @@ def import_model(
             ) from exc
         summary["format"] = source_format.value
         if embed and session.is_local():
-            summary["embeddings"] = {"status": "unavailable"}
+            from auto_ontology.vdb.runtime import configured
+
+            if not configured():
+                summary["embeddings"] = {"status": "unavailable"}
+            else:
+                from auto_ontology.vdb import (
+                    DATA_VDB_COLLECTION,
+                    SEMANTIC_VDB_COLLECTION,
+                )
+                from auto_ontology.vdb.reindex import rebuild
+                from auto_ontology.dal.schema import catalog_database
+                from sqlalchemy import select
+
+                # Commit first, then reconstruct from live IDs and publish only
+                # after all changed placements have valid embeddings.
+                ids = summary["database_ids"]
+                names = {
+                    r["name"]
+                    for r in session.store().query_read(
+                        select(catalog_database.c.name).where(
+                            catalog_database.c.id.in_(ids)
+                        )
+                    )
+                }
+                try:
+                    count = rebuild(
+                        databases=names | {""},
+                        collections={DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION},
+                    )
+                    summary["embeddings"] = {"status": "ready", "rows": count}
+                except Exception:
+                    logger.warning(
+                        "Model import committed. Local embeddings need reindexing."
+                    )
+                    summary["embeddings"] = {"status": "reindex_required"}
         if embed and embed_buffer is not None:
             summary["embeddings"] = flush_import_embeddings(embed_buffer)
     return summary

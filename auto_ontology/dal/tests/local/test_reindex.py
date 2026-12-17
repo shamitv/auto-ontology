@@ -4,6 +4,16 @@
 """Exercise offline reconstruction from real stored records in all five collections."""
 
 from collections import Counter
+from pathlib import Path
+from typing import Any
+import pytest
+
+from auto_ontology.utils import embedding
+from auto_ontology.vdb import get_data_vdb
+from auto_ontology.vdb.profile import ReindexRequired
+from auto_ontology.vdb.reindex import rebuild, status
+from py_ontology import ModelEndpoint
+from py_ontology._storage import open_storage
 
 from sqlalchemy import select
 
@@ -62,3 +72,96 @@ def test_inputs(full_catalog: dict[str, str]) -> None:
         (r["metadata"]["database_name"] or "") == "pagila"
         for _, r in documents({"pagila"}, set(COLLECTIONS))
     )
+
+
+def fake(
+    texts: list[str], params: embedding.EmbedParams, role: str, **kwargs: Any
+) -> list[list[float]]:
+    assert not session.in_write_transaction()
+    return [[1, 0] if params.model_name == "one" else [0, 1] for _ in texts]
+
+
+def test_interrupted_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pagila: dict[str, Any]
+) -> None:
+    from auto_ontology.catalog.write import populate_tabular_data
+
+    first = ModelEndpoint("https://example.org/v1", "one")
+    second = ModelEndpoint("https://example.org/v1", "two")
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, first):
+        populate_tabular_data(pagila, num_workers=2, dialect="postgres")
+        assert rebuild() == 171
+        assert rebuild() == 0
+        assert get_data_vdb().retrieval([[1, 0]], 1)[0][0]["_distance"] == 0
+    with open_storage(tmp_path, second):
+        assert status()[0].state == "stale"
+        with pytest.raises(ReindexRequired):
+            get_data_vdb().retrieval([[0, 1]])
+
+        def stop(progress: Any) -> None:
+            if progress.completed == 32:
+                raise KeyboardInterrupt
+
+        with pytest.raises(KeyboardInterrupt):
+            rebuild(report=stop)
+        assert [(item.state, item.completed) for item in status()] == [
+            ("stale", 171),
+            ("interrupted", 32),
+        ]
+    with open_storage(tmp_path, first):
+        assert get_data_vdb().retrieval([[1, 0]], 1)[0][0]["_distance"] == 0
+    with open_storage(tmp_path, second):
+        attempts = []
+        assert rebuild(report=attempts.append) == 171
+        assert attempts[0].completed == 32
+        assert get_data_vdb().retrieval([[0, 1]], 1)[0][0]["_distance"] == 0
+        assert len(status()) == 1
+        assert rebuild(force=True) == 171
+
+
+def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from auto_ontology.retrieval.conversation.search import search_turns
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        with pytest.raises(ValueError, match="Unknown"):
+            rebuild(databases={"missing"})
+        assert rebuild(databases={"memory"}) == 4
+        assert (
+            search_turns("author", database_name="memory", vector=[1, 0])[0].answer
+            == "Ada"
+        )
+        assert not search_turns("author", database_name="elsewhere", vector=[1, 0])
+
+        def broken(texts: list[str], *args: Any, **kwargs: Any) -> list[list[float]]:
+            raise RuntimeError("secret provider response")
+
+        monkeypatch.setattr(embedding, "embed_texts", broken)
+        with pytest.raises(RuntimeError, match="Reindex failed") as error:
+            rebuild(force=True)
+        assert "secret" not in str(error.value)
+        assert search_turns("author", database_name="memory", vector=[1, 0])
+        assert {item.state for item in status()} == {"ready", "failed"}
+
+
+def test_import_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pagila: dict[str, Any]
+) -> None:
+    from auto_ontology.catalog.write import populate_tabular_data
+    from auto_ontology.server.model_interchange import service
+    from auto_ontology.server.model_interchange.schemas import ExportRequest
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        populate_tabular_data(pagila, num_workers=2, dialect="postgres")
+        document = service.export_model(ExportRequest())
+        result = service.import_model(document)
+        assert result["embeddings"] == {"status": "ready", "rows": 171}
+        monkeypatch.setattr(embedding, "embed_texts", lambda *args, **kwargs: [])
+        assert service.import_model(document)["embeddings"] == {
+            "status": "reindex_required"
+        }
+        with pytest.raises(ReindexRequired):
+            get_data_vdb().retrieval([[1, 0]])
