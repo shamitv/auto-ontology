@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Table,
     Text,
@@ -117,6 +118,14 @@ acronyms = Table(
     _time("created_at"),
     _time("updated_at"),
 )
+private_settings = Table(
+    "app_private_setting",
+    APPLICATION,
+    Column("name", Text, primary_key=True),
+    Column("revision", Integer, nullable=False),
+    Column("ciphertext", LargeBinary, nullable=False),
+)
+
 configurations = Table(
     "app_configuration",
     APPLICATION,
