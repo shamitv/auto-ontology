@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 'use client';
+import { isStandalone } from '@/api/browserSession';
 
 import { Dropdown, TextInput } from '@/common/Input';
 import { useState } from 'react';
@@ -46,7 +47,7 @@ export const InviteUserModal = ({ submitting, error, onClose, onInvite }: Invite
 		>
 			<p className="text-sm text-body">
 				Create a one-time link for a specific user by email and send it yourself. The link
-				expires in 2 days.
+				expires in {isStandalone() ? '24 hours' : '2 days'}.
 			</p>
 			<label className="block space-y-1" htmlFor="invite-email">
 				<span className="block text-sm font-semibold text-body">Email</span>
@@ -61,7 +62,12 @@ export const InviteUserModal = ({ submitting, error, onClose, onInvite }: Invite
 			</label>
 			<label className="block space-y-1" htmlFor="invite-role">
 				<span className="block text-sm font-semibold text-body">Role</span>
-				<Dropdown id="invite-role" value={role} options={ROLE_OPTIONS} onChange={setRole} />
+				<Dropdown
+					id="invite-role"
+					value={role}
+					options={isStandalone() ? ROLE_OPTIONS.slice(0, 1) : ROLE_OPTIONS}
+					onChange={setRole}
+				/>
 			</label>{' '}
 		</ModalCreateNewItem>
 	);

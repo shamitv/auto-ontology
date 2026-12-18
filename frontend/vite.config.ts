@@ -25,6 +25,9 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: {
+			'@/api/users': resolve('standalone/users.ts'),
+			'@/auth/auth-client': resolve('standalone/session.ts'),
+			'@/auth/permissions': resolve('standalone/session.ts'),
 			'next/link': resolve('standalone/Link.tsx'),
 			'next/navigation': resolve('standalone/navigation.ts'),
 			'next/image': resolve('standalone/Image.tsx'),

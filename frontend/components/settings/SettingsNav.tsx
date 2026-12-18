@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 'use client';
+import { isStandalone } from '@/api/browserSession';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -102,7 +103,7 @@ export const SettingsNav = ({ collapsed = false }: SettingsNavProps) => {
 		{ title: 'Appearance', items: [THEMES_NAV_ITEM] },
 		{
 			title: 'Access & Security',
-			items: [USERS_NAV_ITEM, GROUPS_NAV_ITEM, SSO_NAV_ITEM],
+			items: [USERS_NAV_ITEM, GROUPS_NAV_ITEM, ...(isStandalone() ? [] : [SSO_NAV_ITEM])],
 		},
 		{ title: 'Data Management', items: [IMPORT_EXPORT_NAV_ITEM] },
 	];

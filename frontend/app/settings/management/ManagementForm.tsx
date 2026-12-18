@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 'use client';
+import { isStandalone } from '@/api/browserSession';
 
 import { SettingsSection } from '@/components/settings/SettingsSection';
 import { StickyPageHeader } from '@/common/StickyPageHeader';
@@ -173,7 +174,14 @@ export const ManagementForm = ({
 				<div className="flex flex-col gap-5">
 					{GROUPS_BEFORE_COMPILATION.map(renderFlagGroup)}
 
-					<SettingsSection title="Semantic Compilation" hint={COMPILATION_HINT}>
+					<SettingsSection
+						title="Semantic Compilation"
+						hint={
+							isStandalone()
+								? 'Queue compilation when a worker is available.'
+								: COMPILATION_HINT
+						}
+					>
 						<SemanticCompilationPanel
 							enabled={flags[SEMANTIC_COMPILATION_KEY]}
 							statusNonce={compilationStatusNonce}
@@ -205,7 +213,9 @@ export const ManagementForm = ({
 					{GROUPS_AFTER_COMPILATION.map(renderFlagGroup)}
 
 					<SettingsSection title="Agent" bodyClassName="flex flex-col gap-3">
-						{AGENT_FLAGS.map(renderFlagCard)}
+						{AGENT_FLAGS.filter(
+							(k) => !isStandalone() || k !== 'kumo_prediction_enabled',
+						).map(renderFlagCard)}
 						<SqlQueryTimeoutCard
 							initialSeconds={initialTimeoutSeconds}
 							onError={showError}

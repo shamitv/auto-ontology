@@ -29,7 +29,7 @@ const api = axios.create({
 	},
 });
 
-export function useLocalApi() {
+export function installLocalApi() {
 	api.interceptors.request.use((config) => {
 		config.allowAbsoluteUrls = false;
 		const csrf = csrfFor(config.method ?? 'get');

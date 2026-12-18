@@ -9,6 +9,7 @@ export function bindBrowserSession(csrf: string, onExpired: () => void) {
 	token = csrf;
 	expired = onExpired;
 }
+export const isStandalone = () => token !== undefined;
 export function csrfFor(method: string) {
 	return /^(GET|HEAD)$/i.test(method) ? undefined : token;
 }

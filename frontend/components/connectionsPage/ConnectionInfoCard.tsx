@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 'use client';
+import { isStandalone } from '@/api/browserSession';
 
 import { Checkbox } from '@/common/Checkbox';
 import { Button } from '@/common/Button';
@@ -57,7 +58,8 @@ export const ConnectionInfoCard = ({
 	// Only Databricks supports authenticating as the signed-in user.
 	const databricks =
 		connection.connection.type === ConnectionType.DATABRICKS ? connection.connection : null;
-	const showSsoFederation = databricks != null && onSsoFederationChange != null;
+	const showSsoFederation =
+		!isStandalone() && databricks != null && onSsoFederationChange != null;
 	const ssoFederationOn = databricks?.sso_federation === true;
 
 	return (

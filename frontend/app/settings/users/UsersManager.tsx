@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 'use client';
+import { isStandalone } from '@/api/browserSession';
 
 import { SettingsSection } from '@/components/settings/SettingsSection';
 import { StickyPageHeader } from '@/common/StickyPageHeader';
@@ -61,6 +62,7 @@ export const UsersManager = () => {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
+	const [issued, setIssued] = useState<string | null>(null);
 	const [inviteOpen, setInviteOpen] = useState(false);
 	const [inviting, setInviting] = useState(false);
 	const [inviteError, setInviteError] = useState<string | null>(null);
@@ -112,6 +114,7 @@ export const UsersManager = () => {
 			setInviting(false);
 			return;
 		}
+		if (isStandalone()) setIssued(result.url);
 		setInviteOpen(false);
 		setInviting(false);
 		const [listed, invited] = await Promise.all([usersApi.list(), invitationsApi.list()]);
@@ -169,6 +172,7 @@ export const UsersManager = () => {
 				setBusyId(null);
 				return;
 			}
+			if (isStandalone()) setIssued(result.url);
 			const [listed, invited] = await Promise.all([usersApi.list(), invitationsApi.list()]);
 			setUsers(listed.users);
 			if (listed.error) setError(listed.error);
@@ -385,6 +389,22 @@ export const UsersManager = () => {
 	return (
 		<main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-surface-system p-10">
 			<div className="w-full">
+				{issued && (
+					<div
+						role="status"
+						className="mb-5 flex items-center gap-3 rounded-lg border border-divider bg-surface-default p-4 text-sm"
+					>
+						<span>Copy this one-time link now. It will not be shown again.</span>
+						<input
+							aria-label="One-time link"
+							readOnly
+							value={issued}
+							className="flex-1"
+						/>
+						<CopyButton text={issued} />
+						<button onClick={() => setIssued(null)}>Dismiss</button>
+					</div>
+				)}
 				<StickyPageHeader>
 					<div className="flex items-center gap-2">
 						<Icon
@@ -414,7 +434,11 @@ export const UsersManager = () => {
 
 					<SettingsSection
 						title="Invitations"
-						hint="Create a one-time link for a specific user by email and send it yourself. The link expires in 2 days."
+						hint={
+							isStandalone()
+								? 'Invite a viewer for 24 hours. Password reset links expire after one hour.'
+								: 'Create a one-time link for a specific user by email and send it yourself. The link expires in 2 days.'
+						}
 						action={
 							<Button
 								theme={ButtonTheme.Primary}
