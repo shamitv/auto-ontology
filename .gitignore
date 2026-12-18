@@ -8,6 +8,8 @@
 
 # Build artefacts (e.g. auto-ontology-mcp wheels from `uv build`)
 dist/
+/py_ontology/static/
+/py_ontology/sources/
 *.egg-info/
 
 

@@ -88,6 +88,12 @@ legacy-postgres = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.build]
+artifacts = ["py_ontology/static/**", "py_ontology/sources/**"]
+
+[tool.hatch.build.hooks.custom]
+path = "dev_tools/ui_hook.py"
+
 [tool.hatch.build.targets.wheel]
 # Editable installs import directly from this checkout. Only built wheels
 # relocate the legacy Alembic tree under the package.
