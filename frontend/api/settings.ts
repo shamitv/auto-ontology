@@ -74,6 +74,11 @@ export const semanticCompilationApi = {
 	getStatus: () =>
 		json<{
 			calculated: boolean;
+			queryable?: boolean;
+			worker_available?: boolean;
+			missing?: string[];
+			sources?: Record<string, string>;
+			compilation?: string;
 			running: boolean;
 			last_success_at: string | null;
 			last_failure_at: string | null;

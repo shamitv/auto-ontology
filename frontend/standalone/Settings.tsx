@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { Readiness } from './Readiness';
 import { useQuery } from '@tanstack/react-query';
 import { Models } from './Models';
 import { GroupsManager } from '@/app/settings/groups/GroupsManager';
@@ -40,6 +41,7 @@ const Connections = () => {
 	return (
 		<main className="flex min-h-0 flex-1 flex-col overflow-auto p-10">
 			<div className="mx-auto flex w-full max-w-[900px] flex-1 flex-col">
+				<Readiness />
 				<ConnectionsView
 					envSection={
 						query.data.length ? (

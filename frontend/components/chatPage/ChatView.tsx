@@ -91,7 +91,7 @@ export const ChatView = () => {
 		semanticCompilationApi
 			.getStatus()
 			.then((res) => {
-				if (!cancelled) setSemanticReady(res.calculated);
+				if (!cancelled) setSemanticReady(res.queryable ?? res.calculated);
 			})
 			.catch(() => {
 				if (!cancelled) setSemanticReady(false);
@@ -250,7 +250,7 @@ export const ChatView = () => {
 					<div className="flex flex-1 items-center justify-center">
 						<ProductSpinner aria-label="Checking semantic layer" />
 					</div>
-				) : !semanticReady ? (
+				) : !semanticReady && messages.length === 0 ? (
 					<SemanticNotReady />
 				) : (
 					<>
@@ -262,11 +262,13 @@ export const ChatView = () => {
 							messageListLoading={messageListLoading}
 						/>
 
-						<ChatInput
-							onSend={handleSend}
-							onStop={stopGeneration}
-							isLoading={isLoading}
-						/>
+						{semanticReady && (
+							<ChatInput
+								onSend={handleSend}
+								onStop={stopGeneration}
+								isLoading={isLoading}
+							/>
+						)}
 					</>
 				)}
 			</main>

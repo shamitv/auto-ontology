@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useState } from 'react';
+import { Readiness } from './Readiness';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { requests } from '@/api/requests';
@@ -203,6 +204,7 @@ export const Models = () => {
 					</Link>
 					.
 				</p>
+				<Readiness />
 				{query.isError ? (
 					<p role="alert">
 						{query.error.message} <button onClick={() => query.refetch()}>Retry</button>

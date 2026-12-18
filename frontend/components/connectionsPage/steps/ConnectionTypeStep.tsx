@@ -4,6 +4,7 @@
 
 'use client';
 
+import { isStandalone } from '@/api/browserSession';
 import { OptionCard } from '@/components/connectionsPage/steps/OptionCard';
 import { Icon, IconName } from '@/common/icons';
 import { ConnectionType, connectionDisplayName } from '@/enums/connection';
@@ -19,7 +20,10 @@ const CONNECTOR_TYPES = Object.values(ConnectionType).sort((a, b) =>
 export const ConnectionTypeStep = ({ onSelect }: ConnectionTypeStepProps) => (
 	<div className="flex flex-col gap-3 p-2">
 		<div className="grid grid-cols-2 gap-3">
-			{CONNECTOR_TYPES.map((type) => (
+			{CONNECTOR_TYPES.filter(
+				(t) =>
+					isStandalone() || ![ConnectionType.SQLITE, ConnectionType.DUCKDB].includes(t),
+			).map((type) => (
 				<OptionCard key={type} onClick={() => onSelect(type)}>
 					<Icon name={IconName.Database} className="h-6 w-6 text-body" />
 					<span className="text-sm font-semibold text-heading">

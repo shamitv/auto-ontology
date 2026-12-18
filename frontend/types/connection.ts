@@ -123,6 +123,7 @@ export type TableFilterParams = {
 
 /** Structured connection form fields, discriminated by `type`. */
 export type ConnectionParams = (
+	| { type: ConnectionType.SQLITE | ConnectionType.DUCKDB; database: string; path: string }
 	| DatabricksConnectionParams
 	| PostgresConnectionParams
 	| MySqlConnectionParams

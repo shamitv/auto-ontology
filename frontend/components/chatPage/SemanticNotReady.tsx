@@ -4,6 +4,7 @@
 
 'use client';
 
+import { isStandalone } from '@/api/browserSession';
 import { EmptyState } from '@/common/EmptyState';
 import { Icon, IconName } from '@/common/icons';
 import { EmptyStateVariant } from '@/enums/emptyState';
@@ -19,6 +20,10 @@ export const SemanticNotReady = () => (
 			</div>
 		}
 		title="Semantic Layer Not Ready"
-		description="The semantic layer hasn't been created yet, so I can't answer questions."
+		description={
+			isStandalone()
+				? 'This build supports conversation history. Live answers require the query worker, which is not available yet.'
+				: "The semantic layer hasn't been created yet, so I can't answer questions."
+		}
 	/>
 );

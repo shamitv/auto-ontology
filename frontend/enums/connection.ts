@@ -2,8 +2,11 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { isStandalone } from '@/api/browserSession';
 /** Connector kinds supported in the new-connection wizard. */
 export enum ConnectionType {
+	SQLITE = 'sqlite',
+	DUCKDB = 'duckdb',
 	DATABRICKS = 'databricks',
 	POSTGRESQL = 'postgresql',
 	MYSQL = 'mysql',
@@ -18,6 +21,8 @@ export enum ConnectionType {
 }
 
 export const connectionDisplayName: Record<ConnectionType, string> = {
+	[ConnectionType.SQLITE]: 'SQLite',
+	[ConnectionType.DUCKDB]: 'DuckDB',
 	[ConnectionType.DATABRICKS]: 'Databricks',
 	[ConnectionType.POSTGRESQL]: 'PostgreSQL',
 	[ConnectionType.MYSQL]: 'MySQL',
@@ -35,6 +40,7 @@ export const isConnectionType = (value: string | null | undefined): value is Con
 	typeof value === 'string' && (Object.values(ConnectionType) as string[]).includes(value);
 
 export type ConnectionFieldKey =
+	| 'path'
 	| 'host'
 	| 'http_path'
 	| 'port'
@@ -112,7 +118,18 @@ export const CONNECTION_EITHER_FIELDS: Partial<Record<ConnectionType, Connection
 };
 
 /** Form fields rendered per connector type. `database` is the connection identity. */
+const FILE_FIELDS: ConnectionField[] = [
+	{ key: 'database', label: 'Database name', placeholder: 'chinook' },
+	{
+		key: 'path',
+		label: 'Absolute file path',
+		placeholder: '/data/chinook.sqlite',
+		hint: 'Select an existing database on the machine running Py-Ontology. The file opens read-only.',
+	},
+];
 export const CONNECTION_FIELDS: Record<ConnectionType, ConnectionField[]> = {
+	[ConnectionType.SQLITE]: FILE_FIELDS,
+	[ConnectionType.DUCKDB]: FILE_FIELDS,
 	[ConnectionType.DATABRICKS]: [
 		{
 			key: 'host',
@@ -458,7 +475,7 @@ export const COMMON_CONNECTION_FIELDS: ConnectionField[] = [
 
 /** Form fields for a connector: its own, plus the ones shared by all of them. */
 export const connectionFieldsFor = (type: ConnectionType): ConnectionField[] => [
-	...CONNECTION_FIELDS[type],
+	...CONNECTION_FIELDS[type].filter((field) => !isStandalone() || field.key !== 'sso_federation'),
 	...COMMON_CONNECTION_FIELDS,
 ];
 
