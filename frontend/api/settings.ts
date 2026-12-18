@@ -2,6 +2,7 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { apiFetch } from './browserSession';
 import type { FeatureFlagKey } from '@/lib/featureFlags';
 import { requests } from './requests';
 import type { ResponseWithError } from './types';
@@ -20,7 +21,7 @@ export type Acronym = {
 };
 
 async function json<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
-	const res = await fetch(input, init);
+	const res = await apiFetch(input, init);
 	if (!res.ok) throw new Error(`API ${res.status}: ${res.statusText}`);
 	return res.json() as Promise<T>;
 }
@@ -42,7 +43,7 @@ export const promptsApi = {
 			body: JSON.stringify(data),
 		}),
 
-	delete: (id: string) => fetch(`/api/custom-prompts/${id}`, { method: 'DELETE' }),
+	delete: (id: string) => apiFetch(`/api/custom-prompts/${id}`, { method: 'DELETE' }),
 };
 
 export const acronymsApi = {
@@ -64,7 +65,7 @@ export const acronymsApi = {
 			body: JSON.stringify(data),
 		}),
 
-	delete: (id: string) => fetch(`/api/acronyms/${id}`, { method: 'DELETE' }),
+	delete: (id: string) => apiFetch(`/api/acronyms/${id}`, { method: 'DELETE' }),
 };
 
 export const semanticCompilationApi = {

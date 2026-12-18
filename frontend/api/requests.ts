@@ -2,6 +2,7 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { csrfFor, checkSession } from './browserSession';
 import axios, { AxiosError, AxiosResponse } from 'axios';
 import { ApiError, PageParams, ResponseWithError } from './types';
 
@@ -27,6 +28,19 @@ const api = axios.create({
 		'Content-Type': 'application/json',
 	},
 });
+
+export function useLocalApi() {
+	api.interceptors.request.use((config) => {
+		config.allowAbsoluteUrls = false;
+		const csrf = csrfFor(config.method ?? 'get');
+		if (csrf) config.headers.set('X-CSRF-Token', csrf);
+		return config;
+	});
+	api.interceptors.response.use(undefined, (err: AxiosError) => {
+		checkSession(err.response?.status);
+		return Promise.reject(err);
+	});
+}
 
 const responseBody = <DataType>({ data }: AxiosResponse<DataType>): DataType => data;
 

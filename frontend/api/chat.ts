@@ -2,6 +2,7 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+import { apiFetch } from './browserSession';
 import type {
 	ChatRequest,
 	ChatStreamEvent,
@@ -146,7 +147,7 @@ export const streamChat = (
 
 	(async () => {
 		try {
-			const res = await fetch('/api/chat/completions', {
+			const res = await apiFetch('/api/chat/completions', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'x-auto-ontology-source': 'app' },
 				body,
@@ -193,7 +194,7 @@ export const watchChat = (
 
 	(async () => {
 		try {
-			const res = await fetch(
+			const res = await apiFetch(
 				`/api/chat/watch?conversation_id=${encodeURIComponent(conversationId)}`,
 				{ signal: controller.signal },
 			);
@@ -223,7 +224,7 @@ export const watchChat = (
  * means the agent finishes on its own.
  */
 export const cancelChat = async (conversationId: string): Promise<void> => {
-	await fetch(`/api/chat/cancel?conversation_id=${encodeURIComponent(conversationId)}`, {
+	await apiFetch(`/api/chat/cancel?conversation_id=${encodeURIComponent(conversationId)}`, {
 		method: 'POST',
 	});
 };
