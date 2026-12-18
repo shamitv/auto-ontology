@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { isStandalone } from '@/api/browserSession';
 import { signOut, useSession } from '@/auth/auth-client';
 import { userCan } from '@/auth/permissions';
 import { SelectButton } from '@/common/Button';
@@ -73,9 +74,10 @@ export const UserMenu = ({ version }: { version?: string }) => {
 	const handleSignOut = async () => {
 		setSigningOut(true);
 		await signOut();
+		if (isStandalone()) return;
 		// Hard navigation so the root layout re-runs server-side without a
 		// session and drops the app shell (NavRail / top bar).
-		window.location.href = '/login';
+		window.location.replace('/login');
 	};
 
 	return (

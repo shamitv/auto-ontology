@@ -5,7 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { requests } from '@/api/requests';
 import { invitationsApi } from '@/api/invitations';
 import { Icon, IconName } from '@/common/icons';
-import { endSession } from './session';
+import { endSession, announceChange } from './session';
 
 export const field =
 	'w-full rounded-lg border border-divider bg-surface-default px-3 py-2 text-sm text-heading focus:outline-action';
@@ -51,6 +51,7 @@ export const Login = ({ ticket, change = false }: { ticket?: string; change?: bo
 			endSession();
 			return;
 		}
+		announceChange();
 		location.replace(ticket || location.pathname === '/login' ? '/' : location.href);
 	};
 	return (

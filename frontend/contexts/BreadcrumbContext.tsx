@@ -44,6 +44,7 @@ const SECTION_ICONS: Record<string, CrumbIconName> = {
 };
 
 const SETTINGS_SECTION_LABELS: Record<string, string> = {
+	models: 'Models',
 	connections: 'Connections',
 	zones: 'Zones',
 	groups: 'Groups',
@@ -60,6 +61,7 @@ const SETTINGS_SECTION_LABELS: Record<string, string> = {
 
 // Each settings page's icon, the same ones its side panel row wears.
 const SETTINGS_SECTION_ICONS: Record<string, CrumbIconName> = {
+	models: 'settings',
 	connections: 'connection',
 	zones: 'zone',
 	groups: 'groups',

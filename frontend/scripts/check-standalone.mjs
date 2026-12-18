@@ -112,9 +112,14 @@ try {
 		headers: { 'X-CSRF-Token': session.csrf_token },
 	});
 	assert.equal(invite.status(), 201);
+	const second = await page.context().newPage();
+	await second.goto(url + '/data');
+	await second.getByLabel('User menu').waitFor();
 	await page.getByLabel('User menu').click();
 	await page.getByText('Sign Out', { exact: true }).click();
 	await page.getByLabel('Email').waitFor();
+	await second.getByLabel('Email').waitFor();
+	await second.close();
 	assert.equal((await page.request.get('/api/auth/session')).status(), 401);
 	await page.goto((await invite.json()).url);
 	await page.getByLabel(/New password/).fill(password);

@@ -20,8 +20,34 @@ export const userCan = (user: { id: string }, grants: Record<string, string[]>) 
 		actions.every((action) => current?.permissions.includes(resource + ':' + action)),
 	);
 
-export function endSession() {
+// The cookie is shared by tabs, but the graph and React Query caches are per document.
+const changes =
+	typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('py-ontology-session');
+function clearAccountCache() {
 	current = null;
+	try {
+		localStorage.removeItem('auto_ontology.dataTree.openState');
+		for (const name of Object.keys(sessionStorage)) {
+			if (name.startsWith('profiling.run.')) sessionStorage.removeItem(name);
+		}
+	} catch {
+		// Storage may be blocked by browser privacy settings.
+	}
+}
+changes?.addEventListener('message', () => {
+	clearAccountCache();
+	location.reload();
+});
+window.addEventListener('pageshow', (event) => {
+	if (event.persisted) location.reload();
+});
+export function announceChange() {
+	clearAccountCache();
+	changes?.postMessage('changed');
+}
+
+export function endSession() {
+	announceChange();
 	// A fresh document drops graph and chat module state, in-flight streams and query caches.
 	window.location.replace('/login');
 }
