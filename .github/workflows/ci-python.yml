@@ -15,6 +15,7 @@ on:
       # only `alembic/` changed would be worthless.
       - 'auto_ontology/**'
       - 'py_ontology/**'
+      - 'frontend/**'
       - 'dev_tools/**'
       - 'alembic/**'
       - 'pyproject.toml'
@@ -144,6 +145,30 @@ jobs:
       # the base tree, so this costs a few seconds and needs no index access.
       - name: Install dependencies
         run: uv sync --locked --extra kumo --extra legacy-postgres
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10.34.3'
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.23.0'
+          cache: 'pnpm'
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Build the standalone browser from the packaged snapshot
+        run: |
+          uv run --no-sync python -m dev_tools.build_ui
+          uv run --no-sync python -m dev_tools.build_ui --compare --offline
+      - name: Exercise the installed wheel in Chromium
+        run: |
+          uv build --wheel
+          uv venv "$RUNNER_TEMP/browser-wheel"
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/browser-wheel" uv sync --locked --no-dev --no-install-project
+          uv pip install --python "$RUNNER_TEMP/browser-wheel/bin/python" --no-deps dist/*.whl
+          cd frontend
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec playwright install --with-deps chromium
+          node scripts/check-standalone.mjs "$RUNNER_TEMP/browser-wheel/bin/python"
 
       # Everything below is the documented local setup from
       # dev_tools/fixtures/sql/README.md, in the same order. No credentials:

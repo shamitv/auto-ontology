@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+// SPDX-License-Identifier: Apache-2.0
+
+import { createServer } from 'node:http';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
+import { chromium } from '@playwright/test';
+
+const python = resolve(process.argv[2]);
+const fixture = fileURLToPath(new URL('../../dev_tools/check_browser.py', import.meta.url));
+const child = spawn(python, ['-I', fixture], {
+	cwd: dirname(python),
+	env: { PATH: dirname(python), HOME: process.env.HOME },
+	stdio: ['pipe', 'pipe', 'inherit'],
+});
+const provider = createServer((req, res) => {
+	req.resume();
+	res.setHeader('content-type', 'application/json');
+	res.end(JSON.stringify({ data: [{ index: 0, embedding: [1, 2] }] }));
+});
+provider.listen(0, '127.0.0.1');
+await once(provider, 'listening');
+const closed = once(child, 'exit');
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+try {
+	const lines = createInterface({ input: child.stdout });
+	const [line] = await Promise.race([
+		once(lines, 'line'),
+		closed.then(() => {
+			throw Error('Fixture stopped before startup');
+		}),
+	]);
+	const { url, password, source } = JSON.parse(line);
+	const page = await browser.newPage({ baseURL: url, viewport: { width: 1440, height: 950 } });
+	const errors = [];
+	page.setDefaultTimeout(8000);
+	page.on('pageerror', (e) => {
+		errors.push(e.message);
+		console.error(e.message.slice(0, 150));
+	});
+	page.on('request', (r) => {
+		if (new URL(r.url()).origin !== url && r.url().startsWith('http'))
+			errors.push('Off-origin request');
+	});
+	page.on('response', (r) => {
+		if (r.status() >= 400 && r.status() !== 401)
+			errors.push(String(r.status()) + ' ' + new URL(r.url()).pathname);
+	});
+	await page.goto('/');
+	await page.getByLabel('Email').fill('owner@example.org');
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByText('Model settings', { exact: true }).waitFor();
+	const button = (name) => page.getByRole('button', { name, exact: true });
+	const settings = page.getByRole('form', { name: 'Embeddings' });
+	await settings
+		.getByLabel('Endpoint URL')
+		.fill('http://127.0.0.1:' + provider.address().port + '/v1');
+	await settings.getByLabel('Model ID').fill('fixture');
+	await settings.getByRole('button', { name: 'Test' }).click();
+	await settings.getByText(/2 dimensions/).waitFor();
+	await settings.getByRole('button', { name: 'Save' }).click();
+	await settings.getByText('Settings saved.').waitFor();
+	await page.reload();
+	await settings.getByLabel('Model ID').waitFor();
+	assert.equal(await settings.getByLabel('Model ID').inputValue(), 'fixture');
+	console.log('Model setup and reload passed');
+	await page.goto('/settings/connections');
+	await button('Add Connection').first().click();
+	await page.getByText('SQLite', { exact: true }).click();
+	await page.getByTestId('connection-field-database').fill('artists');
+	await page.getByTestId('connection-field-path').fill(source);
+	await button('Test Connection').click();
+	await button('Create').click();
+	await page.getByText('artists', { exact: true }).first().waitFor();
+	console.log('SQLite connection passed');
+	await page.goto('/terms');
+	await button('Edit').first().click();
+	await page.getByLabel('Description of Purchase').fill('Updated by the browser');
+	await button('Save').first().click();
+	await page.getByText('Updated by the browser', { exact: false }).first().waitFor();
+	await page.reload();
+	await page.getByText('Updated by the browser', { exact: false }).first().waitFor();
+	console.log('Glossary edit persisted');
+	await page.goto('/exploration');
+	await page.locator('canvas').first().waitFor();
+	await page.goto('/discovery?q=Purchase');
+	await page.getByText('Purchase', { exact: true }).first().waitFor();
+	await page.goto('/data');
+	await page.getByText('demo', { exact: true }).first().waitFor();
+	await page.goto('/chat');
+	await page.getByText('Semantic Layer Not Ready').waitFor();
+	console.log('Graph, search, catalog and chat passed');
+	for (const path of [
+		'/settings/users',
+		'/settings/groups',
+		'/settings/management',
+		'/account/profile',
+		'/account/api-tokens',
+	]) {
+		await page.goto(path);
+		await page.waitForLoadState('networkidle');
+		assert.ok(await page.getByLabel('User menu').isVisible(), path);
+	}
+	const session = await (await page.request.get('/api/auth/session')).json();
+	const invite = await page.request.post('/api/invitations', {
+		data: { email: 'viewer@example.org' },
+		headers: { 'X-CSRF-Token': session.csrf_token },
+	});
+	assert.equal(invite.status(), 201);
+	await page.getByLabel('User menu').click();
+	await page.getByText('Sign Out', { exact: true }).click();
+	await page.getByLabel('Email').waitFor();
+	assert.equal((await page.request.get('/api/auth/session')).status(), 401);
+	await page.goto((await invite.json()).url);
+	await page.getByLabel(/New password/).fill(password);
+	await page.getByLabel('Confirm password').fill(password);
+	await button('Save password').click();
+	await page.waitForURL('**/chat');
+	await page.goto('/settings/users');
+	await page.waitForURL('**/chat');
+	assert.equal((await page.request.get('/api/users')).status(), 403);
+	await page.getByText('Semantic Layer Not Ready').waitFor();
+	assert.equal(await page.locator('nav a[href="/settings"]').count(), 0);
+	assert.equal(await page.getByText('Settings', { exact: true }).count(), 0);
+	console.log('Sign-out, invitation redemption and viewer restrictions passed');
+	assert.deepEqual(errors, []);
+} finally {
+	provider.close();
+	child.stdin.end('\n');
+	await browser.close();
+	await closed;
+}

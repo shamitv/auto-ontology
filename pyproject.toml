@@ -94,6 +94,14 @@ artifacts = ["py_ontology/static/**", "py_ontology/sources/**"]
 [tool.hatch.build.hooks.custom]
 path = "dev_tools/ui_hook.py"
 
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "auto_ontology", "py_ontology", "alembic", "alembic.ini",
+    "dev_tools/build_ui.py", "dev_tools/ui_hook.py",
+    "LICENSE", "THIRD_PARTY_NOTICES.md", "OPEN_SOURCE_NOTICE",
+]
+exclude = ["**/tests/**"]
+
 [tool.hatch.build.targets.wheel]
 # Editable installs import directly from this checkout. Only built wheels
 # relocate the legacy Alembic tree under the package.
