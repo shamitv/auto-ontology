@@ -35,18 +35,22 @@ try {
 		}),
 	]);
 	const { url, password, source } = JSON.parse(line);
-	const page = await browser.newPage({ baseURL: url, viewport: { width: 1440, height: 950 } });
+	const context = await browser.newContext({
+		baseURL: url,
+		viewport: { width: 1440, height: 950 },
+	});
+	const page = await context.newPage();
 	const errors = [];
-	page.setDefaultTimeout(8000);
+	context.setDefaultTimeout(8000);
 	page.on('pageerror', (e) => {
 		errors.push(e.message);
 		console.error(e.message.slice(0, 150));
 	});
-	page.on('request', (r) => {
+	context.on('request', (r) => {
 		if (new URL(r.url()).origin !== url && r.url().startsWith('http'))
 			errors.push('Off-origin request');
 	});
-	page.on('response', (r) => {
+	context.on('response', (r) => {
 		if (r.status() >= 400 && r.status() !== 401)
 			errors.push(String(r.status()) + ' ' + new URL(r.url()).pathname);
 	});
@@ -112,7 +116,7 @@ try {
 		headers: { 'X-CSRF-Token': session.csrf_token },
 	});
 	assert.equal(invite.status(), 201);
-	const second = await page.context().newPage();
+	const second = await context.newPage();
 	await second.goto(url + '/data');
 	await second.getByLabel('User menu').waitFor();
 	await page.getByLabel('User menu').click();
