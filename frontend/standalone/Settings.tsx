@@ -27,9 +27,12 @@ const Connections = () => {
 	const query = useQuery({
 		queryKey: ['startup-sources'],
 		queryFn: async () => {
-			const res = await connectionsApi.getEnv();
-			if (res.error) throw Error(res.message);
-			return res.data;
+			const [res, managed] = await Promise.all([
+				connectionsApi.getEnv(),
+				connectionsApi.isEnvSource(),
+			]);
+			if (res.error || managed.error) throw Error('Connections unavailable');
+			return { labels: res.data, managed };
 		},
 	});
 	if (!query.data)
@@ -44,8 +47,11 @@ const Connections = () => {
 				<Readiness />
 				<ConnectionsView
 					envSection={
-						query.data.length ? (
-							<EnvConnectionsSection connectionStrings={query.data} error={null} />
+						query.data.managed ? (
+							<EnvConnectionsSection
+								connectionStrings={query.data.labels}
+								error={null}
+							/>
 						) : null
 					}
 				/>

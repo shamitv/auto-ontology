@@ -11,7 +11,11 @@ import re
 
 from fastapi import FastAPI, HTTPException, Request, Response
 
+from starlette.routing import Match
+from starlette.types import Scope
+
 from py_ontology import __version__
+from py_ontology.web.security import ProtectedRoute
 
 PAGES = {
     "",
@@ -67,12 +71,19 @@ def browser_assets() -> frozenset[str]:
     )
 
 
+class _BrowserRoute(ProtectedRoute):
+    def matches(self, scope: Scope):
+        # Even a partial match would turn missing API operations into 405s.
+        path = scope["path"]
+        if path == "/api" or path.startswith("/api/"):
+            return Match.NONE, {}
+        return super().matches(scope)
+
+
 def mount(app: FastAPI) -> None:
-    @app.get("/{resource:path}", include_in_schema=False)
-    @app.head("/{resource:path}", include_in_schema=False)
     def serve(request: Request, resource: str) -> Response:
         if (
-            resource.split("/", 1)[0] in {"api", "sources"}
+            resource.split("/", 1)[0] == "sources"
             or ".." in resource.split("/")
             or "\\" in resource
         ):
@@ -106,4 +117,13 @@ def mount(app: FastAPI) -> None:
             data if request.method == "GET" else b"",
             media_type=media_type,
             headers=headers,
+        )
+
+    for method in ("GET", "HEAD"):
+        app.router.add_api_route(
+            "/{resource:path}",
+            serve,
+            methods=[method],
+            include_in_schema=False,
+            route_class_override=_BrowserRoute,
         )

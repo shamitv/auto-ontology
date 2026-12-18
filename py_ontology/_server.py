@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import errno
 import json
 import socket
@@ -51,11 +52,17 @@ def create_app(
     security.install(app, authority)
     security.register(app, signin.router)
     security.register(app, management.router)
-    app.state.settings = settings or load_settings(environ={})
+    config = settings or load_settings(environ={})
+    app.state.source_labels = sources.labels(source_urls or config.sources)
+    app.state.settings = replace(
+        config,
+        admin_email=None,
+        admin_password=None,
+        sources=tuple(app.state.source_labels),
+    )
     security.register(app, models.router)
     security.register(app, web_settings.router)
     security.register(app, history.router)
-    app.state.source_labels = sources.labels(source_urls)
     security.register(app, sources.router)
     catalog.mount(app)
 
@@ -158,7 +165,6 @@ def main(control: socket.socket) -> int:
             config = uvicorn.Config(
                 create_app(
                     f"{host}:{listener.getsockname()[1]}",
-                    settings.sources,
                     settings=settings,
                 ),
                 log_level=settings.log_level.lower(),

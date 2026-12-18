@@ -370,6 +370,22 @@ def test_registry_and_anonymous_coverage(client: TestClient) -> None:
     assert client.get("/api/sso-providers").status_code == 404
 
 
+def test_startup_credentials_are_removed_from_web_state() -> None:
+    from py_ontology.config import load_settings
+
+    app = create_app(
+        settings=load_settings(
+            environ={},
+            admin_email=OWNER,
+            admin_password=PASSWORD,
+            sources=["postgresql://bob:private-secret@example.org/warehouse"],
+        )
+    )
+    assert app.state.settings.admin_password is app.state.settings.admin_email is None
+    assert app.state.settings.sources == ("postgresql://***",)
+    assert app.state.source_labels == ["postgresql://***"]
+
+
 def test_catalog_and_source_redaction(client: TestClient) -> None:
     from py_ontology.web.sources import labels
 
