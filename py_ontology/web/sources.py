@@ -13,7 +13,10 @@ from fastapi import APIRouter, HTTPException, Request
 from auto_ontology.dal import application, connections, reset, terms
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.ingestion_service import history
-from auto_ontology.server.connections import service
+from py_ontology import _sources, _secrets
+from py_ontology.web.models import effective
+from auto_ontology.vdb import reindex
+from sqlalchemy import select
 from auto_ontology.server.connections.router import ConnectionBody, ConnectionTestBody
 from auto_ontology.server.responses import (
     ConnectionListResponse,
@@ -26,19 +29,21 @@ from auto_ontology.server.responses import (
 from py_ontology.web.settings import save
 
 router = APIRouter()
-_FIELDS = {"type", "database", "host", "port", "user", "schema"}
 
 
 def _present(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "database_name": row["database"],
-        "connection": {k: v for k, v in row.items() if k in _FIELDS},
+        "connection": {k: v for k, v in row.items() if k not in _sources.PRIVATE},
     }
 
 
 @router.get("/connections/source")
 def external(request: Request) -> bool:
-    return bool(request.app.state.source_labels)
+    return (
+        bool(request.app.state.source_labels)
+        or "sources" in request.app.state.settings.managed
+    )
 
 
 @router.get("/connections/env", response_model=EnvConnectionListResponse)
@@ -53,62 +58,72 @@ def labels(sources: tuple[str, ...]) -> list[str]:
 
 
 @router.get("/connections", response_model=ConnectionListResponse)
-def listing() -> dict[str, Any]:
-    rows = [_present(row) for row in connections.list_connections()]
+def listing(request: Request) -> dict[str, Any]:
+    rows = []
+    if not external(request):
+        for row in connections.list_connections():
+            if request.state.account["role"] == "admin":
+                row = _secrets.read("source:" + row["database"])[1] or row
+            rows.append(_present(row))
     return {"data": rows, "count": len(rows)}
 
 
-@router.post("/connections/test", response_model=ConnectionTestResponse)
-def test(body: ConnectionTestBody) -> dict[str, Any]:
-    if any("sso" in k.lower() or k == "access_token_override" for k in body.connection):
-        raise HTTPException(422, "Delegated authentication is unavailable")
+def _check(request: Request, data: dict[str, Any], name: str | None):
+    if external(request):
+        raise HTTPException(409, "Sources are managed at startup")
+    database = data.get("database")
+    if (
+        not isinstance(database, str)
+        or not database.strip()
+        or database != database.strip()
+        or database in {".", ".."}
+        or any(c in database for c in "/\\?#")
+    ):
+        raise HTTPException(422, "A database name is required")
+    if name is not None and database != name:
+        raise HTTPException(422, "Cannot change a connection's identity")
+    current = next(
+        (r for r in connections.list_connections() if r["database"] == database), None
+    )
+    if current and name is None:
+        raise HTTPException(409, "Connection already exists")
+    if not current and name is not None:
+        raise HTTPException(404, "Unknown connection")
+    revision, stored = _secrets.read("source:" + database)
     try:
-        schemas = service.test_connection(
-            connection=body.connection, replacing=body.replacing
-        )
-    except LookupError:
-        raise HTTPException(404, "Unknown connection") from None
+        row = _sources.candidate(data, stored)
+        if current and current["type"] not in (
+            row["type"],
+            "postgres" if row["type"] == "postgresql" else row["type"],
+        ):
+            raise ValueError()
+        schemas = _sources.test_source(row)
     except Exception:
         raise HTTPException(
-            422, "Connection test failed. Check the settings and driver."
+            422, "Connection test failed. Check the path, settings, scope and driver."
         ) from None
+    return revision, row, schemas
+
+
+@router.post("/connections/test", response_model=ConnectionTestResponse)
+def test(request: Request, body: ConnectionTestBody) -> dict[str, Any]:
+    _, _, schemas = _check(request, body.connection, body.replacing)
     return {"success": True, "schemas": schemas}
 
 
 def _put(
     request: Request, body: ConnectionBody, name: str | None = None
 ) -> dict[str, Any]:
-    if external(request):
-        raise HTTPException(409, "Sources are managed at startup")
-    data = body.connection
-    database = data.get("database")
-    if not isinstance(database, str) or not database.strip() or not data.get("type"):
-        raise HTTPException(422, "Database and type are required")
-    if name is not None and database != name:
-        raise HTTPException(422, "Cannot change a connection's identity")
+    revision, row, _ = _check(request, body.connection, name)
+    database = row["database"]
     with write_transaction():
-        current = next(
-            (r for r in connections.list_connections() if r["database"] == database),
-            None,
+        _secrets.save("source:" + database, row, revision)
+        connections.insert_connection(
+            database_name=database,
+            connection=json.dumps({"database": database, "type": row["type"]}),
         )
-        if name is None and current:
-            raise HTTPException(409, "Connection already exists")
-        if name is not None and not current:
-            raise HTTPException(404, "Unknown connection")
-        if current and current.get("type") != data.get("type"):
-            raise HTTPException(422, "Cannot change connection type")
-        try:
-            connections.insert_connection(
-                database_name=database, connection=json.dumps(data)
-            )
-        except ValueError:
-            raise HTTPException(
-                422,
-                "Only connection metadata can be saved. Supply source credentials at startup.",
-            ) from None
-        if current != data:
-            save("pending_ingest:" + database, datetime.now(UTC).isoformat())
-    return {"data": _present(data)}
+        save("pending_ingest:" + database, datetime.now(UTC).isoformat())
+    return {"data": _present(row)}
 
 
 @router.post("/connections", response_model=ConnectionResponse, status_code=201)
@@ -131,18 +146,70 @@ def remove(database_name: str, request: Request) -> dict[str, Any]:
         row["database"] == database_name for row in connections.list_connections()
     ):
         raise HTTPException(404, "Unknown connection")
-    reset.delete_all_data(database_name)
-    config = application.configurations
-    store().query_write(
-        config.delete().where(config.c.key == "pending_ingest:" + database_name)
-    )
+    with write_transaction():
+        _secrets.remove("source:" + database_name)
+        reset.delete_all_data(database_name)
+        config = application.configurations
+        store().query_write(
+            config.delete().where(config.c.key == "pending_ingest:" + database_name)
+        )
     return {"data": {"database_name": database_name}}
 
 
-@router.get("/semantic-compilation/status", response_model=SemanticStatusResponse)
-def status() -> dict[str, Any]:
+class SetupStatus(SemanticStatusResponse):
+    queryable: bool
+    missing: list[str]
+    sources: dict[str, str]
+    compilation: str
+    worker_available: bool
+
+
+@router.get("/semantic-compilation/status", response_model=SetupStatus)
+def status(request: Request) -> dict[str, Any]:
+    settings = request.app.state.settings
+    missing = []
+    try:
+        saved = _secrets.read("models")[1]
+        missing = [
+            role
+            for role in ("reasoning", "embedding")
+            if not effective(settings, saved, role)
+        ]
+    except _secrets.LockedSettings:
+        missing.append("settings key")
+    names = (
+        [r["database"] for r in connections.list_connections()]
+        if not external(request)
+        else [f"Source {i + 1}" for i, _ in enumerate(settings.sources)]
+    )
+    if not names:
+        missing.append("source")
+    pending = {
+        row["key"]
+        for row in store().query_read(select(application.configurations.c.key))
+    }
+    states = {
+        name: "pending ingestion"
+        if "pending_ingest:" + name in pending
+        else "configured"
+        for name in names
+    }
+    for entry in reindex.status():
+        if entry.database in states and entry.state != "ready":
+            states[entry.database] = "reindex required"
+    calculated = terms.semantic_layer_calculated()
+    worker = getattr(request.app.state, "chat_pool", None) is not None
     return {
-        "calculated": terms.semantic_layer_calculated(),
+        "queryable": worker and calculated,
+        "worker_available": worker,
+        "compilation": "pending"
+        if "pending_semantic_compile" in pending
+        else "compiled"
+        if calculated
+        else "not compiled",
+        "sources": states,
+        "missing": missing,
+        "calculated": calculated,
         "running": False,
         "last_success_at": history.get_last_successful_run(),
         "last_failure_at": history.get_last_failure_if_most_recent(),

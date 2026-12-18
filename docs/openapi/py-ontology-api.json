@@ -8081,49 +8081,6 @@
         "title": "SemanticGraphNode",
         "type": "object"
       },
-      "SemanticStatusResponse": {
-        "additionalProperties": true,
-        "properties": {
-          "calculated": {
-            "title": "Calculated",
-            "type": "boolean"
-          },
-          "last_failure_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Failure At"
-          },
-          "last_success_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Success At"
-          },
-          "running": {
-            "title": "Running",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "calculated",
-          "running",
-          "last_success_at",
-          "last_failure_at"
-        ],
-        "title": "SemanticStatusResponse",
-        "type": "object"
-      },
       "Session": {
         "properties": {
           "csrf_token": {
@@ -8155,6 +8112,80 @@
           "features"
         ],
         "title": "Session",
+        "type": "object"
+      },
+      "SetupStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "calculated": {
+            "title": "Calculated",
+            "type": "boolean"
+          },
+          "compilation": {
+            "title": "Compilation",
+            "type": "string"
+          },
+          "last_failure_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failure At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "queryable": {
+            "title": "Queryable",
+            "type": "boolean"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "sources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "object"
+          },
+          "worker_available": {
+            "title": "Worker Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "calculated",
+          "running",
+          "last_success_at",
+          "last_failure_at",
+          "queryable",
+          "missing",
+          "sources",
+          "compilation",
+          "worker_available"
+        ],
+        "title": "SetupStatus",
         "type": "object"
       },
       "Side": {
@@ -19295,7 +19326,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SemanticStatusResponse"
+                  "$ref": "#/components/schemas/SetupStatus"
                 }
               }
             },

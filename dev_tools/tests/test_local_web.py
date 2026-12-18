@@ -377,19 +377,25 @@ def test_catalog_and_source_redaction(client: TestClient) -> None:
     assert client.get("/api/datasources/dbs").status_code == 200
     assert client.get("/api/semantic-compilation/status").status_code == 200
     assert client.get("/api/groups").status_code == 200
-    descriptor = {"database": "warehouse", "type": "postgres", "user": "reader"}
-    denied = client.post(
-        "/api/connections",
-        json={"connection": {**descriptor, "password": "private-secret"}},
-    )
-    assert denied.status_code == 422
-    assert "private-secret" not in denied.text
-    assert (
-        client.post("/api/connections", json={"connection": descriptor}).status_code
-        == 201
-    )
-    assert client.get("/api/connections").json()["count"] == 1
-    assert client.delete("/api/connections/warehouse").status_code == 200
+    import sqlite3
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as folder:
+        db = Path(folder) / "warehouse.sqlite"
+        sqlite3.connect(db).close()
+        descriptor = {"database": "warehouse", "type": "sqlite", "path": str(db)}
+        denied = client.post(
+            "/api/connections",
+            json={"connection": {**descriptor, "password": "private-secret"}},
+        )
+        assert denied.status_code == 422
+        assert "private-secret" not in denied.text
+        assert (
+            client.post("/api/connections", json={"connection": descriptor}).status_code
+            == 201
+        )
+        assert client.get("/api/connections").json()["count"] == 1
+        assert client.delete("/api/connections/warehouse").status_code == 200
     client.app.state.source_labels = labels(
         ("postgresql://bob:private-secret@example.org/warehouse?key=value",)
     )
