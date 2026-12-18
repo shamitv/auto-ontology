@@ -41,10 +41,13 @@ enough.
 
 For the standalone Python package under development, see the
 [development wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-development-wheel).
-It starts a loopback FastAPI server with private SQLite storage. First
-launch prompts for an administrator account. See [local API sign-in](docs/plans/py-ontology/local-api.md)
-and [rebuilding vector indexes](docs/plans/py-ontology/implementation-plan.md#rebuild-local-vectors).
-Use the deployment below for the full browser and ontology workflows.
+The wheel serves a compiled React UI and FastAPI on loopback and stores
+instance data in SQLite. It includes the matching UI source archive.
+First launch prompts for an administrator account. You can
+[sign in and configure models and sources](docs/plans/py-ontology/local-api.md)
+and [rebuild vector indexes](docs/plans/py-ontology/implementation-plan.md#rebuild-local-vectors)
+without containers or Node.js. For ingestion, compilation and live chat,
+use the existing deployment below until the standalone workers are ready.
 
 This runs Auto Ontology with Docker Compose against Wide World Importers,
 Microsoft's sample sales database. You need Docker with Compose v2,

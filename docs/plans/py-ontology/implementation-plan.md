@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Phases 1–4 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–5 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -76,20 +76,28 @@ until later phases provide the full application.
 ### Try the development wheel
 
 This build starts a loopback FastAPI server with a private SQLite store.
-It serves a status page, `/api/health/live`, `/api/health` and `/api/version`.
+It serves the React UI, `/api/health/live`, `/api/health` and `/api/version`.
 Readiness checks the installed schema revision and returns HTTP 503 on a
 mismatch. The package supports SQLite vector retrieval and an
 [offline reindex command](#rebuild-local-vectors). A healthy service still
-reports `queryable: false`. [Sign in through the FastAPI API](local-api.md).
-The compiled UI and its source tarball, ingestion and query workers follow
-in later phases. Existing
-deployments continue to use their current API and database.
+reports `queryable: false`. You can sign in, manage accounts, test and
+save settings, edit catalog entries and review chat history. Ingestion,
+compilation and live answers need the workers planned for Phase 6.
 
-On Linux with CPython 3.12, build the wheel at the repository root with
-`uv`. Install it from an empty directory with just Python and pip.
+To build from a Git checkout on Linux, use CPython 3.12, Node.js 24.23.0,
+pnpm 10.34.3 and `uv` at the repository root. Repeat the first command
+after changing frontend sources. The build includes the matching source
+archive in both Python distributions.
 
 ```bash
-uv build --wheel
+python3.12 -m dev_tools.build_ui
+uv build
+```
+
+To use an existing wheel, start here in the directory containing
+`dist/`. The virtual environment needs only Python and pip for installation.
+
+```bash
 wheel="$(realpath dist/py_ontology-1.4.0-py3-none-any.whl)"
 cd "$(mktemp -d)"
 python3.12 -m venv .venv
@@ -100,7 +108,8 @@ py-ontology start --data-dir ./data --port 0
 ```
 
 On first start, enter the administrator email and type the hidden password
-twice. Use at least 12 characters. Open the printed URL for the status page.
+twice. Use at least 12 characters. Open the printed URL to
+[sign in and configure models and connections](local-api.md).
 Press Ctrl+C to stop the instance and release its
 directory lock. Omit `--port` for port 3010. The service creates its data
 directory with mode `0700`. If the directory already exists, it must be
@@ -126,9 +135,8 @@ administrator and source settings are validated for structure at startup.
 Starting the server makes no model or warehouse connections. SQLite stores
 an Argon2id hash of the first administrator's password. Supplying different
 credentials on a later start leaves the account unchanged. Model keys and
-source passwords supplied at startup stay out of SQLite.
-The local connection data layer accepts only basic catalog metadata until
-Phase 6 adds encrypted credential storage.
+source passwords supplied at startup stay out of SQLite. Browser saves
+encrypt the settings in SQLite using the instance's private `settings.key`.
 `wait_until_queryable()` raises immediately with an explanation.
 
 The [wheel test](../../../dev_tools/tests/test_packaging.py) uses the
@@ -359,10 +367,13 @@ use, invitation redemption and the remaining worker dependencies. The
 [standalone public contract](../../openapi/py-ontology-api.json) comes from
 FastAPI. The [contract check](../../../dev_tools/generate_public_openapi.py)
 compares all 150 legacy operations. It requires 145 shared operations to
-keep their grants and records why five are retired and eleven are added.
+keep their grants and records why five are retired. Phase 4 added eleven
+operations and Phase 5 added three for model settings, bringing the
+standalone contract to 159 operations.
 The previous Next.js and MCP contract remains available for existing deployments.
 
 ```bash
+python3.12 -m dev_tools.build_ui
 uv run --locked python -m dev_tools.generate_public_openapi --check
 uv run --locked pytest dev_tools/tests/test_local_web.py \
   dev_tools/tests/test_service_cli.py dev_tools/tests/test_service_lifecycle.py \
@@ -400,17 +411,50 @@ reload, viewer restrictions, a graph view, semantic edits, search and chat.
 Check asset types and caching, API 404s, inaccessible source archives and
 absence of calls to a Next.js server or development asset host.
 
+### Verify Phase 5
+
+The [builder](../../../dev_tools/build_ui.py) creates a normalized source
+tarball from tracked inputs and runs Vite in a fresh extraction. The build
+hook checks that the source, version and compiled resources still match.
+Follow the [development wheel quickstart](#try-the-development-wheel)
+through installation. Back at the repository root, use the absolute path
+of that virtual environment's Python executable for the browser check.
+
+```bash
+python3.12 -m dev_tools.build_ui --compare --offline
+uv run --locked pytest dev_tools/tests/test_setup_models.py \
+  dev_tools/tests/test_setup_sources.py dev_tools/tests/test_local_web.py \
+  dev_tools/tests/test_packaging.py
+cd frontend
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm exec playwright install chromium
+node scripts/check-standalone.mjs /absolute/path/to/.venv/bin/python
+```
+
+The comparison rebuilds from the same inputs using the populated pnpm
+cache. For a separate rebuild, unpack `py_ontology/sources/frontend-1.4.0.tar.gz`
+and follow [the included instructions](../../../frontend/standalone/REBUILD.md).
+The adjacent `manifest.json` records the build revision, tool versions and
+SHA-256 hashes. FastAPI serves assets and known browser routes only.
+
+The [Chromium check](../../../frontend/scripts/check-standalone.mjs)
+starts an isolated, seeded instance with only its virtual environment on
+the service's PATH. It tests a loopback embedding fixture and a real
+SQLite file, reloads a glossary edit, visits the graph, catalog, search
+and unavailable chat view, then checks sign-out across tabs, invitation
+redemption and viewer permissions. The API tests cover streaming with a
+controlled worker. The existing Next.js build remains available separately.
+
 ## Phase 6. Connect configuration, ingestion and chat
 
-1. Implement the [configuration precedence and first-run flow](architecture.md#configuration).
-   Allow startup with only administrator credentials. Add admin-only
-   `GET` and `PUT /api/configurations/models` for masked reads and validated
-   writes, `POST /api/configurations/models/test` for probes without saving
-   and `POST /api/semantic-compilation/reindex` for a background rebuild.
-   Reuse the connection test and save routes. Extend the authenticated
+1. Reuse the [configuration precedence and first-run flow](architecture.md#configuration),
+   encrypted settings, admin model probes and connection test and save
+   routes delivered in Phase 5. Add an administrator-only
+   `POST /api/semantic-compilation/reindex` for a background rebuild.
+   Extend the authenticated
    compilation status with per-source readiness and blocking stages, keeping
-   credentials and provider diagnostics out of viewer responses. Encrypt
-   saved credentials. Reject invalid changes without disrupting working
+   credentials and provider diagnostics out of viewer responses. Reject
+   invalid changes without disrupting working
    connections. Keep secrets out of responses, process arguments and logs.
 2. Replace import-time settings in the model clients with validated,
    revision-aware configuration. Support authenticated and keyless providers.
@@ -437,6 +481,10 @@ writes, process termination and clean restart. Demonstrate that the local
 workflow needs only the public listener and the configured endpoints.
 
 ## Phase 7. Build and verify the distribution
+
+Phase 5 established the source snapshot, compiled UI and packaging
+checks. Apply the following release checks to those artifacts, including
+the platform matrix, notices and installation from the test index.
 
 Build from a clean release revision. Use the pinned package manager, a
 frozen frontend lockfile and the Python build backend. Produce both
