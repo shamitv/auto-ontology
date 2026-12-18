@@ -1,0 +1,130 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Real loopback HTTP probes against an ephemeral provider."""
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+from fastapi.testclient import TestClient
+import pytest
+
+from dev_tools.tests.test_local_web import login, invite_viewer, OWNER, PASSWORD
+from py_ontology._server import create_app
+from py_ontology._storage import open_storage
+from py_ontology.config import load_settings
+from py_ontology.web.accounts import bootstrap
+from auto_ontology.vdb import runtime
+
+PATH = "/api/configurations/models"
+
+
+@pytest.fixture
+def provider():
+    calls = []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append((self.path, self.headers.get("authorization")))
+            if body["model"] == "broken":
+                self.send_error(400, "private-error")
+                return
+            if self.path == "/v1/chat/completions":
+                message = (
+                    {"content": '{"ok":true}'}
+                    if "response_format" in body
+                    else {
+                        "tool_calls": [
+                            {"function": {"name": "check", "arguments": '{"ok":true}'}}
+                        ]
+                    }
+                )
+                data = {"choices": [{"message": message}]}
+            elif self.path == "/v1/embeddings":
+                data = {"data": [{"index": 0, "embedding": [1, 2, 3]}]}
+            elif self.path == "/v1/rerank":
+                data = {"results": [{"index": 0, "relevance_score": 1}]}
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Endpoint) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/v1", calls
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_model_save(tmp_path: Path, provider):
+    url, calls = provider
+    with open_storage(tmp_path), TestClient(create_app()) as client:
+        bootstrap(OWNER, PASSWORD)
+        assert client.get(PATH).status_code == 401
+        login(client)
+        candidate = dict(
+            role="reasoning",
+            revision=0,
+            model="chat",
+            endpoint=url,
+            api_key="my-private-key",
+        )
+        assert client.post(PATH + "/test", json=candidate).status_code == 200
+        assert client.get(PATH).json()["revision"] == 0
+        assert not (tmp_path / "settings.key").exists()
+        result = client.put(PATH, json=candidate)
+        assert result.status_code == 200, result.text
+        assert result.json()["roles"]["reasoning"]["has_key"]
+        assert "my-private-key" not in result.text
+        assert client.put(PATH, json=candidate).status_code == 409
+        assert calls == [("/v1/chat/completions", "Bearer my-private-key")] * 4
+        candidate.pop("api_key")
+        candidate.update(revision=1, model="broken", endpoint=url + "/other")
+        failed = client.put(PATH, json=candidate)
+        assert failed.status_code == 422
+        assert "private-error" not in failed.text
+        assert calls[-1][1] is None
+        assert client.get(PATH).json()["roles"]["reasoning"]["model"] == "chat"
+        candidate.update(role="embedding", model="small", endpoint=url)
+        assert client.post(PATH + "/test", json=candidate).json()["dimensions"] == 3
+        assert not runtime.configured()
+        assert client.put(PATH, json=candidate).status_code == 200
+        assert runtime.configured()
+        candidate.update(role="rerank", revision=2, endpoint=url + "/rerank")
+        assert client.put(PATH, json=candidate).status_code == 200
+        assert calls[-1] == ("/v1/rerank", None)
+        size = len(calls)
+        assert (
+            client.put(
+                PATH, json={"role": "rerank", "revision": 3, "enabled": False}
+            ).status_code
+            == 200
+        )
+        assert len(calls) == size
+        login(client, invite_viewer(client))
+        assert client.get(PATH).status_code == 403
+        assert client.post(PATH + "/test", json=candidate).status_code == 403
+    with open_storage(tmp_path):
+        assert runtime.parameters().model_name == "small"
+        settings = load_settings(
+            environ={"REASONING_MODEL": "external", "REASONING_ENDPOINT": url}
+        )
+        with TestClient(create_app(settings=settings)) as client:
+            login(client)
+            role = client.get(PATH).json()["roles"]["reasoning"]
+            assert role["managed"] and not role["has_key"]
+            assert (
+                client.put(
+                    PATH, json=dict(candidate, revision=4, role="reasoning")
+                ).status_code
+                == 409
+            )

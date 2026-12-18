@@ -57,6 +57,7 @@ class Settings:
     rerank: ModelEndpoint | None
     rerank_enabled: bool
     sources: tuple[str, ...] = field(repr=False)
+    managed: tuple[str, ...] = ()
 
 
 def _env_model(env: Mapping[str, str], role: str) -> dict[str, str]:
@@ -204,6 +205,19 @@ def load_settings(
     if enabled and not rank:
         raise ValueError("Reranking requires a configured rerank endpoint")
     return Settings(
+        managed=tuple(
+            sorted(
+                values.keys()
+                & {
+                    "sources",
+                    "reasoning",
+                    "non_reasoning",
+                    "embedding",
+                    "rerank",
+                    "rerank_enabled",
+                }
+            )
+        ),
         data_dir=Path(directory).expanduser().absolute(),
         host=str(ip),
         port=number,

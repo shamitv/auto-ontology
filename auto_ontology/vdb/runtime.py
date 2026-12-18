@@ -24,23 +24,33 @@ _profile: Profile | None = None
 _lock = Lock()
 
 
+def replace_endpoint(endpoint: ModelEndpoint | None) -> None:
+    """Discard cached parameters and identity after saving a new endpoint."""
+    global _params, _profile
+    from auto_ontology.utils.embedding import EmbedParams, release_client
+
+    params = (
+        EmbedParams(endpoint.model, endpoint.endpoint, endpoint.api_key or "")
+        if endpoint
+        else None
+    )
+    with _lock:
+        previous, _params = _params, params
+        _profile = None
+        if previous and previous != params:
+            release_client(previous)
+
+
 @contextmanager
 def configure(endpoint: ModelEndpoint | None) -> Iterator[None]:
     """Share configuration with worker threads. Leave startup network-free."""
-    global _params, _profile
     if endpoint:
-        from auto_ontology.utils.embedding import EmbedParams
-
-        _params = EmbedParams(endpoint.model, endpoint.endpoint, endpoint.api_key or "")
+        replace_endpoint(endpoint)
     try:
         yield
     finally:
         if _params is not None:
-            from auto_ontology.utils.embedding import release_client
-
-            params, _params = _params, None
-            _profile = None
-            release_client(params)
+            replace_endpoint(None)
 
 
 def configured() -> bool:
@@ -57,8 +67,8 @@ def current_profile() -> Profile:
     global _profile
     from auto_ontology.vdb.profile import probe
 
-    params = parameters()
     with _lock:
+        params = parameters()
         if _profile is None:
             _profile = probe(params)
         return _profile

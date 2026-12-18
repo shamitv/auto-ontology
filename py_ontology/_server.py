@@ -22,20 +22,24 @@ from auto_ontology.dal.schema_version import schema_state
 from py_ontology import __version__
 from py_ontology._instance import instance_lock
 from py_ontology._storage import open_storage
-from py_ontology.config import load_settings
+from py_ontology.config import Settings, load_settings
 from py_ontology.service import QUERY_UNAVAILABLE
 
 
 def create_app(
-    authority: str | None = None, source_urls: tuple[str, ...] = ()
+    authority: str | None = None,
+    source_urls: tuple[str, ...] = (),
+    *,
+    settings: Settings | None = None,
 ) -> FastAPI:
     """Keep the development API independent of model and source clients."""
     from py_ontology.web import (
         catalog,
         history,
         management,
+        models,
         security,
-        settings,
+        settings as web_settings,
         signin,
         sources,
     )
@@ -49,7 +53,9 @@ def create_app(
     security.install(app, authority)
     security.register(app, signin.router)
     security.register(app, management.router)
-    security.register(app, settings.router)
+    app.state.settings = settings or load_settings(environ={})
+    security.register(app, models.router)
+    security.register(app, web_settings.router)
     security.register(app, history.router)
     app.state.source_labels = sources.labels(source_urls)
     security.register(app, sources.router)
@@ -122,7 +128,19 @@ def main(control: socket.socket) -> int:
         payload = reader.readline()
     if not payload:
         return 1
-    settings = load_settings(environ={}, **json.loads(payload))
+    config = json.loads(payload)
+    managed = config.pop("managed")
+    for name in (
+        "sources",
+        "reasoning",
+        "non_reasoning",
+        "embedding",
+        "rerank",
+        "rerank_enabled",
+    ):
+        if name not in managed:
+            config.pop(name, None)
+    settings = load_settings(environ={}, **config)
     family = socket.AF_INET6 if ":" in settings.host else socket.AF_INET
     try:
         with (
@@ -139,7 +157,11 @@ def main(control: socket.socket) -> int:
                 return 1
             host = f"[{settings.host}]" if family == socket.AF_INET6 else settings.host
             config = uvicorn.Config(
-                create_app(f"{host}:{listener.getsockname()[1]}", settings.sources),
+                create_app(
+                    f"{host}:{listener.getsockname()[1]}",
+                    settings.sources,
+                    settings=settings,
+                ),
                 log_level=settings.log_level.lower(),
                 access_log=False,
                 proxy_headers=False,

@@ -13,7 +13,7 @@ from py_ontology.config import Settings
 def run(
     settings: Settings, *, database: str | None, force: bool, status_only: bool
 ) -> None:
-    from auto_ontology.vdb import reindex
+    from auto_ontology.vdb import reindex, runtime
 
     started = monotonic()
 
@@ -27,11 +27,11 @@ def run(
     directory = settings.data_dir
     if not (directory / "ontology.sqlite3").is_file():
         raise ValueError("No existing SQLite instance in this data directory")
-    if not status_only and not settings.embedding:
-        raise ValueError(
-            "Configure the embedding endpoint and model with --config or EMBED_ENDPOINT and EMBED_MODEL"
-        )
     with instance_lock(directory), open_storage(directory, settings.embedding):
+        if not status_only and not runtime.configured():
+            raise ValueError(
+                "Configure the embedding endpoint and model in Settings, with --config or EMBED_ENDPOINT and EMBED_MODEL"
+            )
         if database is not None and database not in reindex.sources():
             raise ValueError("Unknown catalog database")
         selected = {database} if database is not None else None

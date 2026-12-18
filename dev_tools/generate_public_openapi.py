@@ -26,6 +26,9 @@ RETIRED = {
     "PATCH /api/connections/{database_name}/sso-federation": "Delegated warehouse credentials are deferred.",
 }
 ADDED = {
+    "GET /api/configurations/models": "Inspect masked model configuration.",
+    "PUT /api/configurations/models": "Validate and store a model revision.",
+    "POST /api/configurations/models/test": "Probe an endpoint without saving credentials.",
     "GET /api/health/live": "Local process liveness.",
     "GET /api/version": "Installed version for the browser.",
     "POST /api/auth/sign-in/email": "Password sign-in returns the session and CSRF token.",
@@ -84,7 +87,7 @@ def contract() -> dict[str, Any]:
         if (
             permission != "public"
             and permission not in grants
-            and not permission.startswith(("session:", "user:"))
+            and not permission.startswith(("session:", "user:", "modelSettings:"))
         ):
             raise ValueError(f"Unrecognized permission: {key}")
     spec = app.openapi()

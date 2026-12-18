@@ -577,6 +577,61 @@
         "title": "Calendar",
         "type": "object"
       },
+      "Change": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 16384,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Model",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "reasoning",
+              "non_reasoning",
+              "embedding",
+              "rerank"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "revision"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
       "ChangePassword": {
         "additionalProperties": false,
         "properties": {
@@ -1663,6 +1718,27 @@
           "id"
         ],
         "title": "ColumnSummary",
+        "type": "object"
+      },
+      "Configuration": {
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "roles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Masked"
+            },
+            "title": "Roles",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "roles"
+        ],
+        "title": "Configuration",
         "type": "object"
       },
       "ConnectionBody": {
@@ -5876,6 +5952,39 @@
         "title": "ListResponse[str]",
         "type": "object"
       },
+      "Masked": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "managed": {
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "model",
+          "has_key",
+          "managed",
+          "enabled"
+        ],
+        "title": "Masked",
+        "type": "object"
+      },
       "Message": {
         "additionalProperties": false,
         "properties": {
@@ -6722,6 +6831,28 @@
           "pql"
         ],
         "title": "PqlAnalysisCreate",
+        "type": "object"
+      },
+      "Probe": {
+        "properties": {
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "Probe",
         "type": "object"
       },
       "Profile": {
@@ -12752,6 +12883,139 @@
         ],
         "x-auto-ontology-permissions": {
           "featureFlag": [
+            "manage"
+          ]
+        }
+      }
+    },
+    "/api/configurations/models": {
+      "get": {
+        "operationId": "inspect_models_api_configurations_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Inspect Models",
+        "tags": [
+          "configurations"
+        ],
+        "x-auto-ontology-permissions": {
+          "modelSettings": [
+            "read"
+          ]
+        }
+      },
+      "put": {
+        "operationId": "save_model_api_configurations_models_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Save Model",
+        "tags": [
+          "configurations"
+        ],
+        "x-auto-ontology-permissions": {
+          "modelSettings": [
+            "manage"
+          ]
+        }
+      }
+    },
+    "/api/configurations/models/test": {
+      "post": {
+        "operationId": "test_model_api_configurations_models_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Probe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          }
+        ],
+        "summary": "Test Model",
+        "tags": [
+          "configurations"
+        ],
+        "x-auto-ontology-permissions": {
+          "modelSettings": [
             "manage"
           ]
         }

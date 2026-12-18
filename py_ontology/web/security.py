@@ -23,6 +23,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from auto_ontology.dal.application import sessions, tokens, users
 from auto_ontology.dal.session import store
 from auto_ontology.server.users.permissions import permissions_for_role
+from py_ontology import _secrets
 from py_ontology.web import authors
 from py_ontology.web.accounts import LoginThrottle, digest, public_user
 
@@ -84,7 +85,10 @@ def authorize(request: Request, permission: str) -> None:
         raise denied
     account = public_user(rows[0])
     resource = permission.split(":")[0]
-    if resource in {"session", "user", "apiToken"} and source is tokens:
+    if (
+        resource in {"session", "user", "apiToken", "modelSettings"}
+        and source is tokens
+    ):
         raise HTTPException(403, "Sign in with a browser session")
     if (
         source is sessions
@@ -94,7 +98,7 @@ def authorize(request: Request, permission: str) -> None:
         )
     ):
         raise HTTPException(403, "Invalid CSRF token")
-    if resource == "user":
+    if resource in {"user", "modelSettings"}:
         allowed = account["role"] == "admin"
     else:
         allowed = resource == "session" or permission in permissions_for_role(
@@ -127,7 +131,7 @@ class ProtectedRoute(APIRoute):
             if method not in {"GET", "HEAD"}:
                 browser["csrfToken"] = []
             security = [browser]
-            if resource not in {"session", "user", "apiToken"}:
+            if resource not in {"session", "user", "apiToken", "modelSettings"}:
                 security.extend([{"apiKey": []}, {"bearerToken": []}])
             self.openapi_extra["security"] = security
         handler = super().get_route_handler()
@@ -261,6 +265,14 @@ def install(app: FastAPI, authority: str | None) -> None:
         return document
 
     app.openapi = public_contract
+
+    @app.exception_handler(_secrets.LockedSettings)
+    @app.exception_handler(_secrets.SettingsChanged)
+    def settings_problem(request: Request, exc: Exception) -> Response:
+        return JSONResponse(
+            {"detail": str(exc)},
+            409 if isinstance(exc, _secrets.SettingsChanged) else 503,
+        )
 
     @app.exception_handler(RequestValidationError)
     def invalid(request: Request, exc: RequestValidationError) -> Response:

@@ -20,6 +20,7 @@ from auto_ontology.dal.local_schema import CATALOG
 from auto_ontology.vdb.schema import VECTORS
 from auto_ontology.vdb.runtime import configure
 from py_ontology.config import ModelEndpoint
+from py_ontology import _secrets
 from auto_ontology.dal.sqlite import enable_wal, local_engine
 
 
@@ -118,9 +119,17 @@ def open_storage(
         raise RuntimeError(
             "Invalid SQLite instance. Use a fresh directory or restore a backup."
         ) from error
-    with session.local_store(path) as engine, configure(embedding):
+    with session.local_store(path) as engine:
         enable_wal(engine)
         expected = set(CATALOG.tables) | set(APPLICATION.tables) | set(VECTORS.tables)
         if not expected.issubset(inspect(engine).get_table_names()):
             raise RuntimeError("Incomplete SQLite schema. Restore a verified backup.")
-        yield engine
+        if embedding is None:
+            try:
+                saved = _secrets.read("models")[1].get("embedding")
+            except _secrets.LockedSettings:
+                saved = None  # Login remains available to diagnose a missing key.
+            if saved:
+                embedding = ModelEndpoint(**saved)
+        with configure(embedding):
+            yield engine
