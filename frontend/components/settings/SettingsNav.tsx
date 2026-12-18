@@ -12,6 +12,11 @@ import { Hint } from '@/common/Hint';
 type NavItem = { label: string; href: string; icon: IconName };
 type NavSection = { title: string; items: NavItem[] };
 
+const MODELS_NAV_ITEM: NavItem = {
+	label: 'Models',
+	href: '/settings/models',
+	icon: IconName.Settings,
+};
 const CONNECTIONS_NAV_ITEM: NavItem = {
 	label: 'Connections',
 	href: '/settings/connections',
@@ -87,6 +92,7 @@ export const SettingsNav = ({ collapsed = false }: SettingsNavProps) => {
 		{
 			title: 'Content Setup',
 			items: [
+				...(isStandalone() ? [MODELS_NAV_ITEM] : []),
 				CONNECTIONS_NAV_ITEM,
 				FILE_MANAGEMENT_NAV_ITEM,
 				TAGS_NAV_ITEM,

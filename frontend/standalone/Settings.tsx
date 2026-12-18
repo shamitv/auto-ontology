@@ -3,6 +3,7 @@
 
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { Models } from './Models';
 import { GroupsManager } from '@/app/settings/groups/GroupsManager';
 import { UsersManager } from '@/app/settings/users/UsersManager';
 import { ThemesView } from '@/app/settings/themes/ThemesView';
@@ -85,6 +86,7 @@ const Management = () => {
 };
 const Settings = () => (
 	<Routes>
+		<Route path="models" element={<Models />} />
 		<Route path="connections" element={<Connections />} />
 		<Route path="groups" element={<GroupsManager />} />
 		<Route path="users" element={<UsersManager />} />

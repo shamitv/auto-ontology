@@ -69,7 +69,7 @@ export const App = ({ session }: { session: Session }) => {
 									element={
 										<Navigate
 											replace
-											to={admin ? '/settings/connections' : '/chat'}
+											to={admin ? '/settings/models' : '/chat'}
 										/>
 									}
 								/>
