@@ -7,6 +7,10 @@
 from __future__ import annotations
 
 import os
+import json
+from hashlib import sha256
+from io import BytesIO
+import tarfile
 import subprocess
 import sys
 from pathlib import Path
@@ -36,6 +40,31 @@ def built_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def test_wheel_carries_runtime_resources(tmp_path: Path, built_wheel: Path) -> None:
     with ZipFile(built_wheel) as wheel:
         packaged = wheel.read(PERMISSION_RESOURCE)
+        manifest = json.loads(wheel.read("py_ontology/sources/manifest.json"))
+        archive = wheel.read(
+            "py_ontology/sources/frontend-" + manifest["version"] + ".tar.gz"
+        )
+        assert sha256(archive).hexdigest() == manifest["source_sha256"]
+        with tarfile.open(fileobj=BytesIO(archive)) as tar:
+            names = {item.name.split("/", 1)[1] for item in tar}
+            assert {
+                "standalone/main.tsx",
+                "standalone/REBUILD.md",
+                "index.html",
+                "pnpm-lock.yaml",
+                "vite.config.ts",
+                "LICENSE",
+            } <= names
+            assert not any(
+                name.startswith((".npmrc", ".env", "node_modules/", "out/", "app/api/"))
+                for name in names
+            )
+        assets = {
+            k.removeprefix("py_ontology/static/"): sha256(wheel.read(k)).hexdigest()
+            for k in wheel.namelist()
+            if k.startswith("py_ontology/static/")
+        }
+        assert assets == manifest["assets"]
         assert not any(
             name.startswith("alembic/")
             or "__pycache__" in name

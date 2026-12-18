@@ -91,7 +91,11 @@ def contract() -> dict[str, Any]:
         ):
             raise ValueError(f"Unrecognized permission: {key}")
     spec = app.openapi()
-    if routes != POLICY.keys() or routes != {*operations(spec), "GET /"}:
+    if routes != POLICY.keys() or routes != {
+        *operations(spec),
+        "GET /{resource:path}",
+        "HEAD /{resource:path}",
+    }:
         raise ValueError("Registered routes, policies and public specification differ")
     compare(json.loads((SPEC_DIR / "auto-ontology-api.json").read_text()), spec)
     return spec

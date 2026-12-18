@@ -4,6 +4,7 @@
 """Run with the installed interpreter in isolated mode, outside the checkout."""
 
 import json
+import re
 import sqlite3
 import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -164,6 +165,49 @@ def main() -> None:
             with urlopen(service.url, timeout=5) as response:
                 assert py_ontology.__version__ in response.read().decode("utf-8")
             with httpx.Client(base_url=service.url, trust_env=False) as browser:
+                html = browser.get(
+                    "/settings/connections", headers={"Accept": "text/html"}
+                )
+                assert (
+                    html.status_code == 200
+                    and html.headers["cache-control"] == "no-cache"
+                )
+                assert html.text == browser.get("/").text
+                scripts = re.findall(r'(?:src|href)="(/assets/[^"]+)"', html.text)
+                assert any(path.endswith(".js") for path in scripts)
+                assert any(path.endswith(".css") for path in scripts)
+                for asset in scripts:
+                    response = browser.get(asset)
+                    assert response.is_success
+                    assert "immutable" in response.headers["cache-control"]
+                    assert (
+                        "javascript" if asset.endswith(".js") else "text/css"
+                    ) in response.headers["content-type"]
+                    assert not browser.head(asset).content
+                assert (
+                    browser.get("/favicon.svg")
+                    .headers["content-type"]
+                    .startswith("image/svg+xml")
+                )
+                for excluded in (
+                    "/not-a-page",
+                    "/assets/missing.js",
+                    "/api/not-an-operation",
+                    "/sources/manifest.json",
+                    "/sources/frontend-" + py_ontology.__version__ + ".tar.gz",
+                    "/settings.key",
+                    "/ontology.sqlite3",
+                    "/backups/test",
+                    "/uploads/test",
+                    "/.env",
+                    "/.vite/manifest.json",
+                ):
+                    assert (
+                        browser.get(
+                            excluded, headers={"Accept": "text/html"}
+                        ).status_code
+                        == 404
+                    ), excluded
                 assert (
                     browser.get(
                         "/api/users", headers={"X-Auto-Ontology-User-Id": "forged"}

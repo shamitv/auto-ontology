@@ -10,12 +10,10 @@ import errno
 import json
 import socket
 import sys
-from importlib.resources import files
 from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Response
-from fastapi.responses import HTMLResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from auto_ontology.dal.schema_version import schema_state
@@ -60,11 +58,6 @@ def create_app(
     app.state.source_labels = sources.labels(source_urls)
     security.register(app, sources.router)
     catalog.mount(app)
-    page = (files("py_ontology") / "static" / "index.html").read_text(encoding="utf-8")
-
-    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    def index() -> str:
-        return page.replace("{{version}}", __version__)
 
     @app.get("/api/health/live")
     def live() -> dict[str, str]:
@@ -90,6 +83,9 @@ def create_app(
     def version() -> dict[str, str]:
         return {"version": __version__}
 
+    from py_ontology.web import ui
+
+    ui.mount(app)
     return app
 
 
@@ -151,6 +147,9 @@ def main(control: socket.socket) -> int:
             open_storage(settings.data_dir, settings.embedding),
         ):
             from py_ontology.web.accounts import bootstrap
+            from py_ontology.web.ui import browser_assets
+
+            browser_assets()
 
             if not bootstrap(settings.admin_email, settings.admin_password):
                 _send(control, bootstrap_required=True)

@@ -191,7 +191,8 @@ class SameOrigin:
         async def private(message: Message) -> None:
             if message["type"] == "http.response.start":
                 response = MutableHeaders(scope=message)
-                response["cache-control"] = "private, no-store"
+                if scope["path"].startswith("/api/") or "cache-control" not in response:
+                    response["cache-control"] = "private, no-store"
                 response["x-content-type-options"] = "nosniff"
                 response["referrer-policy"] = "no-referrer"
                 response["x-frame-options"] = "DENY"
