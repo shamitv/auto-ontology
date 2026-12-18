@@ -36,6 +36,7 @@ class Create(Password):
 
 
 class AccountUpdate(Input):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
     role: Role | None = None
     banned: bool | None = None
 
@@ -123,8 +124,12 @@ def _protect_last_admin() -> None:
 @router.patch("/users/{user_id}", response_model=out.Account)
 def update(user_id: str, body: AccountUpdate) -> dict[str, Any]:
     changes = body.model_dump(exclude_none=True)
+    if "name" in changes:
+        changes["name"] = changes["name"].strip()
+        if not changes["name"]:
+            raise HTTPException(400, "A name is required")
     if not changes:
-        raise HTTPException(400, "A role or account status is required")
+        raise HTTPException(400, "A name, role or account status is required")
     with write_transaction():
         _get(user_id)
         row = store().query_write(

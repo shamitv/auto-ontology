@@ -129,6 +129,19 @@
             ],
             "title": "Banned"
           },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "role": {
             "anyOf": [
               {
@@ -7986,6 +7999,13 @@
             "title": "Csrf Token",
             "type": "string"
           },
+          "features": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Features",
+            "type": "object"
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -8000,7 +8020,8 @@
         "required": [
           "user",
           "permissions",
-          "csrf_token"
+          "csrf_token",
+          "features"
         ],
         "title": "Session",
         "type": "object"

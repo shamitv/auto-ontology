@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.dal.application import sessions, tokens
 from auto_ontology.dal.session import store
 from auto_ontology.server.users.permissions import permissions_for_role
@@ -39,7 +40,15 @@ def info(user: dict[str, Any], secret: str) -> dict[str, Any]:
     permissions = [
         p for p in permissions_for_role(user["role"]) if not p.startswith("sso:")
     ]
-    return {"user": user, "permissions": permissions, "csrf_token": csrf(secret)}
+    return {
+        "user": user,
+        "permissions": permissions,
+        "csrf_token": csrf(secret),
+        "features": {
+            k: is_flag_enabled(k)
+            for k in ("custom_analysis_enabled", "visualization_enabled")
+        },
+    }
 
 
 @router.post("/auth/sign-in/email", response_model=out.Session)

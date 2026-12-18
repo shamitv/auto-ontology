@@ -28,6 +28,7 @@ class Session(BaseModel):
     user: Account
     permissions: list[str]
     csrf_token: str
+    features: dict[str, bool]
 
 
 class TokenInfo(BaseModel):
