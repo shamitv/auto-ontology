@@ -5,10 +5,22 @@ SPDX-License-Identifier: Apache-2.0
 
 # Reliable database documentation in py-ontology
 
-**Status — implementation plan.** The [unmasked Qwen experiment](results.md)
-tested the design outside the installed wheel. The package still has its
-current behavior. The [benchmark protocol](benchmark.md) defines how to
-compare the shipped implementation with the control.
+**Status — opt-in SQLite pilot implemented in the standalone wheel.**
+See the [administrator guide](../py-ontology/local-api.md#review-a-sqlite-data-dictionary)
+and the [installed-wheel comparison](wheel-results.md). The earlier
+[isolated prototype](results.md) is a separate experiment. The phases and
+release gates below describe the design and its acceptance criteria.
+
+## What the package implements
+
+| Area | Implementation | Current boundary |
+| --- | --- | --- |
+| Profiling | [Read-only snapshot](../../../py_ontology/documentation/_snapshot.py) | Up to 20,000 rows per table and 300,000 cells per snapshot. Limited scans are labeled and cannot establish key coverage. Public examples need explicit consent. |
+| Relationships | [Checks and distributions](../../../py_ontology/documentation/evidence.py) | Active eligible links are checked again before use. Paths span up to three links. Unsupported composite references are skipped. Refresh the source dictionary after changing a relationship. |
+| Definitions | [Worker](../../../py_ontology/documentation/pipeline.py) and [catalog records](../../../auto_ontology/dal/documentation.py) | A separate proposal per visible binding with evidence or an explicit gap. The worker checkpoints completed tables. A source change invalidates the snapshot as a whole. |
+| Business rules | [Numerical comparisons](../../../py_ontology/documentation/rules.py) | Pairwise and grouped checks retain counterexamples and ties. Acknowledgment does not publish a metric or change SQL generation. |
+| Review | [Fresh model call](../../../py_ontology/documentation/review.py) and [owner decisions](../../../py_ontology/web/documentation.py) | Each batch gets a separate review using the reasoning model. Automated checks cannot verify every natural-language claim. Only an owner decision can replace eligible catalog text. |
+| Delivery | [Browser](../../../frontend/standalone/documentation/) and [exporter](../../../py_ontology/documentation/export.py) | Native and Ossie downloads report coverage warnings and omit sample arrays. Check existing free text for sensitive examples. |
 
 ## What a user should get
 

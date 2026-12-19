@@ -5,12 +5,46 @@ SPDX-License-Identifier: Apache-2.0
 
 # Documentation quality benchmark
 
-[Implementation plan](README.md) · [Run report](results.md)
+[Implementation plan](README.md) · [Prototype](results.md) · [Installed wheels](wheel-results.md)
 
 The baseline is a fresh database with **original table and column names**.
 The project succeeds when a reader can tell what a record represents, what
 a field measures, how to join it and which claims still need confirmation.
 Correct answers to chat questions are a separate regression check.
+
+## Reproduce a run
+
+Prepare the [public SQLite fixture](../../../dev_tools/fixtures/sql/README.md).
+Install each wheel into a separate empty venv. Set `REASONING_ENDPOINT`,
+`REASONING_MODEL`, `EMBED_ENDPOINT` and `EMBED_MODEL` in the environment.
+Set the corresponding `*_API_KEY` only if required. Choose a new private
+output path for each run. Use a public offline fixture. Ordinary compilation
+can send sample values to the model even when dictionary examples are off.
+
+From the repository root, set `CONTROL` and `CANDIDATE` to the venv Python
+executables and `OUT` to a private parent directory. The [harness](../../../dev_tools/check_documentation.py)
+starts the installed distribution in isolated mode. It rejects an existing
+output directory and checks that drafting leaves the native model unchanged.
+
+```bash
+fixture=dev_tools/fixtures/sql/chinook.sqlite
+layout=docs/plans/database-documentation/wheel-layout.json
+"$CONTROL" -I dev_tools/check_documentation.py "$fixture" "$OUT/before" \
+  --bare --layout "$layout"
+"$CANDIDATE" -I dev_tools/check_documentation.py "$fixture" "$OUT/after" \
+  --bare --layout "$layout" --document --include-examples
+```
+
+The layout contains only the column order used in the study. Omit it
+to preserve the original order. Omit both `--layout` and `--bare` for the
+intact-schema control. The harness verifies every requested name against
+the source. It accepts no expected relationship or answer file.
+
+Compare `automatic.yaml` and `reviews.json` in both directories. Review
+`definitions.json`, `preflight.json`, `docs.yaml` and `docs.zip` in the
+candidate directory. Keep the directories private, especially the raw
+catalog and the copied source. The temporary application instance is removed
+at shutdown. Review approvals and chat need a separate retained test instance.
 
 ## Comparison protocol
 
