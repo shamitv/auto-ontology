@@ -62,6 +62,64 @@ before backing up the complete private directory. Keep the backup private.
 Anyone with both the key and database can recover the credentials. If the
 service cannot unlock saved settings, restore the matching original key.
 
+## Review a SQLite data dictionary
+
+Once a SQLite connection is **ready**, sign in as an administrator and
+open **Documentation**. The additional pass is off by default. It needs
+compilation, profiling and description generation enabled. Other connector
+types continue to use ordinary compilation.
+
+1. Select the connection and choose **Set up documentation**. Leave example
+   values unchecked unless you have permission to send them to the configured
+   model. For the additional dictionary pass, the default sends identifiers
+   and permitted summaries. The checkbox allows eligible category labels and
+   examples, which can help distinguish rare cases. It does not control
+   sampling by ordinary ingestion or chat.
+2. Choose **Enable and generate**. The worker checks the data and active
+   relationships, tests possible calculations, and sends bounded batches to
+   the reasoning model for drafting and a separate review. The SQL reviewer
+   setting applies only to chat. Allow time for model calls and indexing.
+   Chat can be unavailable during this work.
+3. Search by table or field. Compare the current text, proposal, cited
+   observations and review notes. A model review can still miss a false
+   claim. Check the wording before approving. An unresolved field can be
+   edited by an owner. A withheld definition has no usable draft.
+4. Approve, edit or reject one proposal at a time. Changes to canonical
+   definitions update eligible physical and semantic descriptions and queue
+   reindexing. Restore creates a new decision in the history. Protected
+   bindings cannot be overwritten here. A numerical match describes the
+   observed snapshot. Even an approved rule creates no SQL, metric or join.
+5. Choose **Export** and read the coverage warnings before downloading
+   native YAML or the Apache Ossie ZIP. Both use current catalog text.
+   Pending proposals, sample arrays, rule candidates, custom analyses,
+   custom join expressions and SQL attributes are excluded. **Review the
+   prose for literal examples before sharing.** The documentation download
+   serves a narrower purpose than the full model export. Import merges
+   into a compatible catalog and does not grant local approval.
+
+Use **Refresh evidence** after source or relationship changes. A stale
+decision returns HTTP 409. Reload the dictionary before deciding again.
+**Disable documentation jobs** stops future passes for this connection
+and retains history. Review settings again if you change the source or
+model configuration.
+
+For automation, use an [authenticated session](#credentials-and-permissions)
+and the source name from `GET /api/documentation`. The following requests
+use `example` as that name.
+
+| Request | Parameters or JSON body |
+| --- | --- |
+| `POST /api/documentation/refresh` | `{"database_name":"example","enabled":true,"include_examples":false}` |
+| `GET /api/documentation/dictionary` | `?database_name=example` |
+| `POST /api/documentation/decision` | `{"database_name":"example","target_id":"…","version":"…","action":"edit","text":"Revised definition","reason":"Confirmed with owner"}` |
+| `GET /api/documentation/preflight` | `?database_name=example` |
+| `POST /api/documentation/export` | `{"database_name":"example","format":"ossie"}` or use `"native"` |
+
+Use the returned `target_id` and `version`. Omit `text` for `approve`,
+`reject` and `restore`. Viewers need access to the entire source to read
+approved definitions. Drafts, review history and detailed evidence are
+administrator-only.
+
 ## Choose an SQL reviewer
 
 Chat sends each eligible SQL proposal, including exploratory queries and
