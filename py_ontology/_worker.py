@@ -17,6 +17,7 @@ from threading import Thread
 from typing import TYPE_CHECKING
 
 from py_ontology import _runtime
+from py_ontology.documentation.policy import Policy
 
 if TYPE_CHECKING:
     from auto_ontology.connectors.base import SQLDatabase
@@ -28,6 +29,7 @@ class Snapshot:
     directory: Path
     models: _runtime.Models
     sources: tuple[Source, ...]
+    documentation: Policy = Policy()
 
 
 def _guard_parent() -> None:
@@ -108,6 +110,12 @@ def pipeline(spec: Snapshot, stage: str, notify: Callable[[str], None]) -> None:
                 history.record_run_finish(run, history.RUN_FAILED)
                 raise
             history.record_run_finish(run, history.RUN_SUCCEEDED)
+        if stage in {"compilation", "documentation"}:
+            if spec.documentation.enabled and source.dialect == "sqlite":
+                from py_ontology.documentation.pipeline import generate
+
+                notify("documentation")
+                generate(source, spec.documentation)
             notify("indexing")
         # Also repair any missing vectors after interrupted inline work.
         reindex.rebuild(databases={name})

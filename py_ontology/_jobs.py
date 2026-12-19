@@ -32,6 +32,7 @@ from py_ontology import _runtime, _secrets, _worker
 from py_ontology._pool import ChatPool
 from py_ontology._sources import Source
 from py_ontology.config import Settings
+from py_ontology.documentation import policy
 from py_ontology.web.settings import save
 
 PREFIX = "source_job:"
@@ -296,6 +297,69 @@ class Coordinator(IntervalScheduler):
             finally:
                 self.load()
 
+    def dictionary_sources(self) -> list[dict[str, Any]]:
+        with self._lock:
+            result = []
+            for name, job in self.jobs.items():
+                if job.source.url.startswith("sqlite://"):
+                    setting = policy.read(name, job.identity)
+                    result.append(
+                        dict(
+                            name=name,
+                            enabled=setting.enabled,
+                            include_examples=setting.include_examples,
+                            state=self._state(job),
+                        )
+                    )
+            return result
+
+    @contextmanager
+    def dictionary_edit(self, name: str) -> Iterator[None]:
+        # Prevent a concurrent refresh/reconfiguration between a decision and reindex.
+        with self._lock:
+            job = self.jobs.get(name)
+            if not job or not job.source.url.startswith("sqlite://"):
+                raise HTTPException(404, "Unknown SQLite source")
+            if job.process or job.stage != "complete" or job.error or self.missing:
+                raise HTTPException(409, "Wait for the source to become ready")
+            yield
+
+    def document(self, name: str, *, enabled: bool, include_examples: bool) -> None:
+        with self._lock:
+            job = self.jobs.get(name)
+            if not job or not job.source.url.startswith("sqlite://"):
+                raise HTTPException(404, "Unknown SQLite source")
+            if not enabled:
+                # A cancellation only interrupts documentation, never ingestion.
+                if job.stage == "documentation":
+                    job.stop()
+                    job.stage = "indexing"
+                    job.error = ""
+                elif job.process:
+                    raise HTTPException(409, "Wait for the current stage to finish")
+            else:
+                if job.process or job.stage != "complete" or job.error or self.missing:
+                    raise HTTPException(409, "Wait for the source to become ready")
+                if (
+                    not self.compile_enabled
+                    or not is_flag_enabled("description_generation_enabled")
+                    or not is_flag_enabled("data_profiling_enabled")
+                ):
+                    raise HTTPException(
+                        409, "Enable compilation, data profiling and descriptions first"
+                    )
+                if self.pool and job.source in self.pool.spec.sources:
+                    self._clear_pool()
+                job.stage = "documentation"
+            with write_transaction():
+                policy.configure(
+                    name,
+                    job.identity,
+                    enabled=enabled,
+                    include_examples=include_examples,
+                )
+                job.checkpoint()
+
     def enqueue(self, database: str | None, *, rebuild: bool) -> None:
         with self._lock:
             if database is not None and database not in self.jobs:
@@ -417,6 +481,7 @@ class Coordinator(IntervalScheduler):
                         self._settings.data_dir,
                         replace(self.models, reviewer=None),
                         (job.source,),
+                        policy.read(job.source.name, job.identity),
                     )
                 )
                 slots -= 1
@@ -525,7 +590,14 @@ class Coordinator(IntervalScheduler):
         detail = ", ".join(f"{name}: {state}" for name, state in states.items())
         waiting = any(
             s.startswith("pending")
-            or s in {"ingestion", "compilation", "indexing", "starting chat"}
+            or s
+            in {
+                "ingestion",
+                "compilation",
+                "documentation",
+                "indexing",
+                "starting chat",
+            }
             for s in states.values()
         )
         return {"waiting" if waiting else "error": detail}
