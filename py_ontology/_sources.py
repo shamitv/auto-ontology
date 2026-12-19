@@ -4,6 +4,9 @@
 """Validate a candidate source before opening a write transaction."""
 
 from contextlib import closing
+from dataclasses import dataclass, field
+from urllib.parse import parse_qs, unquote
+from auto_ontology.connectors.base import SQLDatabase
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -160,3 +163,67 @@ def test_source(data: dict[str, Any]) -> list[str]:
         if not {n.casefold() for n in required}.issubset({n.casefold() for n in names}):
             raise ValueError()
         return names
+
+
+@dataclass(frozen=True)
+class Source:
+    """A single private connection snapshot sent to an instance worker."""
+
+    name: str
+    url: str = field(repr=False)
+    options: dict[str, Any] = field(default_factory=dict, repr=False)
+
+    @classmethod
+    def saved(cls, row: dict[str, Any]) -> "Source":
+        if row["type"] in {"sqlite", "duckdb"}:
+            url = (
+                row["type"] + "://" + Path(row["path"]).as_uri().removeprefix("file://")
+            )
+        else:
+            url = build_connection_string(row)
+        return cls(row["database"], url, row)
+
+    @classmethod
+    def startup(cls, url: str) -> "Source":
+        parts = urlsplit(url)
+        kind = parts.scheme.split("+")[0]
+        query = parse_qs(parts.query)
+        name = unquote(parts.path.strip("/").split("/")[0])
+        if kind in {"sqlite", "duckdb"}:
+            name = Path(unquote(parts.path)).stem
+        elif kind == "snowflake":
+            name = (query.get("metadata_database") or query.get("database") or [name])[
+                0
+            ]
+        elif kind == "bigquery" and not name:
+            name = parts.hostname or ""
+        if not name or kind not in registry.CONNECTOR_REGISTRY:
+            raise ValueError("Invalid source name or type")
+        return cls(name, url)
+
+    def open(self) -> SQLDatabase:
+        parts = urlsplit(self.url)
+        kind = parts.scheme.split("+")[0]
+        scope = from_connection(self.options)
+        if kind in {"sqlite", "duckdb"}:
+            if parts.netloc or parts.query or parts.fragment:
+                raise ValueError("Expected a local file URL")
+            path = str(local_path(unquote(parts.path)))
+            if kind == "sqlite":
+                connector = registry.SQLiteDatabase(
+                    path, read_only=True, alias=self.name
+                )
+            else:
+                connector = registry.DuckDBDatabase(
+                    path, isolated=True, alias=self.name
+                )
+            if scope.active:
+                connector.table_filter = scope
+            return connector
+        connector = registry.create_connector(
+            self.url, registry.schema_filter(self.options), scope
+        )
+        if connector.database_name != self.name:
+            connector.close()
+            raise ValueError("Connector and source names differ")
+        return connector

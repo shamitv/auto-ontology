@@ -74,13 +74,20 @@ class SQLiteDatabase(SQLDatabase):
 
     supports_statement_timeout = True
 
-    def __init__(self, connection_string: str) -> None:
+    def __init__(
+        self,
+        connection_string: str,
+        *,
+        read_only: bool = False,
+        alias: str | None = None,
+    ) -> None:
         db_path = _sqlite_path_from_connection_string(connection_string)
         if not db_path.exists():
             raise FileNotFoundError(f"SQLite database not found: {db_path}")
         self._db_path = db_path
         self._connection_string = connection_string
-        self._database_name = db_path.stem
+        self._database_name = alias or db_path.stem
+        self._read_only = read_only
         # sqlite3 connections are bound to the thread that created them, but the
         # semantic-compilation pipeline profiles tables across a ThreadPoolExecutor.
         # Give each thread its own connection (mirroring the Postgres pool) so a
@@ -99,7 +106,19 @@ class SQLiteDatabase(SQLDatabase):
         """Return this thread's SQLite connection, creating it on first use."""
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            conn = sqlite3.connect(str(self._db_path))
+            if self._read_only:
+                # Open every profiling thread read-only. Do not allow a query
+                # to escape the selected file via ATTACH or VACUUM INTO.
+                conn = sqlite3.connect(
+                    self._db_path.as_uri() + "?mode=ro",
+                    uri=True,
+                    check_same_thread=False,
+                )
+                conn.execute("PRAGMA query_only=ON")
+                conn.execute("PRAGMA trusted_schema=OFF")
+                conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+            else:
+                conn = sqlite3.connect(str(self._db_path))
             conn.row_factory = sqlite3.Row
             self._local.conn = conn
             with self._conns_lock:

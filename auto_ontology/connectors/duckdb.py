@@ -66,17 +66,33 @@ class DuckDBDatabase(SQLDatabase):
 
     supports_statement_timeout = True
 
-    def __init__(self, connection_string: str, *, read_only: bool = True) -> None:
+    def __init__(
+        self,
+        connection_string: str,
+        *,
+        read_only: bool = True,
+        isolated: bool = False,
+        alias: str | None = None,
+    ) -> None:
         db_path = connection_string
         if db_path.startswith("duckdb://"):
             db_path = db_path[len("duckdb://") :]
-        self.conn = duckdb.connect(database=db_path, read_only=read_only)
+        options = (
+            {"enable_external_access": False, "lock_configuration": True}
+            if isolated
+            else {}
+        )
+        self.conn = duckdb.connect(
+            database=db_path, read_only=read_only, config=options
+        )
         self._connection_string: str = (
             f":memory:{next(_EPHEMERAL_COUNTER)}"
             if db_path in ("", ":memory:")
             else str(Path(db_path).resolve())
         )
-        self._database_name: str = self.execute("SELECT current_database()").iloc[0, 0]
+        self._database_name: str = (
+            alias or self.execute("SELECT current_database()").iloc[0, 0]
+        )
         logger.debug(
             "DuckDB connected (database=%r, read_only=%s).",
             self._database_name,
