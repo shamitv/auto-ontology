@@ -71,7 +71,20 @@ def inputs(root: Path) -> dict[str, bytes]:
                 part.startswith(".") or part == "node_modules"
                 for part in Path(path).parts
             )
-            or source.suffix in {".pem", ".key", ".map", ".p8"}
+            or source.suffix.lower()
+            in {
+                ".pem",
+                ".key",
+                ".map",
+                ".p8",
+                ".p12",
+                ".sqlite",
+                ".sqlite3",
+                ".db",
+                ".duckdb",
+                ".env",
+            }
+            or any(part in {"out", "dist", "__pycache__"} for part in Path(path).parts)
         ):
             raise ValueError(f"Unsafe frontend input: {path}")
         result[path] = source.read_bytes()
@@ -93,6 +106,8 @@ def archive(files: dict[str, bytes], version: str) -> bytes:
 
 
 def hashes(root: Path) -> dict[str, str]:
+    if root.is_symlink() or any(path.is_symlink() for path in root.rglob("*")):
+        raise ValueError("Linked browser resources are not supported")
     return {
         path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
         for path in sorted(root.rglob("*"))
@@ -109,6 +124,8 @@ def verify(root: Path) -> None:
     version = version_of(root)
     src = package / "sources"
     path = src / f"frontend-{version}.tar.gz"
+    if src.is_symlink() or set(hashes(src)) != {path.name, "manifest.json"}:
+        raise ValueError("Missing or unexpected UI source files")
     manifest = json.loads((src / "manifest.json").read_text())
     if (
         version != manifest["version"]
@@ -122,6 +139,7 @@ def verify(root: Path) -> None:
     if (
         manifest["assets"] != assets
         or "index.html" not in assets
+        or "third-party-licenses.json" not in assets
         or not any(name.endswith(".js") for name in assets)
     ):
         raise ValueError("Missing or stale browser resources")
