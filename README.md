@@ -50,7 +50,8 @@ without containers or Node.js. With a reasoning model, embeddings and a
 source configured, the instance ingests the catalog and compiles the
 semantic layer automatically. Open Chat when a source shows **Ready**.
 You can also [start an instance from Python](docs/plans/py-ontology/architecture.md#python-service)
-and wait for it to accept questions.
+and wait for it to accept questions. Maintainers can
+[build and verify the wheel and source distribution](docs/plans/py-ontology/release-candidate.md).
 
 ### Docker Compose quickstart
 

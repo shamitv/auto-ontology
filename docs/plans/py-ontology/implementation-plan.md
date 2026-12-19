@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Phases 1–6 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–6 implemented · [Phase 7 release checks](release-candidate.md) · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -515,9 +515,9 @@ measure answer quality on an external model.
 
 ## Phase 7. Build and verify the distribution
 
-Phase 5 established the source snapshot, compiled UI and packaging
-checks. Apply the following release checks to those artifacts, including
-the platform matrix, notices and installation from the test index.
+Follow the [release candidate guide](release-candidate.md) to build and audit
+the artifacts, run the installation matrix and stage the verified files on
+TestPyPI. Record the results for each candidate before proceeding to Phase 8.
 
 Build from a clean release revision. Use the pinned package manager, a
 frozen frontend lockfile and the Python build backend. Produce both
@@ -527,11 +527,11 @@ tarball serve different purposes. Ship the following tree in both artifacts.
 
 ```text
 auto_ontology/                         Python implementation and resources
+└── dal/migrations_sqlite/            SQLite migration environment and revisions
 py_ontology/
 ├── __init__.py
 ├── cli.py
 ├── service.py
-├── migrations/                       SQLite migration environment and revisions
 ├── static/
 │   ├── index.html
 │   └── assets/                       Compiled JS, CSS, fonts and images
