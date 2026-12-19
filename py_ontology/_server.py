@@ -38,6 +38,7 @@ def create_app(
     """Start workers only in the process holding the instance lock."""
     from py_ontology.web import (
         catalog,
+        documentation,
         history,
         management,
         models,
@@ -107,6 +108,7 @@ def create_app(
     security.register(app, history.router)
     security.register(app, sources.router)
     security.register(app, relationship_reviews.router)
+    security.register(app, documentation.router)
     catalog.mount(app)
 
     @app.get("/api/health/live")

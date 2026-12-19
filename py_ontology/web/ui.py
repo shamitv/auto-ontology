@@ -25,6 +25,7 @@ PAGES = {
     "exploration",
     "data",
     "discovery",
+    "documentation",
     "analysis",
     "analytics",
     "account/profile",
