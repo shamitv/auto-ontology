@@ -12,6 +12,7 @@ the run itself with a KumoRFM prediction's response, or hands off to
 from __future__ import annotations
 
 from dataclasses import asdict
+import re
 from typing import Any, Dict
 
 from langchain_core.messages import AIMessage
@@ -89,6 +90,24 @@ def tables_in_database(tables: list[dict], database_name: str) -> list[dict]:
         for t in tables
         if not t.get("database_name") or str(t["database_name"]).casefold() == wanted
     ]
+
+
+def _needs_query(question: str) -> bool:
+    """A catalog lookup cannot establish a count or ranking of source rows."""
+    if re.search(
+        r"\b(?:tables?|schemas?|columns?|definitions?|glossary|conversations?)\b",
+        question,
+        re.I,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:how (?:many|much)|(?:which|what|who)\b[^?]*?\b(?:most|least|fewest|highest|lowest)|"
+            r"(?:show|list|give|calculate|find)\b[^?]*?\b(?:top|bottom|total|count|average))\b",
+            question,
+            re.I,
+        )
+    )
 
 
 class ReactSQLAgent(BaseAgent):
@@ -206,6 +225,14 @@ class ReactSQLAgent(BaseAgent):
             return {"decision": "unconstructable", "path_state": path_state}
 
         if submission.db_response is None:
+            if is_local() and ctx.calculation_answers and _needs_query(ctx.question):
+                # Catalog retrieval can miss a table, particularly when its
+                # name is opaque. That cannot prove the data is absent.
+                path_state["unconstructable_explanation"] = (
+                    "I couldn't verify this calculation. No query ran against the source. "
+                    "Which tables and columns should I use?"
+                )
+                return {"decision": "unconstructable", "path_state": path_state}
             path_state["formatted_response"] = submission.response
             path_state["final_response"] = {
                 "response": submission.response,

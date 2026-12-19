@@ -88,3 +88,32 @@ def test_preview_is_bounded_and_marked_incomplete() -> None:
     assert "first 10 of 20 returned rows" in answer
     assert "count = 9" in answer
     assert "count = 10" not in answer
+
+
+@pytest.mark.parametrize(
+    "question,needs_rows",
+    [
+        ("Which products sold the most units?", True),
+        ("How many orders were paid?", True),
+        ("What is a paid order?", False),
+        ("How many columns does this table have?", False),
+    ],
+)
+def test_catalog_prose_cannot_stand_in_for_a_calculation(
+    tmp_path, monkeypatch, question, needs_rows
+):
+    submission = Submission("", "Catalog claim", "", None)
+    monkeypatch.setattr(
+        agent, "run_episode", lambda *a, **k: EpisodeResult(submission, "submitted", 1)
+    )
+    state = {
+        "initial_question": question,
+        "connectors": [SQLiteConnector("CREATE TABLE orders (id INTEGER)")],
+        "messages": [],
+        "llm": None,
+    }
+    with session.local_store(tmp_path / "db"):
+        list(pipeline.run_steps(state, pipeline.create_steps()))
+    answer = state["path_state"]["final_response"]
+    assert ("Catalog claim" in answer["response"]) is not needs_rows
+    assert ("No query ran" in answer["response"]) is needs_rows
