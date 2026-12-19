@@ -1323,8 +1323,19 @@ def process_table(
     declared_fks = ctx.get("fks", [])
     summary = read_profile_summary(table_id) if pii_columns is not None else None
     with _step(table_name, "Detecting foreign keys"):
+        from auto_ontology.semantic.local_relationships import enabled
+
+        local_options = (
+            {"use_live_samples": True}
+            if database_name and enabled(database_name)
+            else {}
+        )
         fk_suggestions = suggest_potential_foreign_keys(
-            table, ctx, columns_profiling_samples, summary=summary
+            table,
+            ctx,
+            columns_profiling_samples,
+            summary=summary,
+            **local_options,
         )
     if summary and read_profile_summary(table_id) != summary:
         # The scope, tags or snapshot changed during inference. The table

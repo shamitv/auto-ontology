@@ -427,3 +427,30 @@ def test_declared_keys_are_never_flagged_not_useful(
     result = suggest_potential_foreign_keys(table, ctx)
 
     assert result.not_useful_column_names == ["scryfall_id"]
+
+
+def test_live_profile_controls_examples_and_withheld_values() -> None:
+    cols = [
+        {"name": name, "data_type": "INTEGER", "sample_values": ["obsolete"]}
+        for name in ["ref", "private", "disabled"]
+    ]
+    with (
+        patch("auto_ontology.semantic.fk_suggester.get_llm_client"),
+        patch(
+            "auto_ontology.semantic.fk_suggester.invoke_with_structured_output",
+            return_value=None,
+        ) as invoke,
+    ):
+        suggest_potential_foreign_keys(
+            {"name": "orders"},
+            {"columns": cols},
+            {
+                "ref": {"sample_values": [19, 40], "is_unique": False},
+                "disabled": {"is_unique": True},
+            },
+            use_live_samples=True,
+        )
+    prompt = invoke.call_args.args[1][-1].content
+    assert "ref (INTEGER) [samples: 19, 40] [is_unique: false]" in prompt
+    assert "obsolete" not in prompt
+    assert cols[0]["sample_values"] == ["obsolete"]

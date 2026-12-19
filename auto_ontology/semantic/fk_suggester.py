@@ -135,6 +135,7 @@ def suggest_potential_foreign_keys(
     columns_profiling_samples: dict[str, dict[str, Any]] | None = None,
     *,
     summary: ProfileSummary | None = None,
+    use_live_samples: bool = False,
 ) -> PotentialFkResult:
     """Ask the LLM which non-PK, non-declared-FK columns may be foreign keys.
 
@@ -166,9 +167,12 @@ def suggest_potential_foreign_keys(
     def line(col: dict[str, Any]) -> str:
         if summary is not None:
             return _format_column_line(col, include_samples=False)
-        return _format_column_line(
-            col, (profiling.get(col["name"]) or {}).get("is_unique")
-        )
+        profile = profiling.get(col["name"]) or {}
+        # The catalog context predates this visit. An explicitly supplied
+        # profile is authoritative, including a withheld or disabled sample.
+        if use_live_samples:
+            col = {**col, "sample_values": profile.get("sample_values")}
+        return _format_column_line(col, profile.get("is_unique"))
 
     all_column_lines = "\n".join(line(col) for col in columns if col.get("name"))
     candidate_lines = "\n".join(line(col) for col in candidates) or "  (none)"
