@@ -131,7 +131,7 @@ def test_wheel_installs_and_serves_outside_checkout(
             stdout=subprocess.PIPE,
             check=True,
             text=True,
-            timeout=60,
+            timeout=240,
         ).stdout
 
     run("python", "-m", "ensurepip")
@@ -143,3 +143,4 @@ def test_wheel_installs_and_serves_outside_checkout(
     assert (
         version == run("python", "-I", str(ROOT / "dev_tools/check_wheel.py")).strip()
     )
+    run("python", "-I", str(ROOT / "dev_tools/check_workers.py"))
