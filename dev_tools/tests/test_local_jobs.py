@@ -130,3 +130,30 @@ def test_duplicate_sources_cannot_claim_one_catalog(tmp_path: Path):
         )
         assert list(jobs.jobs) == ["music"]
         assert _runtime.source_for("music") and not _runtime.source_for("db")
+
+
+def test_chat_stays_available_while_another_source_warms(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    config = settings(tmp_path, "sqlite:///music.sqlite", "sqlite:///sales.sqlite")
+    with open_storage(tmp_path), closing(Coordinator(config)) as jobs:
+        jobs.load()
+        jobs._validated = jobs.models
+        music, sales = jobs.jobs.values()
+        music.stage = sales.stage = "complete"
+        current, replacement = Mock(failed=False), Mock(failed=False)
+        current.spec.sources = (music.source,)
+        current.available = {"music"}
+        replacement.spec.sources = (music.source, sales.source)
+        replacement.available = set()
+        jobs.pool = current
+        monkeypatch.setattr(_jobs, "ChatPool", Mock(return_value=replacement))
+        jobs._refresh_chat(replacement.spec.sources)
+        assert jobs.chat("music") is current
+        assert jobs.status()["sources"]["sales"] == "starting chat"
+        current.shutdown.assert_not_called()
+        replacement.available = {"music", "sales"}
+        jobs._refresh_chat(replacement.spec.sources)
+        current.shutdown.assert_called_once_with(drain=True)
+        assert jobs.chat("sales") is replacement

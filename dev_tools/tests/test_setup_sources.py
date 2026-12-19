@@ -52,6 +52,8 @@ def test_files(tmp_path: Path, kind: str):
             client.get("/api/semantic-compilation/status").json()["sources"]["demo"]
             == "pending ingestion"
         )
+        duplicate = dict(data, database="DEMO")
+        assert client.post(URL, json={"connection": duplicate}).status_code == 409
         data["table_allow_regex"] = "["
         assert client.put(URL + "/demo", json={"connection": data}).status_code == 422
         assert _secrets.read("source:demo")[1]["table_allow_regex"] == "artist"

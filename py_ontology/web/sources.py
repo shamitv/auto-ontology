@@ -84,8 +84,15 @@ def _check(request: Request, data: dict[str, Any], name: str | None):
     if name is not None and database != name:
         raise HTTPException(422, "Cannot change a connection's identity")
     current = next(
-        (r for r in connections.list_connections() if r["database"] == database), None
+        (
+            r
+            for r in connections.list_connections()
+            if r["database"].casefold() == database.casefold()
+        ),
+        None,
     )
+    if current and current["database"] != database:
+        raise HTTPException(409, "A connection already uses this name")
     if current and name is None:
         raise HTTPException(409, "Connection already exists")
     if not current and name is not None:

@@ -143,6 +143,7 @@ class Coordinator(IntervalScheduler):
         self.missing: list[str] = []
         self.compile_enabled = False
         self.pool: ChatPool | None = None
+        self._next_pool: ChatPool | None = None
         self._draining: list[ChatPool] = []
 
     def _sources(self) -> Iterator[Source]:
@@ -249,6 +250,9 @@ class Coordinator(IntervalScheduler):
             job.error = "index incomplete"
 
     def _clear_pool(self) -> None:
+        if self._next_pool:
+            self._next_pool.shutdown()
+            self._next_pool = None
         if self.pool:
             self.pool.shutdown()
             self.pool = None
@@ -389,16 +393,34 @@ class Coordinator(IntervalScheduler):
                 if j.stage == "complete" and not j.error
             )
             self._draining = [p for p in self._draining if p.busy()]
-            if self.pool and self.pool.spec.sources != ready:
+            self._refresh_chat(ready)
+
+    def _refresh_chat(self, ready: tuple[Source, ...]) -> None:
+        # Keep answering on the previous set while additional sources warm up.
+        # A removed source, in contrast, must stop taking new questions now.
+        if self._next_pool and self._next_pool.spec.sources != ready:
+            self._next_pool.shutdown()
+            self._next_pool = None
+        if self.pool and any(s not in ready for s in self.pool.spec.sources):
+            self.pool.shutdown(drain=True)
+            self._draining.append(self.pool)
+            self.pool = None
+        if not ready:
+            return
+        if self.pool:
+            self.pool.poll()
+            if self.pool.spec.sources == ready:
+                return
+        if not self._next_pool:
+            self._next_pool = ChatPool(
+                _worker.Snapshot(self._settings.data_dir, self.models, ready)
+            )
+        self._next_pool.poll()
+        if self._next_pool.available or not self.pool or not self.pool.available:
+            if self.pool:
                 self.pool.shutdown(drain=True)
                 self._draining.append(self.pool)
-                self.pool = None
-            if ready:
-                if not self.pool:
-                    self.pool = ChatPool(
-                        _worker.Snapshot(self._settings.data_dir, self.models, ready)
-                    )
-                self.pool.poll()
+            self.pool, self._next_pool = self._next_pool, None
 
     def _state(self, job: Job) -> str:
         if self._probe_error:
@@ -410,6 +432,10 @@ class Coordinator(IntervalScheduler):
         if job.process:
             return job.stage
         if job.stage == "complete":
+            if self.pool and job.source not in self.pool.spec.sources:
+                if self._next_pool and self._next_pool.failed:
+                    return "worker failed"
+                return "starting chat"
             if self.pool and self.pool.failed:
                 return "worker failed"
             if self.pool and self.pool.available:
@@ -447,7 +473,14 @@ class Coordinator(IntervalScheduler):
             )
 
     def readiness(self) -> dict[str, Any]:
-        status = self.status()
+        # The control socket is polled from Uvicorn's event loop. A settings
+        # change may be waiting for child processes to exit under this lock.
+        if not self._lock.acquire(blocking=False):
+            return {"waiting": "source status update"}
+        try:
+            status = self.status()
+        finally:
+            self._lock.release()
         if status["queryable"]:
             return {"ready": True}
         if status["missing"]:

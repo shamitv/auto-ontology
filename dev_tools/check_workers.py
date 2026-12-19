@@ -236,7 +236,7 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         try:
             service.wait_until_queryable(timeout=0)
         except TimeoutError as error:
-            assert "music" in str(error)
+            assert "music" in str(error) or "source status update" in str(error)
         else:
             raise AssertionError("A fresh catalog was unexpectedly ready")
         service.wait_until_queryable(timeout=90)
