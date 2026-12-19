@@ -190,6 +190,33 @@ def test_preserve_existing_links(local) -> None:
     assert not store().query_read(select(reviews.queue))
 
 
+def test_upgrade_preserves_previous_links_and_does_not_enroll_source(
+    tmp_path: Path,
+) -> None:
+    from auto_ontology.dal import local_migrations, session
+    from auto_ontology.semantic import local_relationships
+
+    edges = s.column__semantic_fk
+    with session.local_store(tmp_path / "ontology.sqlite3") as engine:
+        local_migrations.upgrade(engine, "local_006_settings")
+        _seed()
+        store().query_write(
+            edges.insert().values(
+                column_id="orders",
+                attribute_id="people",
+                method="meaning_judged",
+                use_in_join_paths=False,
+                rationale="Existing decision",
+            )
+        )
+        before = store().query_read(select(edges))
+    with open_storage(tmp_path):
+        local_relationships.register_new_source("shop")
+        assert not local_relationships.enabled("shop")
+        assert not reviews.list_reviews("shop")
+        assert store().query_read(select(edges)) == before
+
+
 def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import sqlite3
     from contextlib import closing
