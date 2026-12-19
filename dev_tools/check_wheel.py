@@ -5,6 +5,7 @@
 
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -133,6 +134,29 @@ def _check_reindex(directory: Path) -> None:
     )
 
 
+def check_restore(instance: Path) -> None:
+    """Start an earlier install's private store and verify its original data."""
+    with py_ontology.OntologyService(
+        data_dir=instance,
+        port=0,
+        admin_email="owner@example.org",
+        admin_password="private-password",
+    ) as service:
+        with httpx.Client(base_url=service.url, trust_env=False) as client:
+            client.post(
+                "/api/auth/sign-in/email",
+                json={"email": "owner@example.org", "password": "private-password"},
+            ).raise_for_status()
+    with closing(sqlite3.connect(instance / "ontology.sqlite3")) as db:
+        assert db.execute(
+            "SELECT value FROM app_configuration WHERE key='probe'"
+        ).fetchone() == ("kept",)
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (
+            local_migrations.head(),
+        )
+
+
 def main() -> None:
     assert Path(py_ontology.__file__).resolve().is_relative_to(sys.prefix)
     assert py_ontology.__version__ == version("py-ontology")
@@ -249,6 +273,17 @@ def main() -> None:
             ).fetchone() == ("kept",)
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert len(list((Path(directory) / "backups").glob("*.sqlite3"))) == 1
+        if len(sys.argv) > 1:
+            handoff = Path(sys.argv[1])
+            if handoff.exists():
+                check_restore(handoff)
+                recovered = Path(directory) / "recovered"
+                recovered.mkdir(mode=0o700)
+                (backup,) = (handoff / "backups").glob("*.sqlite3")
+                shutil.copy2(backup, recovered / "ontology.sqlite3")
+                check_restore(recovered)
+            else:
+                shutil.copytree(directory, handoff)
         _check_reindex(Path(directory))
     print(f"py-ontology {py_ontology.__version__}")
 
