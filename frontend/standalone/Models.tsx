@@ -18,8 +18,74 @@ import {
 	type Models as ModelSettings,
 } from './useModels';
 
+const isDeepSeek = (url: string) =>
+	URL.canParse(url) && new URL(url).origin === 'https://api.deepseek.com';
+
+const ReviewerSettings = ({
+	value,
+	separate,
+	pending,
+	onChange,
+}: {
+	value: Masked;
+	separate: boolean;
+	pending: boolean;
+	onChange: (separate: boolean) => void;
+}) => (
+	<div className="mb-4 space-y-3 text-sm">
+		<p className="break-words">
+			{value.model ? (
+				<>
+					{value.enabled ? 'Active reviewer' : 'Generating model'} ·{' '}
+					<strong>{value.model}</strong> · {value.endpoint}
+					{isDeepSeek(value.endpoint) && ' · Thinking ' + (value.thinking ?? 'enabled')}
+				</>
+			) : (
+				'Set up the reasoning model to start reviewing queries.'
+			)}
+		</p>
+		<p className="text-secondary">
+			Each SQL proposal gets a fresh review call. The reviewer receives the question, SQL,
+			query purpose, catalog descriptions, approved relationships and column profiles. The
+			prompt excludes credentials and raw result rows. Review adds time and may incur API
+			charges.
+		</p>
+		{!value.managed && (
+			<fieldset disabled={pending} className="flex flex-wrap gap-x-6 gap-y-2">
+				<legend className="sr-only">Reviewer selection</legend>
+				<label className="flex items-center gap-2">
+					<input
+						type="radio"
+						name="reviewer"
+						checked={!separate}
+						onChange={() => onChange(false)}
+					/>
+					Use generating model
+				</label>
+				<label className="flex items-center gap-2">
+					<input
+						type="radio"
+						name="reviewer"
+						checked={separate}
+						onChange={() => onChange(true)}
+					/>
+					Use separate reviewer
+				</label>
+			</fieldset>
+		)}
+		{!separate && (
+			<p className="text-secondary">
+				{value.enabled && 'Save removes the separate reviewer and its saved key. '}
+				Review follows the model that generates each query, including its endpoint and
+				thinking mode.
+			</p>
+		)}
+	</div>
+);
+
 const ModelForm = ({ role, revision, value }: { role: Role; revision: number; value: Masked }) => {
 	const cache = useQueryClient();
+	const reviewer = role === 'reviewer';
 	const [enabled, setEnabled] = useState(
 		value.enabled || role === 'reasoning' || role === 'embedding',
 	);
@@ -27,12 +93,13 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 	const [error, setError] = useState('');
 	const [notice, setNotice] = useState('');
 	const [clear, setClear] = useState(false);
-	const [url, setUrl] = useState(value.endpoint);
+	// Inherited settings describe the active generator. A separate reviewer
+	// starts with its own endpoint and credentials.
+	const inherited = reviewer && !value.enabled;
+	const [url, setUrl] = useState(inherited ? '' : value.endpoint);
 	const keep = value.has_key && value.endpoint === url && value.enabled;
 	const deepSeek =
-		(role === 'reasoning' || role === 'non_reasoning') &&
-		URL.canParse(url) &&
-		new URL(url).origin === 'https://api.deepseek.com';
+		(role === 'reasoning' || role === 'non_reasoning' || reviewer) && isDeepSeek(url);
 	const removeKey = clear && keep && !deepSeek;
 	return (
 		<form
@@ -48,15 +115,18 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 				const data = new FormData(form);
 				const test =
 					(event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'test';
-				const candidate = {
-					role,
-					revision,
-					enabled,
-					endpoint: url,
-					model: data.get('model') || '',
-					api_key: removeKey ? '' : data.get('api_key') || undefined,
-					thinking: deepSeek ? data.get('thinking') : undefined,
-				};
+				const candidate =
+					reviewer && !enabled
+						? { role, revision, enabled }
+						: {
+								role,
+								revision,
+								enabled,
+								endpoint: url,
+								model: data.get('model') || '',
+								api_key: removeKey ? '' : data.get('api_key') || undefined,
+								thinking: deepSeek ? data.get('thinking') : undefined,
+							};
 				setPending(true);
 				setError('');
 				setNotice('');
@@ -72,6 +142,7 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 					cache.setQueryData(key, result);
 					void cache.invalidateQueries({ queryKey: ['setup-status'] });
 					form.querySelector<HTMLInputElement>('[name=api_key]')!.value = '';
+					if (reviewer) setUrl(enabled ? result.roles.reviewer.endpoint : '');
 					setClear(false);
 					setNotice('Settings saved.');
 				} else
@@ -86,6 +157,8 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 				<h2 className="font-semibold">{labels[role]}</h2>
 				{value.managed ? (
 					<span className="text-sm text-secondary">Managed at startup</span>
+				) : reviewer ? (
+					<span className="text-xs text-secondary">Always on</span>
 				) : role === 'non_reasoning' || role === 'rerank' ? (
 					<label className="flex items-center gap-2 text-sm">
 						<input
@@ -100,7 +173,15 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 					<span className="text-xs text-secondary">Required</span>
 				)}
 			</div>
-			{!enabled && (
+			{reviewer && (
+				<ReviewerSettings
+					value={value}
+					separate={enabled}
+					pending={pending}
+					onChange={setEnabled}
+				/>
+			)}
+			{!reviewer && !enabled && (
 				<p className="mb-4 text-sm text-secondary">
 					{role === 'non_reasoning'
 						? 'Uses the reasoning model.'
@@ -108,6 +189,7 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 				</p>
 			)}
 			<fieldset
+				key={inherited ? 'inherited' : 'configured'}
 				disabled={pending || value.managed || !enabled}
 				hidden={!enabled}
 				className="grid gap-4 text-sm md:grid-cols-2"
@@ -134,13 +216,14 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 						className={field}
 						name="model"
 						required
-						defaultValue={value.model}
+						defaultValue={inherited ? '' : value.model}
 						placeholder={deepSeek ? 'deepseek-flash' : undefined}
 					/>
 				</label>
 				<label>
 					API key{deepSeek ? '' : ' (optional)'}
 					<input
+						key={url}
 						disabled={removeKey}
 						autoComplete="new-password"
 						className={field}
@@ -157,7 +240,7 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 							<select
 								className={field}
 								name="thinking"
-								defaultValue={value.thinking ?? 'enabled'}
+								defaultValue={inherited ? 'enabled' : (value.thinking ?? 'enabled')}
 							>
 								<option value="enabled">Enabled</option>
 								<option value="disabled">Disabled</option>
@@ -188,7 +271,11 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 					>
 						Test
 					</button>
-					<button disabled={pending} className={action} value="save">
+					<button
+						disabled={pending || (inherited && !enabled)}
+						className={action}
+						value="save"
+					>
 						Save
 					</button>
 					<span className="text-sm text-secondary" role="status">

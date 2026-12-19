@@ -6,6 +6,7 @@ import { requests } from '@/api/requests';
 
 export const labels = {
 	reasoning: 'Reasoning',
+	reviewer: 'SQL reviewer',
 	embedding: 'Embeddings',
 	non_reasoning: 'Non-reasoning',
 	rerank: 'Reranking',
