@@ -183,6 +183,62 @@ def test_minority_and_direction_across_three_links(tmp_path: Path) -> None:
         assert dist["linked_examples_for_label"]["degraded"] == [example]
         assert dict(dist["distinct_records_by_category"]) == {"AA": n, "degraded": 1}
     assert data["reading"]["evidence"]["T"]["key_pair"]["distinct_pairs"] == 3
+    assert "bridge_peer" not in json.dumps(data["reading"])
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["valid", "null", "extra", "self", "same_parent", "ambiguous", "failed_peer"],
+)
+def test_bridge_peers_require_independent_complete_bindings(
+    tmp_path: Path, case: str
+) -> None:
+    from py_ontology.documentation.evidence import collect
+
+    path = tmp_path / "assignments.sqlite"
+    fields = {
+        "assignment": ["crew_ref", "zone_ref"],
+        "crew": ["number"],
+        "zone": ["code"],
+    }
+    links = [
+        ("assignment", "crew_ref", "crew", "number"),
+        ("assignment", "zone_ref", "zone", "code"),
+    ]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE crew(number);
+            CREATE TABLE zone(code);
+            CREATE TABLE assignment(crew_ref,zone_ref);
+            INSERT INTO crew VALUES ('east'), ('west');
+            INSERT INTO zone SELECT number FROM crew;
+            INSERT INTO assignment VALUES ('east','west'), ('west','west');
+        """)
+        if case == "null":
+            db.execute("INSERT INTO assignment VALUES ('east',NULL)")
+        elif case == "extra":
+            db.execute("ALTER TABLE assignment ADD COLUMN duration")
+            fields["assignment"].append("duration")
+        elif case == "self":
+            links[1] = ("assignment", "zone_ref", "assignment", "crew_ref")
+        elif case == "same_parent":
+            links[1] = ("assignment", "zone_ref", "crew", "number")
+        elif case == "ambiguous":
+            links.append(("assignment", "crew_ref", "zone", "code"))
+        elif case == "failed_peer":
+            db.execute("DELETE FROM zone WHERE code='west'")
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        result = collect(db, fields, links)
+    if case != "valid":
+        assert "bridge_peer" not in json.dumps(result)
+        return
+    for label, parent, peer in (
+        ("L0", "crew", dict(parent="zone", reference="zone_ref", target="code")),
+        ("L1", "zone", dict(parent="crew", reference="crew_ref", target="number")),
+    ):
+        for name in ("assignment", parent):
+            assert result[name]["evidence"][label]["bridge_peer"] == peer
+    assert "west" not in json.dumps(result)
 
 
 @pytest.mark.parametrize("invalid", ["orphan", "duplicate", "missing"])

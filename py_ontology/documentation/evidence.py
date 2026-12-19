@@ -239,27 +239,42 @@ def collect(
             table.omit("relationship budget")
         return {name: t.packet for name, t in data.items()}
     edges = []
+    outgoing = Counter()
     for i, link in enumerate(sorted(set(links))):
         if is_cancelled():
             raise InterruptedError("Documentation cancelled")
+        # A competing binding is still ambiguous if its recheck failed.
+        outgoing[link[0]] += 1
         edge = _edge(data, f"L{i}", link)
         if edge:
             edges.append(edge)
     for name, table in data.items():
         child_keys = {e.binding[1]: e for e in edges if e.binding[0] == name}
-        if len(child_keys) == 2:
+        if outgoing[name] == 2 and len(child_keys) == 2:
             a, b = child_keys.values()
             complete = [
                 (x, y)
                 for x, y in zip(a.parents, b.parents, strict=True)
                 if x is not None and y is not None
             ]
-            table.facts["T"]["key_pair"] = dict(
+            pair = dict(
                 via=[a.label, b.label],
                 complete_rows=len(complete),
                 distinct_pairs=len(set(complete)),
                 other_fields=sorted(set(tables[name]) - set(child_keys)),
             )
+            table.facts["T"]["key_pair"] = pair
+            if (
+                not pair["other_fields"]
+                and pair["distinct_pairs"] == len(complete) == len(a.parents)
+                and len({name, a.binding[2], b.binding[2]}) == 3
+            ):
+                # Each link record is shared by the bridge and its parent.
+                for edge, peer in ((a, b), (b, a)):
+                    _, reference, parent, target = peer.binding
+                    table.facts[edge.label]["bridge_peer"] = dict(
+                        parent=parent, reference=reference, target=target
+                    )
     _distributions(data, edges)
     add_checks(data, edges)
     return {name: t.packet for name, t in data.items()}
