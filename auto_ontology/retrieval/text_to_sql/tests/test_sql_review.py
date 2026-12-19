@@ -173,6 +173,8 @@ def test_batch_of_diagnostics_gets_two_correction_turns(
     assert result.submission.sql == _QUERY
     assert review.call_count == 4 and ctx.review.corrections == 2
     assert ctx.connectors[0].executed == [_QUERY]
+    assert "run_sql" in model.bound_tool_names[1]
+    assert model.bound_tool_names[2] == ["submit"]
 
 
 def test_invalid_final_correction_cannot_buy_an_extra_attempt(
@@ -246,6 +248,36 @@ def test_review_does_not_share_reasoning_between_probe_and_answer(checked):
             "catalog",
             "observations",
         }
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT COUNT(*), COUNT(DISTINCT owner), SUM(n) AS s, MAX(price) FROM b",
+        "SELECT * FROM c LIMIT 5",
+    ],
+)
+def test_profiles_get_fresh_unit_checks_on_submission(checked, sql):
+    ctx, review = checked
+    review.side_effect = [_OK, _NO]
+    run_sql.run_sql(ctx, sql)
+    assert not loop.submit(ctx, sql)[1]
+    assert ctx.connectors[0].executed == [sql]
+    probe, final = [args.args[1][0].content for args in review.call_args_list]
+    assert probe == sql_review._PROFILE and final == sql_review._FINAL
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT owner, SUM(n) FROM b GROUP BY owner LIMIT 5",
+        "SELECT COUNT(*), SUM(n) FROM b JOIN a ON a.x = b.owner",
+        "SELECT SUM(n) FROM b",
+        "SELECT * FROM (SELECT owner FROM b) s LIMIT 5",
+    ],
+)
+def test_business_calculation_is_not_a_simple_profile(sql):
+    assert not sql_review._is_profile(parse_one(sql))
 
 
 def test_keys_and_independent_children_are_evidence() -> None:

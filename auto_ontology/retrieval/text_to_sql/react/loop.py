@@ -844,7 +844,9 @@ def run_episode(
     out_of_queries = False
 
     while True:
-        last_turn = calls >= budget
+        # Reserve the final correction for a reviewed answer. Exploratory
+        # tool calls must not spend it before the model can submit.
+        last_turn = calls >= budget or bool(ctx.review and ctx.review.last_correction)
         if writes_sql and not out_of_queries and not _can_run_queries(ctx):
             out_of_queries = True
             no_queries_left = prompts.no_queries_left_for()
@@ -944,7 +946,7 @@ def run_episode(
             else:
                 if calls >= budget:
                     answered_over_budget = True
-                ctx.last_answer_attempt = calls >= budget
+                ctx.last_answer_attempt = last_turn or calls >= budget
                 made.add(key)
                 calls += 1
                 follow_ups = ctx.follow_ups

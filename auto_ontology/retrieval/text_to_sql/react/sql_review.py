@@ -101,6 +101,46 @@ will check the answer before it reaches the user."""
     + _FORMAT
 )
 
+_PROFILE = (
+    _BOUNDARY
+    + """
+Review an intermediate diagnostic that profiles a single source. The analyst
+is discovering what the fields mean. The user question gives background.
+Check whether the SQL can inspect the source or measure its distribution.
+
+Accept samples and descriptive statistics on candidate fields, including
+minima, maxima, counts, distinct counts and sums. It is useful to discover
+that a candidate is a flag, a constant, a key or an amount. Profiling it
+does not propose using it as the answer. Descriptions inferred from samples
+can be wrong. Do not reject a sample based on a guessed description.
+Only request revision for a concrete problem with the inspection itself
+such as an invalid expression or a misleading comparison. Do not recommend
+a business measure, grouping or join. A separate review will check the
+complete answer."""
+    + _FORMAT
+)
+
+
+def _is_profile(statement: exp.Expression) -> bool:
+    """Recognize simple samples and multi-statistic inspections before review."""
+    if (
+        not isinstance(statement, exp.Select)
+        or statement.args.get("group")
+        or statement.find(exp.Join, exp.Subquery, exp.With, exp.Window)
+        or not statement.find(exp.Table)
+    ):
+        return False
+    outputs = statement.expressions
+    if not statement.find(exp.AggFunc):
+        return bool(statement.args.get("limit"))
+    return len(outputs) > 1 and all(
+        isinstance(
+            item.unalias().unnest(), (exp.Count, exp.Sum, exp.Min, exp.Max, exp.Avg)
+        )
+        for item in outputs
+    )
+
+
 _FINAL = (
     _BOUNDARY
     + """
@@ -206,6 +246,10 @@ class Review:
     stopped: bool = False
     message: str = ""
 
+    @property
+    def last_correction(self) -> bool:
+        return self.corrections >= _MAX_CORRECTIONS
+
     def retrieve(self, ctx: ToolContext, tables: list[dict]) -> dict[str, str]:
         """Refresh evidence for new search hits, including a later component."""
         sources = {t.get("database_name") for t in tables}
@@ -287,9 +331,7 @@ class Review:
         # The model can batch diagnostics. It sees all of their feedback at
         # once and has no opportunity to correct anything between those calls.
         new_feedback = self.turn is None or self.feedback_turn != self.turn
-        if ctx.last_answer_attempt or (
-            new_feedback and self.corrections >= _MAX_CORRECTIONS
-        ):
+        if ctx.last_answer_attempt or (new_feedback and self.last_correction):
             self.stopped = True
             return message
         if new_feedback:
@@ -311,6 +353,14 @@ class Review:
             if self.client is None:
                 self.client = get_sql_reviewer_client(self.generator)
             catalog, observations = self._evidence(ctx, connector, statement)
+            system = _FINAL if final else _DIAGNOSTIC
+            if not final and _is_profile(statement):
+                # A unit warning intended for the final answer can prevent
+                # the analyst from checking which unit a column represents.
+                system = _PROFILE
+                observations = [
+                    "Single-table data profile. No business measure has been selected."
+                ]
             payload = dict(
                 question=ctx.question,
                 purpose="final" if final else "exploration",
@@ -322,7 +372,7 @@ class Review:
             result = safe_invoke_with_structured_output(
                 self.client,
                 [
-                    SystemMessage(content=_FINAL if final else _DIAGNOSTIC),
+                    SystemMessage(content=system),
                     HumanMessage(content=json.dumps(payload, ensure_ascii=False)),
                 ],
                 Verdict,
