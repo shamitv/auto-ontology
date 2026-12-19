@@ -55,8 +55,8 @@ columns and warns about independent detail tables joined to a common parent.
 Checks of samples and column distributions have their own review instructions.
 The model gets up to two correction turns across the question. The second
 turn is reserved for an answer. If the problem remains, the application
-withholds the answer and asks for
-clarification. A failed review blocks the result.
+withholds the answer and asks for clarification. A failed review blocks
+the result.
 
 The [reviewer settings](../py-ontology/local-api.md#choose-an-sql-reviewer)
 default to the generating model and thinking mode. The browser test used a
@@ -105,10 +105,18 @@ Clarifications counted as unanswered.
 5. A separate check on in-memory copies doubled every quantity and
    recalculated the corresponding bill totals. The fourth build got every
    original question right, but two queries failed this check. Qwen counted
-   rows for units. Flash off summed prices for spending. The next build
+   rows for units. Flash off summed prices for spending. Build `a79cd947`
    added evidence about values that match a field on a referenced parent
    across every detail row. For ambiguous counts, the reviewer classifies
    the requested measure before assessing the proposed calculation.
+6. Build `a79cd947` passed all nine arithmetic checks. Qwen asked for
+   clarification on genre counts after several rejected tool calls. Its
+   final query repeated a blocked proposal and never reached final review.
+   The recorded digests cannot establish the exact error. A separate
+   regression test reproduced a retry problem. The loop treated a blocked
+   query as a completed call even after retrieval brought the missing
+   table into view. The fix allows a fresh check and repeats exact visible
+   identifiers when a name is invalid.
 
 ### Isolated reviewer checks
 
@@ -122,3 +130,44 @@ incomplete final answer. After adding the profile instructions, all six
 replayed field inspections passed. One resubmitted as a final answer was
 rejected. These calls used the corresponding generator settings and
 disposable catalogs. They are separate from the chat scores.
+
+### What the additional arithmetic check tests
+
+The independent scorer copied both sources into memory and doubled all
+2,240 quantities. It adjusted all 412 bill totals and verified that each
+matched its recalculated line amounts. The scorer ran the saved SQL again
+without model calls. Spending and units should double, and the number of
+individual lines should stay the same. This tests the returned formulas
+on changed inputs. It does not test fresh SQL generation on a new source.
+
+On the fourth build, Flash off still reported 49.62 for the highest-spending
+customer after the reference total rose to 99.24. Qwen still returned five
+units after the reference rose to ten. On the fifth build, Flash off first
+proposed the same simple price sum. The reviewer flagged the matching
+parent field and the generator multiplied unit price by quantity. The
+revised query returned 99.24, 95.24 and 93.24 on the changed data.
+
+In the same run, Qwen received feedback on two exploratory queries
+together. Its first final query used `COUNT(*)` for units sold. The
+reviewer identified an additive quantity and rejected the row count.
+The corrected query summed the quantity field. All three configurations
+returned five units for The Trooper on the original data and ten on the
+in-memory copy. They preserved the counts of 494 and 304 for the two
+billing countries. All nine checks passed.
+
+## Scope and limits
+
+- The bounded profiles examine at most 20,000 rows per table. When the
+  limit is exceeded the check withholds full-table claims. An equal value
+  on a parent record suggests a possible rate. It does not establish a
+  business definition. This comparison uses declared or manually approved
+  references. Links inferred automatically lack the provenance needed for
+  this extra check.
+- The tests used one public dataset and a rolling model alias. Empty chat
+  histories rule out reuse of earlier local answers. The data itself may
+  be recognizable to a model. Model outputs can change between runs.
+- Only the second check changed quantities, and every quantity changed
+  by the same factor. The [synthetic SQL tests](../../../auto_ontology/retrieval/text_to_sql/tests/test_sql_review.py)
+  also use unequal quantities and repeated display labels. The
+  [profile tests](../../../auto_ontology/retrieval/text_to_sql/tests/test_review_catalog.py)
+  cover hidden columns, duplicate keys, missing values and partial scans.
