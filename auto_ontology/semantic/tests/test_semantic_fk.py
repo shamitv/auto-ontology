@@ -2135,3 +2135,18 @@ def test_an_inferred_fk_whose_join_returned_rows_records_it() -> None:
             method="value_confirmed", containment=0.9, join_verified=True
         ),
     )
+
+
+def test_local_lookup_error_cannot_succeed_with_no_relationships() -> None:
+    from auto_ontology.semantic.local_relationships import RelationshipDiscoveryError
+
+    def fail(*args: object, **kwargs: object) -> str:
+        raise ValueError("Unsupported metadata filter")
+
+    with (
+        patch.object(semantic_fk.session, "is_local", return_value=True),
+        pytest.raises(
+            RelationshipDiscoveryError, match="Relationship discovery failed"
+        ),
+    ):
+        _run_inferred_resolution(join_ok=True, resolve=fail)

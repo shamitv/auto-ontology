@@ -81,6 +81,8 @@ from auto_ontology.dal.attributes import (
 )
 from auto_ontology.dal.datasources import store_column_distinct_values
 from auto_ontology.dal.pii import pii_tagged_column_ids
+from auto_ontology.dal import session
+from auto_ontology.semantic import local_relationships
 from auto_ontology.connectors.db_errors import is_infrastructure_error
 from auto_ontology.dal.term_families import fetch_table_families
 from auto_ontology.infra.feature_flags import is_flag_enabled
@@ -366,7 +368,11 @@ def _resolve_semantic_fks(
                     attr_id,
                 )
                 return True
-        except Exception:
+        except Exception as exc:
+            if session.is_local():
+                raise local_relationships.RelationshipDiscoveryError(
+                    "Relationship discovery failed"
+                ) from exc
             logger.exception(
                 "resolve_semantic_fks [llm]: unexpected error for column %s",
                 col.get("id"),

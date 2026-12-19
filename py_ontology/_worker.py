@@ -84,6 +84,12 @@ def pipeline(spec: Snapshot, stage: str, notify: Callable[[str], None]) -> None:
         (source,) = sources
         name = source.database_name
         if stage == "ingestion":
+            if source.dialect == "sqlite":
+                from auto_ontology.semantic.local_relationships import (
+                    register_new_source,
+                )
+
+                register_new_source(name)
             run_ingest(source)
             from auto_ontology.infra.feature_flags import is_flag_enabled
 
@@ -109,10 +115,14 @@ def pipeline(spec: Snapshot, stage: str, notify: Callable[[str], None]) -> None:
 
 def run(spec: Snapshot, stage: str, output: Connection) -> None:
     isolate()
+    from auto_ontology.semantic.local_relationships import RelationshipDiscoveryError
+
     with output:
         try:
             pipeline(spec, stage, output.send)
             output.send("complete")
+        except RelationshipDiscoveryError:
+            output.send("relationship discovery failed")
         except ImportError:
             output.send("driver unavailable")
         except Exception:

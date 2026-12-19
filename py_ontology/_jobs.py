@@ -98,7 +98,11 @@ class Job:
                 update = self.pipe.recv()
             except EOFError:
                 break
-            if update in {"failed", "driver unavailable"}:
+            if update in {
+                "failed",
+                "driver unavailable",
+                "relationship discovery failed",
+            }:
                 self.error = self.stage + " failed" if update == "failed" else update
                 self.stop()
                 return

@@ -27,6 +27,7 @@ from auto_ontology.server.responses import (
     StatusResponse,
 )
 from py_ontology.web.settings import save
+from auto_ontology.semantic import local_relationships
 from py_ontology._jobs import changing, PREFIX
 
 router = APIRouter()
@@ -130,6 +131,8 @@ def _put(
     database = row["database"]
     with changing(request), write_transaction():
         _secrets.save("source:" + database, row, revision)
+        if name is None and row["type"] == "sqlite":
+            local_relationships.register_new_source(database)
         connections.insert_connection(
             database_name=database,
             connection=json.dumps({"database": database, "type": row["type"]}),
@@ -161,6 +164,7 @@ def remove(database_name: str, request: Request) -> dict[str, Any]:
     with changing(request), write_transaction():
         _secrets.remove("source:" + database_name)
         reset.delete_all_data(database_name)
+        local_relationships.unregister(database_name)
         config = application.configurations
         store().query_write(
             config.delete().where(
