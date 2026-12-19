@@ -391,6 +391,8 @@ def check_query(
     ctx: ToolContext, connector: SQLDatabase, sql: str, *, final: bool = False
 ) -> CheckResult:
     """:func:`check_sql` against *connector*'s catalog, then against what is in view."""
+    if not ctx.calculation_answers:
+        return CheckResult(["Calculations are disabled for this question."])
     catalog = catalog_for(ctx, connector)
     dialect = getattr(connector, "dialect", None)
     if ctx.review or (dialect == "postgres" and integration.enabled()):

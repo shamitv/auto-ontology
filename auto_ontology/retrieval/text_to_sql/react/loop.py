@@ -912,6 +912,9 @@ def run_episode(
             continue
         nudges = 0
         answered_over_budget = False
+        proposed_answer = False
+        if ctx.review:
+            ctx.review.turn = calls
 
         for call in tool_calls:
             name = call.get("name") or ""
@@ -924,7 +927,13 @@ def run_episode(
             key = _call_key(name, args)
             answer: Submission | Prediction | None
             answers = prompts.is_answer(name, args)
-            if calls >= budget and (not answers or answered_over_budget):
+            if ctx.review and proposed_answer and answers:
+                calls += 1
+                observation, answer = (
+                    "Read the feedback before proposing another answer.",
+                    None,
+                )
+            elif calls >= budget and (not answers or answered_over_budget):
                 # Past the budget a reply gets one answer attempt; each attempt
                 # can run SQL, so further ones in the same reply are refused.
                 observation, answer = (prompts.out_of_calls_for(mode), None)
@@ -943,6 +952,23 @@ def run_episode(
                 calls += 1
                 follow_ups = ctx.follow_ups
                 observation, answer = _dispatch(ctx, name, args, offered)
+                if (
+                    ctx.review
+                    and answers
+                    and args.get("sql")
+                    and ctx.follow_ups == follow_ups
+                ):
+                    proposed_answer = True
+                    # A failed final proposal also uses a correction when it
+                    # failed before review or during execution. Keep the
+                    # specific diagnostic the check already returned.
+                    if (
+                        answer is None
+                        and not ctx.review.stopped
+                        and ctx.review.feedback_turn != ctx.review.turn
+                        and not ctx.join_issue
+                    ):
+                        ctx.review.refuse(ctx, observation)
                 if ctx.follow_ups != follow_ups:
                     # The draft answered the question before; submitted for
                     # the follow-up when the budget ends, it would be wrong.

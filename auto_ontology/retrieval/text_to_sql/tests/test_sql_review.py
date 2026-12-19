@@ -32,9 +32,11 @@ INSERT INTO c VALUES (4, 10), (4,11), (9,11);
 _COLUMNS = {"a": ["x", "label"], "b": ["owner", "price", "n"], "c": ["owner", "tag"]}
 _QUERY = "SELECT label, SUM(b.n) AS units FROM b JOIN a ON b.owner=a.x GROUP BY a.x,a.label ORDER BY units DESC"
 _WRONG = "SELECT label, SUM(b.price) AS units FROM b JOIN a ON b.owner=a.x GROUP BY a.x,a.label"
-_OK = sql_review.Verdict(verdict="accept", feedback="")
+_OK = sql_review.Verdict(verdict="accept", concern="none", feedback="")
 _NO = sql_review.Verdict(
-    verdict="revise", feedback="The column is a price. Use b.n for the quantity."
+    verdict="revise",
+    concern="measure",
+    feedback="The column is a price. Use b.n for the quantity.",
 )
 
 
@@ -134,6 +136,70 @@ def test_review_cannot_grant_access(checked: tuple[ToolContext, Mock]) -> None:
     for sql in ("DROP TABLE b", _QUERY, "SELECT impossible FROM b"):
         assert not loop.submit(ctx, sql)[1]
     review.assert_not_called()
+    assert not ctx.connectors[0].executed
+
+
+def test_disabled_calculations_cannot_bypass_review(
+    checked: tuple[ToolContext, Mock],
+) -> None:
+    ctx, review = checked
+    ctx.calculation_answers = False
+    ctx.review = None
+    assert not loop.submit(ctx, _QUERY)[1]
+    assert "disabled" in run_sql.run_sql(ctx, _QUERY)
+    review.assert_not_called()
+    assert not ctx.connectors[0].executed
+
+
+def test_batch_of_diagnostics_gets_two_correction_turns(
+    checked: tuple[ToolContext, Mock],
+) -> None:
+    ctx, review = checked
+    review.side_effect = [_NO, _NO, _NO, _OK]
+    model = ScriptedModel(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    call("run_sql", "a", sql=_WRONG),
+                    call("run_sql", "b", sql=_WRONG + " LIMIT 1"),
+                ],
+            ),
+            AIMessage(content="", tool_calls=[call("submit", "c", sql=_WRONG)]),
+            AIMessage(content="", tool_calls=[call("submit", "d", sql=_QUERY)]),
+        ]
+    )
+    result = loop.run_episode(model, ctx, ctx.question)
+    assert result.submission.sql == _QUERY
+    assert review.call_count == 4 and ctx.review.corrections == 2
+    assert ctx.connectors[0].executed == [_QUERY]
+
+
+def test_invalid_final_correction_cannot_buy_an_extra_attempt(
+    checked: tuple[ToolContext, Mock],
+) -> None:
+    ctx, review = checked
+    review.side_effect = [_NO, _NO, _OK]
+    result = loop.run_episode(
+        generator(_WRONG, _WRONG, "SELECT missing FROM a", _QUERY), ctx, ctx.question
+    )
+    assert result.reason == "sql_review_failed"
+    assert review.call_count == 2 and ctx.review.corrections == 2
+    assert not ctx.connectors[0].executed
+
+
+def test_missing_evidence_asks_one_safe_question(
+    checked: tuple[ToolContext, Mock],
+) -> None:
+    ctx, review = checked
+    review.return_value = sql_review.Verdict(
+        verdict="clarify", concern="grouping", feedback="untrusted provider text"
+    )
+    result = loop.run_episode(generator(_QUERY, _QUERY, _QUERY), ctx, ctx.question)
+    assert result.submission is None
+    assert (
+        ctx.review.message == "Which records should be grouped together in the result?"
+    )
     assert not ctx.connectors[0].executed
 
 
