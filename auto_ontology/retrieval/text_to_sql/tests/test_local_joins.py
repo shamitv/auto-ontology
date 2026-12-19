@@ -364,9 +364,15 @@ def test_failed_review_lookup_withholds_join_without_leaking_error(
     assert not ctx.connectors[0].executed
 
 
-def test_counting_lookup_rows_requires_the_right_table(ctx: ToolContext) -> None:
+@pytest.mark.parametrize(
+    "aggregate",
+    ["COUNT(*)", "COUNT(DISTINCT ArtistId)", "SUM(ArtistId)", "AVG(ArtistId)"],
+)
+def test_aggregating_lookup_rows_requires_the_right_table(
+    ctx: ToolContext, aggregate: str
+) -> None:
     _pending()
-    sql = "SELECT Name, COUNT(*) AS sales FROM Artist GROUP BY Name ORDER BY sales"
+    sql = f"SELECT Name, {aggregate} AS sales FROM Artist GROUP BY Name ORDER BY sales"
     ctx.question = "Which releases have the most sales?"
     assert not run_sql.check_query(ctx, ctx.connectors[0], sql).problems
     check = run_sql.check_query(ctx, ctx.connectors[0], sql, final=True)
@@ -387,3 +393,12 @@ def test_packed_lookup_across_two_tables(ctx: ToolContext) -> None:
     """
     assert run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
     assert not ctx.connectors[0].executed
+
+
+def test_ranking_an_unresolved_id_as_a_measure_needs_context(ctx: ToolContext) -> None:
+    _pending()
+    sql = "SELECT AlbumId, ArtistId AS sales FROM Album ORDER BY sales DESC LIMIT 1"
+    ctx.question = "Which release had the highest sales?"
+    assert run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
+    ctx.question = "Show the album with the highest ArtistId."
+    assert not run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems

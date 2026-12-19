@@ -280,27 +280,40 @@ def _encoded_lookup(
     return None
 
 
-def _ambiguous_count(
+def _ambiguous_measure(
     query: exp.Expression, edges: _Edges, unresolved: set[_Key], question: str
 ) -> JoinIssue | None:
-    """Counting lookup rows can silently replace counting their related facts.
+    """A lookup table can silently replace the records to be aggregated.
 
-    Ask only when a grouped row count uses one table, another table has an
-    unresolved reference into it, and no source name anchors the question.
-    Generated aliases like AS item_count provide no evidence of row meaning.
+    A query can aggregate a lookup table instead of its facts or rank an
+    unresolved key as if it were a measure. Require additional context when
+    no source name anchors the question. Generated aliases cannot prove what
+    is measured.
     """
-    if not query.find(exp.Group) or not any(
-        isinstance(count.this, exp.Star) for count in query.find_all(exp.Count)
-    ):
-        return None
     tables = {t.name.lower() for t in query.find_all(exp.Table)}
     if len(tables) != 1:
         return None
     (table,) = tables
-    if not any(
-        parent.table == table and child.table != table and child in unresolved
-        for child, parent in edges
-    ):
+    grouped = (
+        query.find(exp.Group)
+        and query.find(exp.AggFunc)
+        and any(
+            parent.table == table and child.table != table and child in unresolved
+            for child, parent in edges
+        )
+    )
+    key_aliases = {
+        a.alias
+        for a in query.find_all(exp.Alias)
+        if (source := _column(a)) is not None
+        and _Key(table, source.name.lower()) in unresolved
+    }
+    ranked_key = any(
+        _Key(table, col.name.lower()) in unresolved or col.name in key_aliases
+        for order in query.find_all(exp.Order)
+        for col in order.find_all(exp.Column)
+    )
+    if not (grouped or ranked_key):
         return None
 
     def words(text: str) -> set[str]:
@@ -315,8 +328,8 @@ def _ambiguous_count(
     if any(words(label) & terms for label in labels):
         return None
     return JoinIssue(
-        "This query counts rows in one table, but its links to other records "
-        "are unresolved. Which table's rows should I count?"
+        "I couldn't verify what the query measures because the table has "
+        "unresolved relationships. Which table and columns should I use?"
     )
 
 
@@ -343,12 +356,6 @@ def _inspect(
     unresolved = {child for child, _ in edges} - {
         child for (child, _), allowed in edges.items() if allowed
     }
-    if (
-        final
-        and unresolved
-        and (issue := _ambiguous_count(query, edges, unresolved, question))
-    ):
-        return issue
     # A fixed delimiter just splits text. A data-dependent needle can look
     # up another row in an encoded list of keys and labels.
     searched = {
@@ -423,6 +430,8 @@ def _inspect(
         for aliases, first, second in extra:
             if aliases not in verified and (issue := _unverified(first, second, edges)):
                 return issue
+    if final and unresolved:
+        return _ambiguous_measure(query, edges, unresolved, question)
     return None
 
 
@@ -439,7 +448,7 @@ def check(
     if not database or (
         len(list(statement.find_all(exp.Table))) < 2
         and not statement.find(exp.If, exp.GroupConcat, exp.Join)
-        and not (final and statement.find(exp.Group) and statement.find(exp.Count))
+        and not (final and statement.find(exp.Group, exp.Order))
     ):
         return None
     from auto_ontology.semantic.local_relationships import enabled
