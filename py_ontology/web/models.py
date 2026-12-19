@@ -18,7 +18,7 @@ from auto_ontology.vdb import runtime
 from auto_ontology.vdb.profile import normalize
 from py_ontology import _secrets
 from py_ontology._runtime import effective
-from py_ontology.config import ModelEndpoint, Settings
+from py_ontology.config import ModelEndpoint, Settings, Thinking
 from py_ontology.web.signin import Input
 
 router = APIRouter()
@@ -33,6 +33,7 @@ class Change(Input):
     endpoint: str = Field(default="", max_length=2048)
     model: str = Field(default="", max_length=512)
     api_key: str | None = Field(default=None, max_length=16384, repr=False)
+    thinking: Thinking | None = None
     enabled: bool = True
 
 
@@ -42,6 +43,7 @@ class Masked(BaseModel):
     has_key: bool
     managed: bool
     enabled: bool
+    thinking: Thinking | None = None
 
 
 class Configuration(BaseModel):
@@ -79,6 +81,7 @@ def inspect_models(request: Request) -> Configuration:
             has_key=bool(value and value.api_key),
             managed=managed(settings, role),
             enabled=enabled,
+            thinking=value.thinking if value else None,
         )
     return Configuration(revision=revision, roles=roles)
 
@@ -199,13 +202,19 @@ def _validate(body: Change, request: Request) -> tuple[dict, Probe]:
             raise ValueError()
         previous = stored.get(body.role, {})
         key = body.api_key
-        if key is None and previous.get("endpoint") == url:
-            key = previous.get("api_key")
-        value = ModelEndpoint(url, body.model.strip(), key or None)
+        thinking = body.thinking
+        if previous.get("endpoint") == url:
+            if key is None:
+                key = previous.get("api_key")
+            if "thinking" not in body.model_fields_set:
+                thinking = previous.get("thinking")
+        if thinking is not None and body.role not in ("reasoning", "non_reasoning"):
+            raise ValueError()
+        value = ModelEndpoint(url, body.model.strip(), key or None, thinking)
     except ValueError:
         raise HTTPException(
             422,
-            "Provide a model and an HTTP(S) URL without credentials or query parameters",
+            "Provide a model and an HTTP(S) URL without credentials or query parameters. Only DeepSeek chat models accept thinking mode.",
         ) from None
     try:
         result = _probe(body.role, value)

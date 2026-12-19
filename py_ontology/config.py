@@ -12,8 +12,10 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypedDict, Unpack
+from typing import Any, Literal, TypedDict, Unpack
 from urllib.parse import urlsplit
+
+Thinking = Literal["enabled", "disabled"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +23,7 @@ class ModelEndpoint:
     endpoint: str = field(repr=False)
     model: str
     api_key: str | None = field(default=None, repr=False)
+    thinking: Thinking | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, str) or not self.model.strip():
@@ -41,6 +44,21 @@ class ModelEndpoint:
             valid = False
         if not valid:
             raise ValueError("Use an HTTP(S) endpoint without embedded credentials")
+        if self.deepseek and (
+            url.scheme != "https"
+            or url.query
+            or url.fragment
+            or url.port not in (None, 443)
+        ):
+            raise ValueError("Use the official DeepSeek HTTPS API base URL")
+        if self.thinking is not None and (
+            not self.deepseek or self.thinking not in ("enabled", "disabled")
+        ):
+            raise ValueError("DeepSeek thinking must be enabled or disabled")
+
+    @property
+    def deepseek(self) -> bool:
+        return urlsplit(self.endpoint).hostname == "api.deepseek.com"
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,23 +79,26 @@ class Settings:
 
 
 def _env_model(env: Mapping[str, str], role: str) -> dict[str, str]:
-    return {
-        key: env[name]
-        for key in ("endpoint", "model", "api_key")
-        if env.get(name := f"{role}_{key.upper()}")
-    }
+    keys = ["endpoint", "model", "api_key"]
+    if role in ("REASONING", "NON_REASONING"):
+        keys.append("thinking")
+    return {key: env[name] for key in keys if env.get(name := f"{role}_{key.upper()}")}
 
 
 def _model(role: str, raw: Any) -> ModelEndpoint | None:
-    if raw is None or isinstance(raw, ModelEndpoint):
+    if raw is None:
         return raw
     if isinstance(raw, dict):
         try:
-            return ModelEndpoint(**raw)
+            raw = ModelEndpoint(**raw)
         except (TypeError, ValueError):
             pass
+    if isinstance(raw, ModelEndpoint):
+        if raw.thinking is not None and role not in ("reasoning", "non_reasoning"):
+            raise ValueError("Only chat models accept a thinking setting")
+        return raw
     raise ValueError(
-        f"Invalid {role} settings. Supply endpoint, model and optional api_key"
+        f"Invalid {role} settings. Check endpoint, model, optional api_key and DeepSeek thinking mode"
     )
 
 
