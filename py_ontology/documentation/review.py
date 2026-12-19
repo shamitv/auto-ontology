@@ -173,7 +173,8 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
         return "Remove literal values, technical identifiers or markup"
     if re.search(
         r"\b(?:primary key|foreign key|enforced|guarantee\w*|always|never|"
-        r"must be|restricted to|(?:fixed|closed|predefined) (?:list|vocabulary|set))\b",
+        r"must be|mandatory|required|compulsory|non[- ]?null|not null|"
+        r"restricted to|(?:fixed|closed|predefined) (?:list|vocabulary|set))\b",
         text,
         re.I,
     ):

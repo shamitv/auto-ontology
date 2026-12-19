@@ -164,10 +164,16 @@ def test_unverified_role_in_reviewer_replacement_requires_a_new_review(
 
 
 def test_observed_labels_cannot_prove_domain_restrictions() -> None:
-    facts = {"T": {"table": "sites"}, "C0": {"field": "district"}}
+    facts = {
+        "T": {"table": "sites"},
+        "C0": dict(field="district", rows=20, coverage="full", nulls=0, blanks=0),
+    }
     for statement in (
         "A district from a fixed list.",
         "An unrestricted label with no fixed vocabulary.",
+        "The mandatory district.",
+        "The district is required.",
+        "A non-null district identifier.",
     ):
         proposal = review.Definition(text=statement, basis="inferred", refs=[])
         assert "policy" in review._problem(
@@ -253,11 +259,16 @@ def test_a_cited_list_in_a_revision_requires_fresh_adjudication(
         ("The code links to an operator.", ["L0"], True),
         ("The code refers to an operator.", ["D0"], True),
         ("Points to an operator.", ["L1"], False),
-        ("The field references another dispatch.", ["L2"], False),
+        ("Points to a customer.", ["L1"], True),
+        ("Points to an operator and links to a customer.", ["L1"], True),
+        ("The field references another dispatch.", ["L2"], True),
+        ("The field references another shipment.", ["L2"], False),
         ("The amount of the insured lump sum.", [], False),
         ("The score is calculated as the sum of all weights.", ["R0"], True),
         ("An identifier assigned to a shipment.", ["R0"], True),
         ("The identifier matches another field.", ["V0"], True),
+        ("The identifier matches another field.", [], True),
+        ("The identifier equals the sale price.", ["V1"], True),
     ],
 )
 def test_direct_claim_needs_the_local_endpoint(
@@ -277,6 +288,7 @@ def test_direct_claim_needs_the_local_endpoint(
         ),
         "D0": dict(group="Operator.label"),
         "V0": dict(measure="code", status="contradicted"),
+        "V1": dict(measure="code", status="snapshot_consistent"),
         "R0": dict(
             parent_table="Operator",
             child_table="Shipment",
@@ -285,6 +297,32 @@ def test_direct_claim_needs_the_local_endpoint(
         ),
     }
     assert bool(grounding.binding_problem("C0", text, facts, set(refs))) == invalid
+
+
+@pytest.mark.parametrize(
+    ("name", "noun"),
+    [
+        ("WorkOrders", "work order"),
+        ("branches", "branch"),
+        ("deliveries", "delivery"),
+        ("shipments", "shipment"),
+    ],
+)
+def test_plural_table_does_not_imply_participation(name: str, noun: str) -> None:
+    facts = {
+        "T": dict(table="Sites"),
+        "L0": dict(
+            child=name,
+            reference="site_id",
+            parent="Sites",
+            target="number",
+            parents_without_children=1,
+            null_child_keys=0,
+        ),
+    }
+    assert grounding.population_problem(
+        "T", f"A site with a {noun}.", facts, grounding.context(facts)
+    )
 
 
 def test_observation_belongs_to_the_right_grain() -> None:
