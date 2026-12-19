@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Implement Py-Ontology as a standalone PyPI package
 
-*Phases 1–5 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
+*Phases 1–6 implemented · [Architecture and user interfaces](architecture.md) · [Design choices](design-choices.md)*
 
 The release is ready when a user can install `py-ontology` into an empty
 virtual environment, run `py-ontology start`, sign in and configure the
@@ -79,10 +79,10 @@ This build starts a loopback FastAPI server with a private SQLite store.
 It serves the React UI, `/api/health/live`, `/api/health` and `/api/version`.
 Readiness checks the installed schema revision and returns HTTP 503 on a
 mismatch. The package supports SQLite vector retrieval and an
-[offline reindex command](#rebuild-local-vectors). A healthy service still
-reports `queryable: false`. You can sign in, manage accounts, test and
-save settings, edit catalog entries and review chat history. Ingestion,
-compilation and live answers need the workers planned for Phase 6.
+[offline reindex command](#rebuild-local-vectors). You can sign in and
+configure an empty instance. Health reports `queryable: true` when at
+least one source has a compiled catalog, a compatible index and a ready
+chat worker. See [source status and recovery](local-api.md#source-status-and-recovery).
 
 To build from a Git checkout on Linux, use CPython 3.12, Node.js 24.23.0,
 pnpm 10.34.3 and `uv` at the repository root. Repeat the first command
@@ -132,12 +132,18 @@ Use `--config ontology.toml` or `OntologyService(config="ontology.toml")`
 for the [configuration example and environment variables](architecture.md#configuration).
 Arguments override environment values, which override TOML. Model,
 administrator and source settings are validated for structure at startup.
-Starting the server makes no model or warehouse connections. SQLite stores
+When the required settings are present, the scheduler probes the models
+and starts ingestion, including connections saved in Phase 5. SQLite stores
 an Argon2id hash of the first administrator's password. Supplying different
 credentials on a later start leaves the account unchanged. Model keys and
 source passwords supplied at startup stay out of SQLite. Browser saves
 encrypt the settings in SQLite using the instance's private `settings.key`.
-`wait_until_queryable()` raises immediately with an explanation.
+For [unattended use](architecture.md#python-service), call
+`service.wait_until_queryable(timeout=1800)` after starting the service.
+It returns when one source is ready. It raises `RuntimeError` for missing
+settings or when no source can progress, and `TimeoutError` with the
+pending stage if the deadline expires. The listener stays available
+for setup while jobs run.
 
 The [wheel test](../../../dev_tools/tests/test_packaging.py) uses the
 locked runtime dependencies in a fresh virtual environment. It installs
@@ -363,13 +369,13 @@ neither an explicit public declaration nor a permission.
 ### Verify Phase 4
 
 The [local API guide](local-api.md) covers sign-in, session and API token
-use, invitation redemption and the remaining worker dependencies. The
+use, invitation redemption and source recovery. The
 [standalone public contract](../../openapi/py-ontology-api.json) comes from
 FastAPI. The [contract check](../../../dev_tools/generate_public_openapi.py)
 compares all 150 legacy operations. It requires 145 shared operations to
 keep their grants and records why five are retired. Phase 4 added eleven
-operations and Phase 5 added three for model settings, bringing the
-standalone contract to 159 operations.
+operations, Phase 5 added three for model settings and Phase 6 added
+two for recovery. The standalone contract now has 161 operations.
 The previous Next.js and MCP contract remains available for existing deployments.
 
 ```bash
@@ -439,11 +445,12 @@ SHA-256 hashes. FastAPI serves assets and known browser routes only.
 
 The [Chromium check](../../../frontend/scripts/check-standalone.mjs)
 starts an isolated, seeded instance with only its virtual environment on
-the service's PATH. It tests a loopback embedding fixture and a real
-SQLite file, reloads a glossary edit, visits the graph, catalog, search
-and unavailable chat view, then checks sign-out across tabs, invitation
-redemption and viewer permissions. The API tests cover streaming with a
-controlled worker. The existing Next.js build remains available separately.
+the service's PATH. It uses a loopback model fixture and a temporary
+Chinook SQLite file. It checks a saved glossary edit, graph, search, catalog
+and chat before setup finishes. After saving the last model it verifies
+sign-out across tabs, invitation redemption, viewer restrictions and a
+live answer in the browser. The existing Next.js build remains available
+separately.
 
 ## Phase 6. Connect configuration, ingestion and chat
 
@@ -479,6 +486,32 @@ complete settings. Test invalid endpoints, bad credentials, source timeouts,
 configuration changes, paused compilation, retry, simultaneous reads and
 writes, process termination and clean restart. Demonstrate that the local
 workflow needs only the public listener and the configured endpoints.
+
+### Verify Phase 6
+
+After [building the UI](#try-the-development-wheel), run the installed
+wheel checks and the [Chromium workflow](#verify-phase-5).
+
+```bash
+uv run --locked pytest dev_tools/tests/test_packaging.py dev_tools/tests/test_local_jobs.py \
+  dev_tools/tests/test_setup_models.py dev_tools/tests/test_setup_sources.py \
+  dev_tools/tests/test_worker_sources.py auto_ontology/server/chat/tests
+```
+
+The [installed worker check](../../../dev_tools/check_workers.py) runs in
+isolated Python mode outside the checkout. A deterministic loopback provider
+accepts keyless structured responses, tool calls and embedding requests.
+The actual ingestion, compilation, retrieval, SQL execution and chat
+processes use the installed package. The check expects 11 Chinook tables,
+3,503 tracks and an invoice total of 2,328.60. It verifies a saved pause,
+automatic pickup, online reindexing, conversation persistence after restart,
+an unchanged source file and a fully configured start with one missing file
+alongside the working source.
+
+Registry tests exercise remote dispatch with driver doubles. Live warehouse
+coverage depends on the integration fixtures and access to those services.
+The model fixture checks the protocol and execution path. It does not
+measure answer quality on an external model.
 
 ## Phase 7. Build and verify the distribution
 

@@ -46,8 +46,13 @@ instance data in SQLite. It includes the matching UI source archive.
 First launch prompts for an administrator account. You can
 [sign in and configure models and sources](docs/plans/py-ontology/local-api.md)
 and [rebuild vector indexes](docs/plans/py-ontology/implementation-plan.md#rebuild-local-vectors)
-without containers or Node.js. For ingestion, compilation and live chat,
-use the existing deployment below until the standalone workers are ready.
+without containers or Node.js. With a reasoning model, embeddings and a
+source configured, the instance ingests the catalog and compiles the
+semantic layer automatically. Open Chat when a source shows **Ready**.
+You can also [start an instance from Python](docs/plans/py-ontology/architecture.md#python-service)
+and wait for it to accept questions.
+
+### Docker Compose quickstart
 
 This runs Auto Ontology with Docker Compose against Wide World Importers,
 Microsoft's sample sales database. You need Docker with Compose v2,

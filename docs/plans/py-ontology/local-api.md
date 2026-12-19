@@ -19,6 +19,12 @@ values once accounts exist. There is no public sign-up or setup endpoint.
 
 ## Configure an instance in the browser
 
+**Upgrading from Phase 5** automatically starts ingestion for existing
+connections once the required models are available. Check which services
+you trust before starting a configured instance. Models may receive schema
+details, sample values, questions and query results. A saved compilation
+pause survives the upgrade and still permits catalog ingestion.
+
 1. Open the printed URL and sign in with the administrator account.
    FastAPI serves the compiled application and handles authentication
    and permissions on the same port.
@@ -39,8 +45,10 @@ values once accounts exist. There is no public sign-up or setup endpoint.
    for remote sources.
 5. Review **Setup status** for missing settings, pending ingestion,
    compilation and [reindexing](implementation-plan.md#rebuild-local-vectors).
-   Saved changes survive a restart. This build queues source changes.
-   Phase 6 adds the workers that process them and answer live questions.
+   Once a source shows **ready**, open **Chat** and ask a question.
+   If Chat is already open, the input appears automatically. You can
+   inspect the generated SQL and results and reopen the conversation
+   after a restart.
 
 Startup settings take precedence for the roles you supply. A source list
 supplied at startup replaces the entire browser-managed list for that run.
@@ -52,6 +60,32 @@ in SQLite. The catalog retains source names and types. Stop the instance
 before backing up the complete private directory. Keep the backup private.
 Anyone with both the key and database can recover the credentials. If the
 service cannot unlock saved settings, restore the matching original key.
+
+## Source status and recovery
+
+In **Settings → Connections**, check each source under **Setup status**.
+The service checks the configured models, reads the source catalog,
+compiles the semantic layer, indexes the result and starts a chat worker.
+Two sources can run concurrently. The scheduler refreshes completed
+sources after 24 hours and resumes interrupted stages on restart.
+
+| Status | Action |
+| --- | --- |
+| Missing settings | Configure reasoning, embeddings and at least one source. |
+| Model probe failed | Check service availability, credentials, structured output and tool support, then choose **Retry**. |
+| Paused | Re-enable semantic compilation in **Settings → Management**. |
+| Ingestion or compilation failed or timed out | Check source access and model availability, then choose **Retry**. |
+| Driver unavailable | Install the vendor driver for the affected source and restart the instance. |
+| Reindex required | Choose **Reindex** to rebuild incompatible vectors in the background. The [offline command](implementation-plan.md#rebuild-local-vectors) can also rebuild a stopped instance. |
+| Ready | Ask a question. Other sources may still be processing or need attention. |
+
+The public health response reports overall readiness without naming sources.
+Signed-in users can inspect `GET /api/semantic-compilation/status`. Only
+administrators can send `POST /api/semantic-compilation/retry` or
+`POST /api/semantic-compilation/reindex`. Use the `database_name` query
+parameter to select the connection. Omitting it on reindex selects all
+configured sources and requires them all to be idle. A 202 response means
+the job was accepted. Check status for completion.
 
 ## Use FastAPI directly
 
