@@ -1,0 +1,298 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise proposal scope, resumability and owner decisions on actual SQLite."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+
+from auto_ontology.dal import application as app, documentation as docs
+from auto_ontology.dal import local_migrations, profiling, schema as s, session
+from auto_ontology.dal.session import store, write_transaction
+from auto_ontology.vdb import DATA_VDB_COLLECTION
+from auto_ontology.vdb.schema import generations
+from py_ontology import _runtime
+from py_ontology._sources import Source
+from py_ontology._storage import open_storage
+
+
+@pytest.fixture
+def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "example.sqlite"
+    path.touch()
+    config = Source.startup("sqlite://" + str(path))
+    monkeypatch.setattr(_runtime, "_sources", {config.name: config})
+    return path
+
+
+def _seed() -> None:
+    write = store().query_write
+    write(s.catalog_database.insert().values(id="db", name="example", dialect="sqlite"))
+    write(s.catalog_schema.insert().values(id="schema", database_id="db", name="main"))
+    for table in ("entry", "plan"):
+        write(s.catalog_table.insert().values(id=table, name=table, schema_id="schema"))
+        write(
+            s.catalog_column.insert().values(
+                id=table + "-col",
+                name="code",
+                table_id=table,
+                data_type="integer",
+                description=table + " physical",
+                sample_values='["unseen"]',
+            )
+        )
+    write(
+        s.term.insert().values(id="term", name="Schedule", description="Old definition")
+    )
+    write(s.table__term.insert().values(table_id="plan", term_id="term"))
+    write(
+        s.column_attribute.insert().values(
+            id="attr",
+            name="Code",
+            table_id="plan",
+            source_column="code",
+            term_name="Schedule",
+            description="Old attribute",
+        )
+    )
+    write(s.column_attribute__term.insert().values(attribute_id="attr", term_id="term"))
+    write(
+        s.column__has_attribute.insert().values(
+            attribute_id="attr", column_id="plan-col"
+        )
+    )
+    write(
+        s.column__semantic_fk.insert().values(
+            column_id="entry-col",
+            attribute_id="attr",
+            join_verified=True,
+            method="value_confirmed",
+        )
+    )
+    write(
+        generations.insert().values(
+            collection=DATA_VDB_COLLECTION,
+            database_name="example",
+            identity="v1",
+            dimensions=2,
+            scope_version=0,
+            active=True,
+        )
+    )
+
+
+def _save(run_id: str, name: str) -> None:
+    docs.checkpoint(
+        run_id,
+        name,
+        proposals=[
+            dict(target_id=name, text=f"Definition of {name}", status="reviewed"),
+            dict(
+                target_id=name + "-col",
+                text="A code",
+                status="reviewed" if name == "plan" else "withheld",
+            ),
+        ],
+        evidence={"T": {"rows": 20}},
+        usage={"drafts": 1, "output_tokens": 50},
+        rules=[
+            dict(
+                target_id="rule:" + name,
+                status="ambiguous" if name == "entry" else "snapshot_consistent",
+            )
+        ],
+    )
+
+
+def _complete(*, refresh: bool = False) -> str:
+    run = docs.start("example", revision="v1", refresh=refresh)
+    for name in ("entry", "plan"):
+        _save(run["id"], name)
+    docs.finish(run["id"])
+    return run["id"]
+
+
+def _item(key: str) -> dict[str, Any]:
+    return next(
+        item
+        for table in docs.read("example")["tables"]
+        for item in table["proposals"] + table["rules"]
+        if item["target_id"] == key
+    )
+
+
+def _decide(item: dict, action: str = "approve", text: str | None = None) -> bool:
+    return docs.decide(
+        "example",
+        item["target_id"],
+        version=item["version"],
+        actor="owner",
+        action=action,
+        text=text,
+        reason="verified",
+    )
+
+
+def test_upgrade_and_resume(tmp_path: Path, source: Path) -> None:
+    with session.local_store(tmp_path / "ontology.sqlite3") as engine:
+        local_migrations.upgrade(engine, "local_007_relationships")
+        _seed()
+    with open_storage(tmp_path):
+        assert docs.read("example") == dict(run=None, tables=[])
+        scope = docs.catalog("example")
+        assert scope["links"] == [
+            dict(child_id="entry-col", parent_id="plan-col", method="value_confirmed")
+        ]
+        assert not scope["tables"][0]["columns"][0]["attributes"]
+        assert "unseen" not in str(scope)
+        run = docs.start("example", revision="v1")
+        _save(run["id"], "entry")
+        with pytest.raises(docs.Conflict):
+            _decide(_item("entry"))
+    with open_storage(tmp_path):
+        resumed = docs.start("example", revision="v1")
+        assert resumed["id"] == run["id"]
+        assert resumed["done"] == ["entry"]
+        _save(run["id"], "entry")
+        assert docs.read("example")["run"]["usage"]["drafts"] == 1
+        docs.finish(run["id"])
+        assert docs.read("example")["run"]["status"] == "partial"
+    with open_storage(tmp_path):
+        assert _complete() == run["id"]
+        done = docs.start("example", revision="v1")
+        assert done["status"] == "complete" and done["done"] == ["entry", "plan"]
+        assert done["usage"] == dict(drafts=2, output_tokens=100)
+        assert _item("plan")["original"] == "Old definition"
+        assert _item("plan-col")["original"] == "plan physical"
+        assert not store().query_read(select(app.documentation_decisions))
+        store().query_write(s.catalog_database.delete())
+        assert not store().query_read(select(app.documentation_batches))
+
+
+def test_owner_publication_restore_and_rule_review(
+    tmp_path: Path, source: Path
+) -> None:
+    with open_storage(tmp_path):
+        _seed()
+        _complete()
+        old = _item("plan")
+        assert _decide(old)
+        with pytest.raises(docs.Conflict):
+            _decide(old)
+        assert store().query_read(select(s.term.c.description)) == [
+            {"description": "Definition of plan"}
+        ]
+        assert store().query_read(select(generations.c.stale)) == [{"stale": True}]
+        assert _decide(_item("plan-col"))
+        assert store().query_read(select(s.column_attribute.c.description)) == [
+            {"description": "A code"}
+        ]
+        with pytest.raises(docs.Conflict):
+            _decide(_item("entry-col"))
+        assert _decide(_item("entry-col"), "edit", "Owner supplied")
+        with pytest.raises(docs.Conflict):
+            _decide(_item("rule:entry"))
+        assert not _decide(_item("rule:entry"), "reject")
+        assert not _decide(_item("rule:plan"))
+        assert not store().query_read(select(s.sql_attribute))
+        assert not store().query_read(select(s.custom_analysis))
+    with open_storage(tmp_path):
+        assert _item("entry-col")["text"] == "Owner supplied"
+        assert _item("plan")["decision"] == "approve"
+        assert _item("rule:entry")["decision"] == "reject"
+        assert _item("rule:plan")["decision"] == "approve"
+        assert _decide(_item("plan"), "restore")
+        assert _decide(_item("plan-col"), "restore")
+        assert [i["action"] for i in _item("plan")["history"]] == ["approve", "restore"]
+        assert store().query_read(select(s.term.c.description)) == [
+            {"description": "Old definition"}
+        ]
+        assert store().query_read(
+            select(s.catalog_table.c.description).where(s.catalog_table.c.id == "plan")
+        ) == [{"description": None}]
+        assert store().query_read(select(s.column_attribute.c.description)) == [
+            {"description": "Old attribute"}
+        ]
+        assert _item("plan-col")["original"] == "plan physical"
+
+
+def test_refresh_replay_and_concurrent_editor(local: Any, source: Path) -> None:
+    _seed()
+    old_run = _complete()
+    draft = _item("plan")
+    assert not _decide(draft, "reject")
+    assert _complete(refresh=True) != old_run
+    assert _item("plan")["decision"] == "reject"
+    with pytest.raises(docs.Conflict):
+        _decide(draft)
+    with pytest.raises(docs.Conflict):
+        _save(old_run, "plan")
+    previous = _item("plan-col")
+    store().query_write(s.column_attribute.update().values(description="External edit"))
+    assert _item("plan-col")["stale"]
+    with pytest.raises(docs.Conflict):
+        _decide(previous)
+    assert store().query_read(select(s.column_attribute.c.description)) == [
+        {"description": "External edit"}
+    ]
+
+
+@pytest.mark.parametrize("mode", ["modified", "certified", "imported", "shared"])
+def test_protect_existing_text(local: Any, source: Path, mode: str) -> None:
+    _seed()
+    if mode == "shared":
+        store().query_write(
+            s.table__term.insert().values(table_id="entry", term_id="term")
+        )
+    else:
+        field, value = {
+            "modified": ("modified", datetime.now(UTC)),
+            "certified": ("description_certified", True),
+            "imported": ("imported_id", "external"),
+        }[mode]
+        store().query_write(s.term.update().values(**{field: value}))
+    _complete()
+    assert _item("plan")["protected"]
+    with pytest.raises(docs.Conflict):
+        _decide(_item("plan"))
+    assert store().query_read(select(s.term.c.description)) == [
+        {"description": "Old definition"}
+    ]
+
+
+@pytest.mark.parametrize("mode", ["links", "file", "wal", "pii", "scope", "removed"])
+def test_discard_stale_evidence(
+    local: Any, source: Path, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed()
+    _complete()
+    old = _item("entry-col")
+    if mode == "file":
+        source.write_bytes(b"new")
+    if mode == "wal":
+        source.with_name(source.name + "-wal").write_bytes(b"new")
+    if mode == "links":
+        store().query_write(
+            s.column__semantic_fk.update().values(use_in_join_paths=False)
+        )
+        assert not docs.catalog("example")["links"]
+    if mode == "pii":
+        store().query_write(s.tag.insert().values(id="restricted", name="PII"))
+        store().query_write(
+            s.tag_target.insert().values(column_id="entry-col", tag_id="restricted")
+        )
+        scope = docs.catalog("example")
+        assert not scope["links"] and not scope["tables"][0]["columns"]
+    if mode == "scope":
+        with write_transaction():
+            profiling.invalidate_scope("example")
+    if mode == "removed":
+        monkeypatch.setattr(_runtime, "_sources", {})
+    result = docs.read("example")
+    assert result["run"]["status"] == "stale" and not result["tables"]
+    with pytest.raises(docs.Conflict):
+        _decide(old, "edit", "New text")
