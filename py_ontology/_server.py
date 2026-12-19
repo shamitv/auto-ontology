@@ -195,6 +195,7 @@ def main(control: socket.socket) -> int:
         "sources",
         "reasoning",
         "non_reasoning",
+        "reviewer",
         "embedding",
         "rerank",
         "rerank_enabled",

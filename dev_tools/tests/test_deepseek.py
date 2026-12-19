@@ -51,7 +51,62 @@ def test_explicit_modes_and_inherited_endpoint(tmp_path: Path) -> None:
     assert settings.reasoning == ModelEndpoint(URL, MODEL, "secret", "enabled")
     assert settings.non_reasoning == ModelEndpoint(URL, MODEL, "secret", "disabled")
     assert settings.embedding == ModelEndpoint("http://localhost:8070", "local")
+    assert settings.reviewer is None
     assert "secret" not in repr(settings)
+
+
+def test_reviewer_startup_precedence_and_endpoint_isolation(tmp_path: Path) -> None:
+    file = tmp_path / "settings.toml"
+    file.write_text(f"""
+    [reviewer]
+    endpoint = "{URL}"
+    model = "{MODEL}"
+    thinking = "disabled"
+    api_key = "private"
+    """)
+    settings = load_settings(config=file, environ={})
+    assert settings.reviewer == ModelEndpoint(URL, MODEL, "private", "disabled")
+    assert "reviewer" in settings.managed and "private" not in repr(settings)
+    env = dict(
+        DEFAULT_MODELS_ENDPOINT="http://localhost:8000",
+        DEFAULT_MODELS_MODEL="generator",
+        DEFAULT_MODELS_API_KEY="generator-key",
+        REVIEWER_ENDPOINT=URL,
+        REVIEWER_MODEL="alternative",
+        REVIEWER_THINKING="enabled",
+    )
+    assert load_settings(config=file, environ=env).reviewer == ModelEndpoint(
+        URL, "alternative", thinking="enabled"
+    )
+    env["REVIEWER_API_KEY"] = "another-key"
+    assert load_settings(config=file, environ=env).reviewer.api_key == "another-key"
+    local = ModelEndpoint("http://localhost:9000", "local")
+    assert load_settings(config=file, environ=env, reviewer=local).reviewer == local
+
+
+def test_reviewer_follows_actual_generator_until_overridden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(session, "is_local", lambda: True)
+    roles = _runtime.Models(reasoning=ModelEndpoint(URL, MODEL, "private", "enabled"))
+    monkeypatch.setattr(_runtime, "current", lambda: roles)
+    generator = llm_invoke.get_llm_client()
+    assert llm_invoke.get_sql_reviewer_client(generator) is generator
+    roles = _runtime.Models(reviewer=ModelEndpoint(URL, MODEL, "separate", "disabled"))
+
+    def send(self, request: httpx.Request, **kwargs) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer separate"
+        body = json.loads(request.content)
+        assert body["thinking"] == {"type": "disabled"}
+        assert "tools" not in body
+        return _reply("review", thinking=False)
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    reviewer = llm_invoke.get_sql_reviewer_client(generator)
+    assert reviewer.invoke("test").content == "review"
+    roles = _runtime.Models(reviewer=ModelEndpoint(URL, MODEL))
+    with pytest.raises(ValueError, match="API key"):
+        llm_invoke.get_sql_reviewer_client(generator)
 
 
 def test_thinking_requires_official_https_chat_endpoint() -> None:

@@ -76,11 +76,12 @@ class Settings:
     rerank_enabled: bool
     sources: tuple[str, ...] = field(repr=False)
     managed: tuple[str, ...] = ()
+    reviewer: ModelEndpoint | None = None
 
 
 def _env_model(env: Mapping[str, str], role: str) -> dict[str, str]:
     keys = ["endpoint", "model", "api_key"]
-    if role in ("REASONING", "NON_REASONING"):
+    if role in ("REASONING", "NON_REASONING", "REVIEWER"):
         keys.append("thinking")
     return {key: env[name] for key in keys if env.get(name := f"{role}_{key.upper()}")}
 
@@ -94,7 +95,11 @@ def _model(role: str, raw: Any) -> ModelEndpoint | None:
         except (TypeError, ValueError):
             pass
     if isinstance(raw, ModelEndpoint):
-        if raw.thinking is not None and role not in ("reasoning", "non_reasoning"):
+        if raw.thinking is not None and role not in (
+            "reasoning",
+            "non_reasoning",
+            "reviewer",
+        ):
             raise ValueError("Only chat models accept a thinking setting")
         return raw
     raise ValueError(
@@ -120,6 +125,7 @@ class ServiceOptions(TypedDict, total=False):
     admin_password: str
     reasoning: ModelEndpoint
     non_reasoning: ModelEndpoint
+    reviewer: ModelEndpoint
     embedding: ModelEndpoint
     rerank: ModelEndpoint
     rerank_enabled: bool
@@ -174,6 +180,7 @@ def load_settings(
     for key, prefix in (
         ("reasoning", "REASONING"),
         ("non_reasoning", "NON_REASONING"),
+        ("reviewer", "REVIEWER"),
         ("embedding", "EMBED"),
         ("rerank", "RERANK"),
     ):
@@ -233,6 +240,7 @@ def load_settings(
                     "sources",
                     "reasoning",
                     "non_reasoning",
+                    "reviewer",
                     "embedding",
                     "rerank",
                     "rerank_enabled",
@@ -247,6 +255,7 @@ def load_settings(
         admin_password=values.get("admin_password"),
         reasoning=main,
         non_reasoning=_model("non_reasoning", values.get("non_reasoning")) or main,
+        reviewer=_model("reviewer", values.get("reviewer")),
         embedding=_model("embedding", values.get("embedding")),
         rerank=rank,
         rerank_enabled=enabled,

@@ -32,13 +32,20 @@ class Models:
     non_reasoning: ModelEndpoint | None = None
     embedding: ModelEndpoint | None = None
     rerank: ModelEndpoint | None = None
+    reviewer: ModelEndpoint | None = None
 
     @classmethod
     def resolve(cls, settings: Settings) -> "Models":
         revision, stored = _secrets.read("models")
         roles = {
             name: effective(settings, stored, name)
-            for name in ("reasoning", "non_reasoning", "embedding", "rerank")
+            for name in (
+                "reasoning",
+                "non_reasoning",
+                "embedding",
+                "rerank",
+                "reviewer",
+            )
         }
         if (
             "rerank_enabled" in settings.managed or "rerank" in settings.managed

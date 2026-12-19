@@ -273,6 +273,8 @@ def _local_client(
     import httpx
 
     endpoint = getattr(current(), role)
+    if role == "reviewer" and endpoint is None:
+        return None
     if not endpoint:
         raise EnvironmentError(f"Configure the {role} endpoint")
     if endpoint.deepseek:
@@ -308,6 +310,12 @@ def _local_client(
         timeout=LLM_INVOKE_TIMEOUT_S,
         max_retries=0,
     )
+
+
+def get_sql_reviewer_client(generator: BaseChatModel) -> BaseChatModel:
+    """Use a separate review call on the actual generator unless explicitly overridden."""
+    override = _local_client("reviewer", None, 0.0, 8192)
+    return generator if override is None else override
 
 
 def get_llm_client(
