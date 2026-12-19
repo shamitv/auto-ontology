@@ -118,6 +118,13 @@ def respond(data: dict) -> dict:
         }
     elif name == "check":
         payload = {"ok": True}
+    elif name == "dictionary":
+        # A successful review must not propose a replacement or raise an
+        # issue. The generic string placeholder would contradict "accept".
+        payload = example(schema, schema)
+        for item in payload.values():
+            if "decision" in item:
+                item.update(decision="accept", text="", issue="", refs=[])
     else:
         payload = example(schema, schema)
     return dict(role="assistant", content=json.dumps(payload) if shape else "Chinook")
