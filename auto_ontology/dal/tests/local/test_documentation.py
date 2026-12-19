@@ -296,3 +296,41 @@ def test_discard_stale_evidence(
     assert result["run"]["status"] == "stale" and not result["tables"]
     with pytest.raises(docs.Conflict):
         _decide(old, "edit", "New text")
+
+
+def test_changed_input_during_scan_closes_as_stale(local: Any, source: Path) -> None:
+    _seed()
+    run = docs.start("example", revision="v1")
+    _save(run["id"], "entry")
+    store().query_write(s.column__semantic_fk.delete())
+    with pytest.raises(docs.Conflict):
+        _save(run["id"], "plan")
+    docs.finish(run["id"], error="documentation_failed")
+    assert docs.read("example")["run"]["status"] == "stale"
+    assert not docs.read("example")["tables"]
+    current = _complete()
+    docs.finish(run["id"])
+    assert docs.read("example")["run"]["id"] == current
+
+
+def test_hidden_member_does_not_split_a_declared_composite(
+    local: Any, source: Path
+) -> None:
+    _seed()
+    for name in ("entry", "plan"):
+        store().query_write(
+            s.catalog_column.insert().values(
+                id=name + "-part", name="part", table_id=name
+            )
+        )
+    for part in ("-part", "-col"):
+        store().query_write(
+            s.column__foreign_key.insert().values(
+                source_column_id="entry" + part, target_column_id="plan" + part
+            )
+        )
+    store().query_write(s.tag.insert().values(id="hidden", name="PII"))
+    store().query_write(
+        s.tag_target.insert().values(tag_id="hidden", column_id="entry-part")
+    )
+    assert not docs.catalog("example")["links"]

@@ -158,16 +158,22 @@ def _links(columns: dict[str, Row], generation: int) -> list[Row]:
     # The SQLite connector flattens FK members. Where the catalog cannot
     # distinguish a composite from parallel constraints, skip the group.
     groups = defaultdict(set)
+    source = _column.alias()
     for row in read(
         select(
-            declared.c.source_column_id, declared.c.target_column_id, _column.c.table_id
+            declared.c.source_column_id,
+            declared.c.target_column_id,
+            source.c.table_id.label("child_table"),
+            _column.c.table_id,
         )
+        .select_from(declared)
+        .join(source, declared.c.source_column_id == source.c.id)
         .join(_column, declared.c.target_column_id == _column.c.id)
-        .where(declared.c.source_column_id.in_(ids))
+        .where(source.c.table_id.in_({col["table_id"] for col in columns.values()}))
     ):
         child, parent = row["source_column_id"], row["target_column_id"]
-        groups[columns[child]["table_id"], row["table_id"]].add((child, parent))
-        if parent in columns:
+        groups[row["child_table"], row["table_id"]].add((child, parent))
+        if child in columns and parent in columns:
             pairs[child, parent] = "declared"
     for group in groups.values():
         if len({parent for _, parent in group}) > 1:
@@ -184,6 +190,9 @@ def _links(columns: dict[str, Row], generation: int) -> list[Row]:
             if item["status"] == "approved" and row["scope_generation"] == generation
         }
 
+    # A declared edge must not bypass a pending/rejected review for its child.
+    # Add approved links back below only when the actual edge still exists.
+    pairs = {pair: value for pair, value in pairs.items() if pair[0] not in approved}
     edges = read(
         select(
             fk.c.column_id,
@@ -221,7 +230,9 @@ def catalog(database_name: str) -> Row:
     stamp = _stamp(source.url)
     allowed = from_connection(source.options)
     read = store().query_read
-    databases = read(select(_db.c.id).where(_db.c.name == database_name))
+    databases = read(
+        select(_db.c.id, _db.c.imported_id).where(_db.c.name == database_name)
+    )
     if not databases:
         raise Conflict("The source has no local catalog.")
     database_id = databases[0]["id"]
@@ -236,6 +247,7 @@ def catalog(database_name: str) -> Row:
             _table.c.pk,
             _table.c.schema_id,
             _schema.c.name.label("schema_name"),
+            _schema.c.imported_id.label("schema_imported_id"),
             _table.c.description_certified,
             _table.c.imported_id,
         )
@@ -254,7 +266,10 @@ def catalog(database_name: str) -> Row:
             kind="table",
             terms=[],
             columns=[],
-            protected=row["description_certified"] or row["imported_id"] is not None,
+            protected=row["description_certified"]
+            or row["imported_id"] is not None
+            or row["schema_imported_id"] is not None
+            or databases[0]["imported_id"] is not None,
         )
     _bindings(tables, restricted, terms=True)
     tables = {key: obj for key, obj in tables.items() if not obj.get("restricted")}
@@ -279,7 +294,11 @@ def catalog(database_name: str) -> Row:
             **row,
             kind="column",
             attributes=[],
-            protected=row["description_certified"] or row["imported_id"] is not None,
+            protected=row["description_certified"]
+            or row["imported_id"] is not None
+            or tables[row["table_id"]]["imported_id"] is not None
+            or tables[row["table_id"]]["schema_imported_id"] is not None
+            or databases[0]["imported_id"] is not None,
         )
     _bindings(columns, restricted, terms=False)
     columns = {key: obj for key, obj in columns.items() if not obj.get("restricted")}
@@ -378,6 +397,7 @@ def start(database_name: str, *, revision: str, refresh: bool = False) -> Row:
             run
             and not refresh
             and run["revision"] == revision
+            and run["status"] != "stale"
             and run["fingerprint"] == scope["fingerprint"]
         ):
             if run["status"] == "partial":
@@ -489,7 +509,19 @@ def checkpoint(
 def finish(run_id: str, *, error: str | None = None) -> None:
     """Record a safe failure code or mark the complete checkpoint set closed."""
     with write_transaction():
-        run, scope = _live(run_id)
+        try:
+            run, scope = _live(run_id)
+        except Conflict:
+            # The scheduler may already be running a replacement. Never mark
+            # that replacement failed, nor interrupt unrelated indexing.
+            store().query_write(
+                _runs.update()
+                .where(_runs.c.id == run_id)
+                .values(
+                    status="stale", error="scope_changed", finished_at=datetime.now(UTC)
+                )
+            )
+            return
         if run["status"] != "running":
             return
         if not error and len(_summary(run)["done"]) != len(scope["tables"]):
@@ -571,6 +603,8 @@ def read(database_name: str) -> Row:
             return dict(run=None, tables=[])
         summary = _summary(run)
         try:
+            if run["status"] == "stale":
+                raise Conflict("Documentation changed.")
             _, scope = _live(run["id"])
         except Conflict:
             return dict(
@@ -645,8 +679,8 @@ def decide(
         if not run:
             raise Conflict("No current documentation.")
         _, scope = _live(run["id"])
-        if run["status"] == "running":
-            raise Conflict("Documentation is still running.")
+        if run["status"] not in ("complete", "partial"):
+            raise Conflict("Documentation is still running or out of date.")
         rows = store().query_read(
             select(_batches).where(_batches.c.run_id == run["id"])
         )
