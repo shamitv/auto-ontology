@@ -167,6 +167,33 @@ class Verdict(StrictLLMOutputModel):
     )
 
 
+class _Measure(StrictLLMOutputModel):
+    requested_measure: Literal["records", "additive_quantity", "other"] = Field(
+        description="For one record representing several units, does the question ask for one record or all those units?"
+    )
+
+
+class CountVerdict(Verdict, _Measure):
+    """Classify the requested measure before judging a row count."""
+
+
+def _count_candidate(
+    statement: exp.Expression, data: review_catalog.RelationshipMap
+) -> str:
+    """A simple row count can masquerade as a quantity when every value is one."""
+    if not isinstance(statement, exp.Select) or statement.find(
+        exp.With, exp.Subquery, exp.Window, exp.Distinct
+    ):
+        return ""
+    aggregates = list(statement.find_all(exp.AggFunc))
+    if len(aggregates) != 1 or not isinstance(aggregates[0], exp.Count):
+        return ""
+    tables = {t.name.lower() for t in statement.find_all(exp.Table)}
+    matched = {t for t, _ in data.copied_from}
+    candidates = [f"{t}.{c}" for t, c in data.uniform_ones if t in tables & matched]
+    return candidates[0] if len(candidates) == 1 else ""
+
+
 def _risks(
     statement: exp.Expression, data: review_catalog.RelationshipMap
 ) -> list[str]:
@@ -210,8 +237,29 @@ def _risks(
                     "Check the requested unit at this input. Renaming or summing "
                     "the result again cannot turn money into an item count."
                 )
+                if isinstance(agg, exp.Sum) and source in data.copied_from:
+                    warnings.append(
+                        f"{'.'.join(source)} matches the referenced entity's "
+                        f"{data.copied_from[source]} on every detail row. This may "
+                        "be a per-unit rate. A direct sum of prices cannot compute "
+                        "total charges. Use the recorded total once per parent or "
+                        "weight a per-unit rate by its quantity."
+                    )
         if not scope.find(exp.Sum, exp.Count, exp.Avg):
             continue
+        for table in sorted(set(sources.values())):
+            ones = [col for t, col in sorted(data.uniform_ones) if t == table]
+            rates = [col for t, col in sorted(data.copied_from) if t == table]
+            if len(ones) == 1 and rates:
+                warnings.append(
+                    f"{table}.{ones[0]} is one on every detail row. This is a "
+                    "possible quantity even if labeled a flag. Other values "
+                    f"({', '.join(rates)}) match a referenced entity. Check what "
+                    "would happen if a row carried multiple units. COUNT counts "
+                    "rows and is correct for line counts. It cannot sum units. "
+                    "For units sum the quantity. For monetary totals distinguish "
+                    "unit rates from extended amounts."
+                )
         paths: dict[str, set[str]] = {}
         for eq in scope.find_all(exp.EQ):
             if not eq.find_ancestor(exp.Join, exp.Where):
@@ -286,7 +334,7 @@ class Review:
 
     def _evidence(
         self, ctx: ToolContext, connector: SQLDatabase, statement: exp.Expression
-    ) -> tuple[str, list[str]]:
+    ) -> tuple[str, list[str], str]:
         """Start from physical sources, excluding CTE aliases and other searches."""
         sources = [
             table
@@ -324,7 +372,11 @@ class Review:
             for name, block in related.items()
             if name in adjacent and name not in seeds
         )
-        return "\n".join(blocks)[:16000], _risks(statement, graph)
+        return (
+            "\n".join(blocks)[:16000],
+            _risks(statement, graph),
+            _count_candidate(statement, graph),
+        )
 
     def refuse(self, ctx: ToolContext, feedback: str, message: str = _UNCERTAIN) -> str:
         self.message = message
@@ -352,8 +404,21 @@ class Review:
         try:
             if self.client is None:
                 self.client = get_sql_reviewer_client(self.generator)
-            catalog, observations = self._evidence(ctx, connector, statement)
+            catalog, observations, candidate = self._evidence(ctx, connector, statement)
             system = _FINAL if final else _DIAGNOSTIC
+            schema = Verdict
+            if final and candidate:
+                schema = CountVerdict
+                system = (
+                    """First classify the question independently of the SQL and stored data.
+Imagine one transaction containing seven units in one line.
+If the user asks for units they want seven (additive_quantity).
+If they ask for records, lines or transactions they want one (records).
+Use other when neither applies. Keep that classification even if all current
+rows happen to have quantity one. Reject COUNT for additive_quantity.
+"""
+                    + system
+                )
             if not final and _is_profile(statement):
                 # A unit warning intended for the final answer can prevent
                 # the analyst from checking which unit a column represents.
@@ -375,9 +440,9 @@ class Review:
                     SystemMessage(content=system),
                     HumanMessage(content=json.dumps(payload, ensure_ascii=False)),
                 ],
-                Verdict,
+                schema,
             )
-            if not isinstance(result, Verdict):
+            if not isinstance(result, schema):
                 raise ValueError("Missing verdict")
         except Exception:
             # A provider failure is not a semantic objection. Do not send the
@@ -386,6 +451,16 @@ class Review:
             self.stopped = True
             self.message = _UNAVAILABLE
             return self.message
+        if (
+            isinstance(result, CountVerdict)
+            and result.requested_measure == "additive_quantity"
+        ):
+            return self.refuse(
+                ctx,
+                f"COUNT counts records. The requested quantity must reflect multiple units per record. "
+                f"Check whether SUM({candidate}) measures that quantity even though every current value is one.",
+                _CLARIFICATION["measure"],
+            )
         if result.verdict == "accept":
             if final:
                 self.message = ""

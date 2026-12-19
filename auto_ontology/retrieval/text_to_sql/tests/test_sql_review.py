@@ -319,6 +319,49 @@ def test_nested_alias_cannot_hide_the_physical_measure() -> None:
     assert "b.price" in hint and "Fee per booking" in hint
 
 
+@pytest.mark.parametrize(
+    "basis,allowed", [("records", True), ("additive_quantity", False)]
+)
+def test_reviewer_distinguishes_count_from_quantity(
+    checked, monkeypatch, basis, allowed
+):
+    ctx, review = checked
+    graph = RelationshipMap(
+        copied_from={("b", "price"): "schedule.rate"},
+        uniform_ones={("b", "n")},
+    )
+    monkeypatch.setattr(
+        sql_review.review_catalog, "neighborhood", lambda *_args, **_kw: graph
+    )
+    review.return_value = sql_review.CountVerdict(
+        requested_measure=basis, verdict="accept", feedback="", concern="none"
+    )
+    sql = "SELECT COUNT(*) AS amount FROM b"
+    message, answer = loop.submit(ctx, sql)
+    assert review.call_args.args[2] == sql_review.CountVerdict
+    assert (answer is not None) == allowed
+    assert ("SUM(b.n)" in message) == (not allowed)
+    assert bool(ctx.connectors[0].executed) == allowed
+
+
+def test_direct_sum_warning_and_quantity_check_only_use_supported_fields():
+    graph = RelationshipMap(
+        measures={("b", "price"): "repeated fee"},
+        copied_from={("b", "price"): "schedule.rate"},
+        uniform_ones={("b", "n")},
+    )
+    direct = parse_one("SELECT SUM(z.price) FROM b z")
+    weighted = parse_one("SELECT SUM(b.price*b.n) FROM b")
+    assert "schedule.rate" in " ".join(sql_review._risks(direct, graph))
+    assert "direct sum" not in " ".join(sql_review._risks(weighted, graph))
+    assert not sql_review._count_candidate(parse_one("SELECT COUNT(*) FROM a"), graph)
+    assert not sql_review._count_candidate(
+        parse_one("SELECT COUNT(DISTINCT b.owner) FROM b"), graph
+    )
+    graph.uniform_ones.add(("b", "active"))
+    assert not sql_review._count_candidate(parse_one("SELECT COUNT(*) FROM b"), graph)
+
+
 def test_review_only_sees_query_sources_and_visible_neighbors(checked, monkeypatch):
     ctx, review = checked
     ctx.show_table("main", "b")
