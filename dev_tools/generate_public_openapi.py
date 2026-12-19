@@ -27,6 +27,8 @@ RETIRED = {
 }
 ADDED = {
     "POST /api/semantic-compilation/reindex": "Rebuild local indexes in the background.",
+    "GET /api/semantic-compilation/relationship-reviews": "Inspect competing parents and prior decisions for a source.",
+    "POST /api/semantic-compilation/relationship-reviews": "Recheck the evidence and approve or reject a parent.",
     "POST /api/semantic-compilation/retry": "Retry a source job independently.",
     "GET /api/configurations/models": "Inspect masked model configuration.",
     "PUT /api/configurations/models": "Validate and store a model revision.",

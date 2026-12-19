@@ -375,7 +375,8 @@ FastAPI. The [contract check](../../../dev_tools/generate_public_openapi.py)
 compares all 150 legacy operations. It requires 145 shared operations to
 keep their grants and records why five are retired. Phase 4 added eleven
 operations, Phase 5 added three for model settings and Phase 6 added
-two for recovery. The standalone contract now has 161 operations.
+two for recovery. The two [relationship review operations](local-api.md#review-possible-relationships)
+bring the standalone contract to 163 operations.
 The previous Next.js and MCP contract remains available for existing deployments.
 
 ```bash

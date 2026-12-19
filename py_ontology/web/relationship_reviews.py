@@ -51,7 +51,7 @@ class RelationshipReview(BaseModel):
     history: list[RelationshipDecision]
 
 
-class ReviewRequest(BaseModel):
+class RelationshipReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     database_name: str
     child_id: str
@@ -66,7 +66,7 @@ def list_relationship_reviews(database_name: str) -> list[dict[str, Any]]:
     return reviews.list_reviews(database_name)
 
 
-def _recheck(body: ReviewRequest) -> list[dict[str, Any]]:
+def _recheck(body: RelationshipReviewRequest) -> list[dict[str, Any]]:
     from auto_ontology.semantic.local_relationships import recheck
 
     source = _runtime.source_for(body.database_name)
@@ -86,7 +86,9 @@ def _recheck(body: ReviewRequest) -> list[dict[str, Any]]:
 
 
 @router.post("/relationship-reviews")
-def decide_relationship(request: Request, body: ReviewRequest) -> dict[str, bool]:
+def decide_relationship(
+    request: Request, body: RelationshipReviewRequest
+) -> dict[str, bool]:
     """Recheck the comparison before accepting an administrator's decision."""
     try:
         with share_scope(body.database_name):

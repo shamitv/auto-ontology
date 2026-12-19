@@ -87,6 +87,34 @@ parameter to select the connection. Omitting it on reindex selects all
 configured sources and requires them all to be idle. A 202 response means
 the job was accepted. Check status for completion.
 
+## Review possible relationships
+
+For a newly configured SQLite source, go to **Settings → Connections**.
+Under a ready source, expand **Review relationships** and select a child
+column. This section appears when there are comparisons or decisions to
+show. Upgrading leaves existing compiled sources alone.
+
+Compare each proposed parent with the meaning of the child column.
+Several unrelated tables can contain the same integer IDs. **Lost** counts
+non-null child rows without a match. **Extra** counts rows added because
+one child row matched several parents.
+
+- **Approve** and confirm to make the relationship available for joins.
+  Approval requires a unique parent and exactly one match for every
+  non-null child row. Other pending choices for the column are set aside.
+- **Reject** and confirm to keep that candidate out of joins. Other
+  candidates stay unchanged.
+- Leave any uncertain choices pending. Pending choices stay out of joins.
+
+Only administrators can list or decide reviews. For scripts, use
+`GET /api/semantic-compilation/relationship-reviews?database_name=NAME`.
+Send `database_name`, `child_id`, `attribute_id`, `version` and `action`
+(`approve` or `reject`) as JSON in a POST to the same path. The server
+rechecks the comparison before saving the decision. If the version or
+evidence has changed, a 409 response means you should inspect the updated
+comparison before deciding again. Earlier decisions remain in **Decision
+history**.
+
 ## Use FastAPI directly
 
 This example exercises the [FastAPI contract](../../openapi/py-ontology-api.json).
