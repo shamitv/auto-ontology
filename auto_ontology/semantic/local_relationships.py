@@ -130,7 +130,6 @@ def _choose(
     words = fk._name_words(name)
     if not words or not re.search(r"[_\s]|[a-z][A-Z]|(?:id|key|code)$", name):
         return None
-    hits = fk._vector_hits(col, retriever, database_name) if retriever else []
     named = [
         i
         for i in items
@@ -141,13 +140,16 @@ def _choose(
         )
     ]
     if named:
-        return (
-            named[0]["attribute_id"] if len(named) == 1 and named[0] in valid else None
-        )
+        # Other children with this name can look unique in a sample. Only
+        # lossless, unique parents compete. Never fall back to an unrelated
+        # dense key when every namesake fails the full check.
+        supported = [i for i in named if i in valid]
+        return supported[0]["attribute_id"] if len(supported) == 1 else None
     # For role names (including self references), require both a choice
     # among all lossless candidates and a separate, value-blind judgement.
     if not retriever or len(valid) > 20:
         return None
+    hits = fk._vector_hits(col, retriever, database_name)
     by_id = {h["metadata"]["id"]: h for h in hits}
     options = []
     for i in valid:

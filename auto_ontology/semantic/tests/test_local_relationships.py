@@ -47,6 +47,11 @@ def test_dense_keys_need_disambiguation_and_full_coverage(monkeypatch):
     ):
         assert local._choose("shop", col, [customer | invalid, other], None) is None
     assert local._choose("shop", col, [customer, customer], None) is None
+    another_child = customer | dict(attribute_id="returns", unique=False, joined=900)
+    assert (
+        local._choose("shop", col, [customer, another_child], object()) == "CustomerId"
+    )
+    assert local._choose("shop", col, [another_child, other], object()) is None
     # Even a sole surviving target could be an unrelated dense sequence.
     assert local._choose("shop", col | {"name": "xrnti"}, [customer], object()) is None
     monkeypatch.setattr(fk, "_vector_hits", lambda *args: [])
