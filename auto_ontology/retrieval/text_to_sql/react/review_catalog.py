@@ -139,6 +139,7 @@ class RelationshipMap:
     """Bounded catalog evidence scoped to one connector."""
 
     tables: dict[str, str] = field(default_factory=dict)
+    identifiers: dict[str, str] = field(default_factory=dict)
     keys: set[tuple[str, str]] = field(default_factory=set)
     repeating: set[tuple[str, str]] = field(default_factory=set)
     references: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
@@ -347,6 +348,12 @@ def neighborhood(
         line = describe(t, links[n], parents[n], facts.descriptions, compact=compact)
         if len(line) <= budget:
             result.tables[n] = line
+            fields = [
+                _quote(c["name"])
+                for c in t["columns"][:_MAX_COLUMNS]
+                if (n, c["name"]) in visible
+            ]
+            result.identifiers[n] = f"main.{_quote(n)} ({', '.join(fields)})"
             for col in t["columns"][:_MAX_COLUMNS]:
                 field_name = col["name"]
                 profile = facts.descriptions.get(field_name)

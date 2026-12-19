@@ -399,6 +399,13 @@ def check_query(
         sql = _sanitize_sql_for_dialect(sql, dialect)
     check = check_sql(sql, dialect, catalog)
     if check.problems or check.statement is None:
+        if ctx.review and check.statement is not None:
+            hint = ctx.review.name_hint(connector, check.statement)
+            used = len("\n- ".join(check.problems)) + len(
+                "Not accepted. Fix these first:\n- \n- "
+            )
+            if hint and used + len(hint) <= config.max_observation_chars():
+                check.problems.append(hint)
         return check
     if bound := bound_catalog(connector):
         if problems := foreign_catalogs(check.statement, bound):

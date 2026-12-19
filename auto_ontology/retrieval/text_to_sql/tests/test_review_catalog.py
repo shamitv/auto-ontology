@@ -204,6 +204,7 @@ def test_explicit_seeds_only_grow_their_component_in_input_order(catalog, monkey
     assert not rc.neighborhood(ctx, db, seeds=[]).tables
     assert not rc.neighborhood(ctx, db, seeds=["missing"]).tables
     info = rc.neighborhood(ctx, db, seeds=["PRODUCTS", "items", "Products"])
+    assert info.identifiers["Items"] == 'main."Items" ("A", "B", "N")'
     assert "one on every row" in info.measures["items", "n"]
     assert info.uniform_ones == {("items", "n")}
     assert list(info.tables) == ["Products", "Items", "Orders"]

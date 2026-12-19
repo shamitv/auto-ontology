@@ -139,6 +139,49 @@ def test_review_cannot_grant_access(checked: tuple[ToolContext, Mock]) -> None:
     assert not ctx.connectors[0].executed
 
 
+def test_blocked_probe_can_retry_after_retrieval(checked, monkeypatch):
+    ctx, review = checked
+    ctx.shown_tables.clear()
+
+    def lookup(*args):
+        ctx.show_table(None, "b")
+        return "main.b(owner, price, n)"
+
+    monkeypatch.setattr(loop, "retrieve", lookup)
+    sql = "SELECT SUM(n) FROM b"
+    model = ScriptedModel(
+        [
+            AIMessage(content="", tool_calls=[call("run_sql", "1", sql=sql)]),
+            AIMessage(content="", tool_calls=[call("retrieve", "2", query="bookings")]),
+            AIMessage(content="", tool_calls=[call("run_sql", "3", sql=sql)]),
+            AIMessage(content="", tool_calls=[call("run_sql", "4", sql=sql)]),
+            AIMessage(content="", tool_calls=[call("submit", "5", sql=sql)]),
+        ]
+    )
+    result = loop.run_episode(model, ctx, ctx.question)
+    assert "Not in view" in model.seen[1][-1].content
+    assert "already made" in model.seen[4][-1].content
+    assert result.submission and ctx.connectors[0].executed == [sql]
+    assert [
+        json.loads(m.args[1][-1].content)["purpose"] for m in review.call_args_list
+    ] == ["exploration", "final"]
+
+
+def test_identifier_hint_respects_retrieval_and_source(checked):
+    ctx, review = checked
+    ctx.review.shown = {"displayed", "different source"}
+    ctx.review.identifiers = {
+        ("shop", "b"): ("displayed", 'main."b" ("owner", "price", "n")'),
+        ("shop", "x"): ("clipped", 'main."x" ("invisible")'),
+        ("other", "a"): ("different source", 'main."a" ("private_field")'),
+    }
+    error = run_sql.run_sql(ctx, "SELECT missing FROM b")
+    assert 'main."b" ("owner", "price", "n")' in error
+    assert "invisible" not in error and "private_field" not in error
+    review.assert_not_called()
+    assert not ctx.connectors[0].executed
+
+
 def test_disabled_calculations_cannot_bypass_review(
     checked: tuple[ToolContext, Mock],
 ) -> None:

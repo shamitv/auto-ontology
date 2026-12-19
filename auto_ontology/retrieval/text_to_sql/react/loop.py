@@ -950,7 +950,19 @@ def run_episode(
                 made.add(key)
                 calls += 1
                 follow_ups = ctx.follow_ups
+                previous_runs = ctx.sql_runs
                 observation, answer = _dispatch(ctx, name, args, offered)
+                if (
+                    ctx.review
+                    and name == ToolName.RUN_SQL
+                    and not answers
+                    and previous_runs == ctx.sql_runs
+                    and ctx.review.feedback_turn != ctx.review.turn
+                ):
+                    # A static rejection has no previous result. Retrieval
+                    # can bring a missing table into view. A retry still
+                    # costs a tool call and must pass every check again.
+                    made.discard(key)
                 if (
                     ctx.review
                     and answers

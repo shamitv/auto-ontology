@@ -287,6 +287,9 @@ class Review:
     generator: Any = field(repr=False)
     client: Any = field(default=None, repr=False)
     shown: set[str] = field(default_factory=set, repr=False)
+    identifiers: dict[tuple[str, str], tuple[str, str]] = field(
+        default_factory=dict, repr=False
+    )
     profile_cache: review_catalog.ProfileCache = field(default_factory=dict, repr=False)
     corrections: int = 0
     turn: int | None = None
@@ -326,11 +329,38 @@ class Review:
         except Exception:
             logger.warning("Relationship summaries unavailable for SQL review")
             return {}
+        for name, signature in graph.identifiers.items():
+            self.identifiers[connector.database_name, name.lower()] = (
+                graph.tables[name],
+                signature,
+            )
         return {
             name: block
             for name, block in graph.tables.items()
             if block not in self.shown
         }
+
+    def name_hint(self, connector: SQLDatabase, statement: exp.Expression) -> str:
+        """Repeat exact identifiers for this source only when shown by retrieval."""
+        targets = {t.name.lower() for t in statement.find_all(exp.Table)}
+        choices = {
+            name: signature
+            for (database, name), (block, signature) in self.identifiers.items()
+            if database == connector.database_name and block in self.shown
+        }
+        lines = []
+        remaining = 1400
+        for name in sorted(choices, key=lambda n: (n not in targets, n)):
+            signature = choices[name]
+            if len(signature) < remaining:
+                lines.append(signature)
+                remaining -= len(signature) + 1
+        if not lines:
+            return ""
+        return (
+            "Copy the exact identifiers from the retrieved catalog. Use each column only on its own table.\n"
+            + "\n".join(lines)
+        )
 
     def _evidence(
         self, ctx: ToolContext, connector: SQLDatabase, statement: exp.Expression
