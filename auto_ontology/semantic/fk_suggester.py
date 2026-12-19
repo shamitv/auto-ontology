@@ -237,6 +237,12 @@ def suggest_potential_foreign_keys(
         and (profiling.get(name) or {}).get("is_unique") is not False
     } - not_useful
     allowed = {col["name"] for col in candidates} - not_useful
+    if use_live_samples:
+        # Keep potential target keys available as attributes. The independent
+        # source check will still test them as children if the sample was wrong.
+        allowed -= {
+            name for name, profile in profiling.items() if profile.get("is_unique")
+        }
     filtered: list[PotentialFkSuggestion] = []
     seen: set[str] = set()
     for item in result.fk_suggestions:

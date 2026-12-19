@@ -2145,6 +2145,7 @@ def test_local_lookup_error_cannot_succeed_with_no_relationships() -> None:
 
     with (
         patch.object(semantic_fk.session, "is_local", return_value=True),
+        patch.object(semantic_fk.local_relationships, "enabled", return_value=False),
         pytest.raises(
             RelationshipDiscoveryError, match="Relationship discovery failed"
         ),

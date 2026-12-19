@@ -210,6 +210,8 @@ def resolve_semantic_fks(
     Returns the total number of SEMANTIC_FK edges created.
     """
     created = _resolve_semantic_fks(database_name, excluded_table_ids)
+    if local_relationships.enabled(database_name):
+        created += local_relationships.discover(database_name, excluded_table_ids)
     select_semantic_fk_join_defaults(database_name)
     return created
 
@@ -316,7 +318,7 @@ def _resolve_semantic_fks(
         len(llm_queue),
     )
 
-    if not llm_queue:
+    if not llm_queue or local_relationships.enabled(database_name):
         return declared_written
 
     retriever = _build_retriever(database_name)

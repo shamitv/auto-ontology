@@ -454,3 +454,22 @@ def test_live_profile_controls_examples_and_withheld_values() -> None:
     assert "ref (INTEGER) [samples: 19, 40] [is_unique: false]" in prompt
     assert "obsolete" not in prompt
     assert cols[0]["sample_values"] == ["obsolete"]
+
+
+def test_local_potential_parent_keeps_its_attribute() -> None:
+    with (
+        patch("auto_ontology.semantic.fk_suggester.get_llm_client"),
+        patch(
+            "auto_ontology.semantic.fk_suggester.invoke_with_structured_output",
+            return_value=FkAndPkResult(
+                fk_suggestions=[PotentialFkSuggestion(column_name="x", rationale="id")]
+            ),
+        ),
+    ):
+        result = suggest_potential_foreign_keys(
+            {"name": "orders"},
+            {"columns": [{"name": "x", "data_type": "INTEGER"}]},
+            {"x": {"is_unique": True}},
+            use_live_samples=True,
+        )
+    assert not result.suggestions
