@@ -15,12 +15,20 @@ from py_ontology._storage import open_storage
 
 def _seed() -> list[dict]:
     write = store().query_write
-    write(s.catalog_database.insert().values(id="db", name="shop"))
+    write(s.catalog_database.insert().values(id="db", name="shop", dialect="sqlite"))
     write(s.catalog_schema.insert().values(id="main", name="main", database_id="db"))
     items = []
     for table in ("orders", "people", "products", "places"):
         write(s.catalog_table.insert().values(id=table, name=table, schema_id="main"))
-        write(s.catalog_column.insert().values(id=table, name="key", table_id=table))
+        write(
+            s.catalog_column.insert().values(
+                id=table,
+                name="key",
+                table_id=table,
+                data_type="INTEGER",
+                is_unique=table != "orders",
+            )
+        )
         if table == "orders":
             continue
         write(
@@ -186,6 +194,7 @@ def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import sqlite3
     from contextlib import closing
     from fastapi.testclient import TestClient
+    from auto_ontology.connectors.registry import local_connectors
     from auto_ontology.semantic import local_relationships
     from dev_tools.tests.test_local_web import OWNER, PASSWORD, invite_viewer, login
     from py_ontology import _runtime
@@ -195,7 +204,14 @@ def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     db = tmp_path / "shop.sqlite"
     with closing(sqlite3.connect(db)) as conn:
-        conn.execute("CREATE TABLE orders (key INTEGER)")
+        conn.executescript("""
+            CREATE TABLE orders (key INTEGER);
+            INSERT INTO orders VALUES (1),(2),(3),(4),(1),(2),(3),(4),(1),(2),(NULL);
+            CREATE TABLE people (key INTEGER);
+            INSERT INTO people VALUES (1),(2),(3),(4);
+            CREATE TABLE places AS SELECT * FROM people;
+            CREATE TABLE products AS SELECT * FROM people;
+        """)
     source = Source.startup(f"sqlite://{db}")
     monkeypatch.setattr(_runtime, "_sources", {"shop": source})
     directory = tmp_path / "instance"
@@ -203,8 +219,12 @@ def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = "/api/semantic-compilation/relationship-reviews"
     listing = path + "?database_name=shop"
     with open_storage(directory), TestClient(create_app()) as client:
-        items = _seed()
-        reviews.replace_candidates("shop", "orders", items)
+        local_relationships.register_new_source("shop")
+        _seed()
+        with closing(source.open()) as connector, local_connectors([connector]):
+            assert connector.execute("PRAGMA query_only").iloc[0, 0] == 1
+            assert local_relationships.discover("shop", frozenset()) == 0
+        assert not _edges()
         bootstrap(OWNER, PASSWORD)
         assert client.get(listing).status_code == 401
         owner = login(client)
@@ -214,16 +234,12 @@ def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             assert other.get(listing).status_code == 403
             assert other.post(path, json={}).status_code == 403
 
-        def recheck(name: str, child: str, connector) -> list[dict]:
-            assert connector.database_name == name == "shop" and child == "orders"
-            assert connector.execute("PRAGMA query_only").iloc[0, 0] == 1
-            return items
-
-        monkeypatch.setattr(local_relationships, "recheck", recheck, raising=False)
         response = client.get(listing)
         assert response.status_code == 200, response.text
         assert "private" not in response.text and str(db) not in response.text
         row = response.json()[0]
+        assert len(row["candidates"]) == 3
+        assert all(item["can_approve"] for item in row["candidates"])
         payload = dict(
             database_name="shop",
             child_id="orders",
@@ -244,11 +260,25 @@ def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         payload.update(
             attribute_id="people", action="approve", version=_read()["version"]
         )
-        items[2] = dict(items[2], non_null=11)
+        # Source-only drift in a different parent still invalidates the choice.
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("INSERT INTO places VALUES (1)")
         assert client.post(path, json=payload).status_code == 409
         assert not _edges()
+        places = next(i for i in _read()["candidates"] if i["attribute_id"] == "places")
+        assert not places["can_approve"] and places["joined"] == 13
         payload.update(version=client.get(listing).json()[0]["version"])
         assert client.post(path, json=payload).status_code == 200
         saved = client.get(listing).json()[0]
         assert saved["history"][-1]["actor"] == owner
+        assert _edges() == ["people"]
+    with (
+        open_storage(directory),
+        closing(source.open()) as connector,
+        local_connectors([connector]),
+    ):
+        assert local_relationships.discover("shop", frozenset()) == 0
+        # The duplicate also makes places.key a potential new child.
+        rows = {item["child_id"]: item for item in reviews.list_reviews("shop")}
+        assert rows["orders"]["version"] == saved["version"]
         assert _edges() == ["people"]
