@@ -9,6 +9,9 @@ Help py-ontology users get accurate counts and totals when table and column
 names are masked. Investigate the seven missed answers, fix the underlying
 problems in a way that works across databases, and repeat the full benchmark.
 
+The [investigation and benchmark results](results.md) cover the seven original
+misses, what changed in each build and the cost of reviewing each proposal.
+
 ## In scope
 
 - Trace the six wrong answers and one clarification. They involved counting

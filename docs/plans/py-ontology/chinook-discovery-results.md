@@ -14,6 +14,9 @@ The earlier failure with intact names came from a SQLite retrieval defect. The r
 
 ## Results before administrator decisions
 
+The [follow-up comparison](../chat-query-accuracy/results.md) covers the masked
+instances after an administrator approved the 11 correct relationships.
+
 Each row represents a fresh installation, one compilation and 11 independent questions. **Saved** and **Pending** count reference pairs. **Join** requires the intended relationship and direction. **Replay** counts returned SQL results reproduced independently. **Rows** compares ordered results with the reference. **Answer** checks the text against those results. A request for clarification earns no answer or join credit.
 
 | Model | Schema | Saved | Pending | Join | Replay | Rows | Answer | Clarify |
