@@ -180,3 +180,75 @@ def test_preserve_existing_links(local) -> None:
     assert not _read()["history"]
     store().query_write(s.catalog_database.delete())
     assert not store().query_read(select(reviews.queue))
+
+
+def test_admin_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+    from contextlib import closing
+    from fastapi.testclient import TestClient
+    from auto_ontology.semantic import local_relationships
+    from dev_tools.tests.test_local_web import OWNER, PASSWORD, invite_viewer, login
+    from py_ontology import _runtime
+    from py_ontology._server import create_app
+    from py_ontology._sources import Source
+    from py_ontology.web.accounts import bootstrap
+
+    db = tmp_path / "shop.sqlite"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("CREATE TABLE orders (key INTEGER)")
+    source = Source.startup(f"sqlite://{db}")
+    monkeypatch.setattr(_runtime, "_sources", {"shop": source})
+    directory = tmp_path / "instance"
+    directory.mkdir()
+    path = "/api/semantic-compilation/relationship-reviews"
+    listing = path + "?database_name=shop"
+    with open_storage(directory), TestClient(create_app()) as client:
+        items = _seed()
+        reviews.replace_candidates("shop", "orders", items)
+        bootstrap(OWNER, PASSWORD)
+        assert client.get(listing).status_code == 401
+        owner = login(client)
+        viewer = invite_viewer(client)
+        with TestClient(client.app) as other:
+            login(other, viewer)
+            assert other.get(listing).status_code == 403
+            assert other.post(path, json={}).status_code == 403
+
+        def recheck(name: str, child: str, connector) -> list[dict]:
+            assert connector.database_name == name == "shop" and child == "orders"
+            assert connector.execute("PRAGMA query_only").iloc[0, 0] == 1
+            return items
+
+        monkeypatch.setattr(local_relationships, "recheck", recheck, raising=False)
+        response = client.get(listing)
+        assert response.status_code == 200, response.text
+        assert "private" not in response.text and str(db) not in response.text
+        row = response.json()[0]
+        payload = dict(
+            database_name="shop",
+            child_id="orders",
+            version=row["version"],
+            attribute_id="products",
+            action="reject",
+        )
+        assert (
+            client.post(
+                path, json=payload, headers={"X-CSRF-Token": "wrong"}
+            ).status_code
+            == 403
+        )
+        assert client.post(path, json={**payload, "actor": "forged"}).status_code == 422
+        assert client.post(path, json=payload).status_code == 200
+        assert not _edges()
+        assert client.post(path, json=payload).status_code == 409
+        payload.update(
+            attribute_id="people", action="approve", version=_read()["version"]
+        )
+        items[2] = dict(items[2], non_null=11)
+        assert client.post(path, json=payload).status_code == 409
+        assert not _edges()
+        payload.update(version=client.get(listing).json()[0]["version"])
+        assert client.post(path, json=payload).status_code == 200
+        saved = client.get(listing).json()[0]
+        assert saved["history"][-1]["actor"] == owner
+        assert _edges() == ["people"]

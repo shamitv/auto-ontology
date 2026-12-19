@@ -41,6 +41,7 @@ def create_app(
         history,
         management,
         models,
+        relationship_reviews,
         security,
         settings as web_settings,
         signin,
@@ -105,6 +106,7 @@ def create_app(
     security.register(app, web_settings.router)
     security.register(app, history.router)
     security.register(app, sources.router)
+    security.register(app, relationship_reviews.router)
     catalog.mount(app)
 
     @app.get("/api/health/live")
