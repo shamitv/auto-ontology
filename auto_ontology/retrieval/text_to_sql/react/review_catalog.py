@@ -28,6 +28,7 @@ _MAX_COLUMNS = 32
 _MAX_CHARS = 12500
 _MAX_ROWS = 20000
 Row = dict[str, Any]
+ProfileCache = dict[tuple[str, str], dict[str, str]]
 
 
 def _quote(name: str) -> str:
@@ -92,6 +93,7 @@ class RelationshipMap:
     tables: dict[str, str] = field(default_factory=dict)
     keys: set[tuple[str, str]] = field(default_factory=set)
     repeating: set[tuple[str, str]] = field(default_factory=set)
+    references: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
 
     def render(self) -> str:
         return "\n".join(self.tables.values())
@@ -132,12 +134,22 @@ def describe(
     return "\n".join(lines)
 
 
-def neighborhood(ctx: ToolContext, connector: SQLDatabase) -> RelationshipMap:
-    """Include connecting tables that may have no matching text of their own."""
+def neighborhood(
+    ctx: ToolContext,
+    connector: SQLDatabase,
+    *,
+    seeds: list[str] | None = None,
+    profile_cache: ProfileCache | None = None,
+) -> RelationshipMap:
+    """Grow from the named tables in priority order, or all shown tables by default.
+
+    Share a profile cache across lookups to bound diagnostics per question.
+    """
     result = RelationshipMap()
     database = connector.database_name
     if (
-        connector.dialect != "sqlite"
+        seeds == []
+        or connector.dialect != "sqlite"
         or not database
         or not local_relationships.enabled(database)
     ):
@@ -177,7 +189,13 @@ def neighborhood(ctx: ToolContext, connector: SQLDatabase) -> RelationshipMap:
         for r, _ in rows
         for side in ("source", "target")
     }
-    chosen = [n for n in sorted(names) if ctx.was_shown("main", n)]
+    if seeds is None:
+        chosen = [n for n in sorted(names) if ctx.was_shown("main", n)]
+    else:
+        by_name = {n.lower(): n for n in names}
+        chosen = list(
+            dict.fromkeys(by_name[s.lower()] for s in seeds if s.lower() in by_name)
+        )
     if not chosen:
         return result
     # Include the connected component for small catalogs, stopping at the table cap.
@@ -215,7 +233,9 @@ def neighborhood(ctx: ToolContext, connector: SQLDatabase) -> RelationshipMap:
         )
         if (a, x) not in visible or (b, y) not in visible:
             continue
-        result.keys.update(((a.lower(), x.lower()), (b.lower(), y.lower())))
+        source, target_key = (a.lower(), x.lower()), (b.lower(), y.lower())
+        result.references[source] = target_key
+        result.keys.update((source, target_key))
         parents[b].add(y)
         target = f"reference -> {b}.{y}"
         if item:
@@ -223,18 +243,23 @@ def neighborhood(ctx: ToolContext, connector: SQLDatabase) -> RelationshipMap:
                 f" ({item['non_null']} non-null, {item['distinct_values']} distinct)"
             )
             if item["distinct_values"] < item["non_null"]:
-                result.repeating.add((a.lower(), x.lower()))
+                result.repeating.add(source)
         links[a][x] = target
     budget = _MAX_CHARS
-    probes = 0
+    cache = profile_cache if profile_cache is not None else {}
+    metered = (
+        ctx.cost_status is not None
+        or ctx.can_run_queries is not None
+        or callable(getattr(connector, "cost_status", None))
+        or callable(getattr(connector, "can_run_queries", None))
+    )
     for n in chosen:
         t = tables.get(n)
         if not t:
             continue
-        profiles = {}
-        if len(links[n]) >= 2 and probes < 3:
-            probes += 1
-            profiles = _profiles(
+        key = (database, n)
+        if not metered and len(links[n]) >= 2 and key not in cache and len(cache) < 3:
+            cache[key] = _profiles(
                 connector,
                 n,
                 [
@@ -245,7 +270,7 @@ def neighborhood(ctx: ToolContext, connector: SQLDatabase) -> RelationshipMap:
                     and c["name"] not in parents[n]
                 ],
             )
-        line = describe(t, links[n], parents[n], profiles)
+        line = describe(t, links[n], parents[n], cache.get(key, {}))
         if len(line) <= budget:
             result.tables[n] = line
             budget -= len(line) + 1

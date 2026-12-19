@@ -96,5 +96,101 @@ def test_association_keys_override_generated_labels(
     assert "reference -> members.k" in info.render()
     assert "17 non-null, 4 distinct" in info.render()
     assert ("flags", "x") in info.repeating
+    assert info.references == {
+        ("flags", "x"): ("circles", "k"),
+        ("flags", "y"): ("members", "k"),
+    }
     assert all(s not in info.render() for s in ("guessed quantity", "hidden", "wrong"))
+    assert not db.executed
+    assert not rc.neighborhood(ctx, db, seeds=["hidden", "wrong"]).tables
+
+
+@pytest.fixture
+def catalog(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolContext, SQLiteConnector]:
+    db = SQLiteConnector("""
+        CREATE TABLE Items (A INTEGER, B INTEGER, N INTEGER);
+        INSERT INTO Items VALUES (1, 2, 1), (3, 4, 1);
+    """)
+    ctx = ToolContext(connectors=[db])
+    ctx.show_table("main", "Unrelated")
+    ctx.show_table("main", "Items")
+    edges = [
+        dict(
+            use_in_join_paths=True,
+            source_table_id=child,
+            source_table_name=child,
+            source_schema_name="main",
+            source_column_name=column,
+            source_column_id=child + column,
+            target_column_name="Id",
+            target_schema_name="main",
+            target_table_name=parent,
+            target_table_id=parent,
+            target_attribute_id=parent,
+        )
+        for child, column, parent in [
+            ("Items", "A", "Orders"),
+            ("Items", "B", "Products"),
+            ("Unrelated", "A", "Elsewhere"),
+        ]
+    ]
+
+    def fetch(ids: list[str]) -> list[dict[str, Any]]:
+        return [
+            dict(
+                name=name,
+                database_name=db.database_name,
+                schema_name="main",
+                columns=[
+                    dict(name=c, data_type="INTEGER")
+                    for c in (["A", "B", "N"] if name == "Items" else ["Id", "A"])
+                ],
+            )
+            for name in ids
+        ]
+
+    monkeypatch.setattr(rc.local_relationships, "enabled", lambda _: True)
+    monkeypatch.setattr(rc.attributes, "fetch_semantic_fk_join_groups", lambda _: edges)
+    monkeypatch.setattr(rc.relationship_reviews, "list_reviews", lambda _: [])
+    monkeypatch.setattr(rc.datasources, "fetch_tables_by_ids", fetch)
+    return ctx, db
+
+
+def test_explicit_seeds_only_grow_their_component_in_input_order(catalog, monkeypatch):
+    ctx, db = catalog
+    assert not rc.neighborhood(ctx, db, seeds=[]).tables
+    assert not rc.neighborhood(ctx, db, seeds=["missing"]).tables
+    info = rc.neighborhood(ctx, db, seeds=["PRODUCTS", "items", "Products"])
+    assert list(info.tables) == ["Products", "Items", "Orders"]
+    assert info.references == {
+        ("items", "a"): ("orders", "id"),
+        ("items", "b"): ("products", "id"),
+    }
+    assert not info.repeating
+    monkeypatch.setattr(rc, "_MAX_TABLES", 2)
+    limited = rc.neighborhood(ctx, db, seeds=["products", "items"])
+    assert list(limited.tables) == ["Products", "Items"]
+    assert limited.references == {("items", "b"): ("products", "id")}
+
+
+def test_profile_budget_is_shared_across_retrievals_and_databases(catalog):
+    ctx, db = catalog
+    profiles: rc.ProfileCache = {}
+    for database in ("one", "two", "three", "four"):
+        db.database_name = database
+        for table in ("items", "orders"):
+            info = rc.neighborhood(ctx, db, seeds=[table], profile_cache=profiles)
+            assert ("one on every row" in info.render()) == (database != "four")
+    assert list(profiles) == [("one", "Items"), ("two", "Items"), ("three", "Items")]
+    assert len(db.executed) == 3
+
+
+@pytest.mark.parametrize("meter", ["cost_status", "can_run_queries"])
+@pytest.mark.parametrize("on_connector", [True, False])
+def test_metered_lookups_preserve_links_without_probes(catalog, meter, on_connector):
+    ctx, db = catalog
+    setattr(db if on_connector else ctx, meter, lambda: True)
+    info = rc.neighborhood(ctx, db)
+    assert info.references["items", "a"] == ("orders", "id")
+    assert "one on every row" not in info.render()
     assert not db.executed
