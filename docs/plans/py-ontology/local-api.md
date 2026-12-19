@@ -69,6 +69,12 @@ corrections, for a fresh review. By default the review uses the same model,
 endpoint and thinking mode that generated the SQL. Each review adds latency
 and may incur provider charges. Chat withholds results if review fails.
 
+Exploratory SQL can inspect a field before the model decides whether to use
+it. A final query must answer the whole question, even if its rows came
+from a previous check. The model can make up to two corrections. The last
+one is reserved for an answer. Unresolved issues lead to a clarification
+request. Review helps catch mistakes but cannot certify a business rule.
+
 In **Settings → Models → SQL reviewer**, select **Use separate reviewer**
 to configure another endpoint and model. The review prompt includes the
 question, SQL, purpose, permitted catalog descriptions, approved links and

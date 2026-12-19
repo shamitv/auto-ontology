@@ -50,10 +50,12 @@ Metered connections skip these probes.
 The [reviewer](../../../auto_ontology/retrieval/text_to_sql/react/sql_review.py)
 gets a fresh call for each eligible query, including a final submission
 that reuses a previous result. Static access and join checks run first.
-Review compares the requested units and grouping with the underlying
+Final review compares the requested units and grouping with the underlying
 columns and warns about independent detail tables joined to a common parent.
-The model gets up to two correction turns across the question. If the
-problem remains, the application withholds the answer and asks for
+Checks of samples and column distributions have their own review instructions.
+The model gets up to two correction turns across the question. The second
+turn is reserved for an answer. If the problem remains, the application
+withholds the answer and asks for
 clarification. A failed review blocks the result.
 
 The [reviewer settings](../py-ontology/local-api.md#choose-an-sql-reviewer)
@@ -81,3 +83,42 @@ the directed join and replayed returned SQL read-only. It compared ordered
 rows and columns with the reference, rounding floating-point values to seven
 decimal places, and checked the displayed answer against the rows.
 Clarifications counted as unanswered.
+
+## Why the builds differ
+
+1. In `71ef5281` both Flash modes exhausted their attempts on diagnostic
+   queries about units. Multiple diagnostics in one response could spend
+   two attempts before the model saw any feedback.
+2. In `7274ec2b` the generator received feedback from one batch together.
+   This recovered all seven baseline misses. Flash with thinking enabled
+   regressed on question 1. The reviewer rejected a check for missing
+   references because it lacked the requested top-three result.
+3. In `9aa1d59f` the reviewer received separate instructions for diagnostics
+   and answers. The artist question passed. Flash off still rejected a
+   profile of a constant column and suggested a price. Flash on returned
+   the correct number by counting rows. That shortcut depends on the
+   quantities in this fixture.
+4. In `04488acd` a sample or an ungrouped set of column statistics gets a
+   dedicated review. A probe can help rule out an unsuitable field. The
+   final query still has to use the right field. A last correction must
+   address the user’s question.
+5. A separate check on in-memory copies doubled every quantity and
+   recalculated the corresponding bill totals. The fourth build got every
+   original question right, but two queries failed this check. Qwen counted
+   rows for units. Flash off summed prices for spending. The next build
+   added evidence about values that match a field on a referenced parent
+   across every detail row. For ambiguous counts, the reviewer classifies
+   the requested measure before assessing the proposed calculation.
+
+### Isolated reviewer checks
+
+In a separate replay the reviewer initially accepted one wrong query
+that summed prices inside a subquery, renamed them as units and summed
+them again. Showing the input of each inner aggregate with its column
+profile let the reviewer identify the mismatch. After that change the
+reviewer rejected all six original wrong queries. The diagnostic review
+accepted three previously rejected exploratory checks and rejected an
+incomplete final answer. After adding the profile instructions, all six
+replayed field inspections passed. One resubmitted as a final answer was
+rejected. These calls used the corresponding generator settings and
+disposable catalogs. They are separate from the chat scores.
