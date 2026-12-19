@@ -202,7 +202,7 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     ):
         return "Text has multiple formats. Omit the formatting claim"
     return (
-        grounding.category_problem(text, facts)
+        grounding.category_problem(slot, text, facts, refs)
         or grounding.population_problem(slot, text, facts, scope)
         or grounding.binding_problem(slot, text, facts, refs)
     )

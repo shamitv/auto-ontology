@@ -176,10 +176,28 @@ def test_distribution_does_not_certify_a_taxonomy(statement: str) -> None:
     unsupported = review.Definition(text=statement, basis="inferred", refs=["D7.0"])
     assert review._problem("T", unsupported, evidence, grounding.context(evidence))
     assert not grounding.category_problem(
-        "A category used to classify service requests.", evidence
+        "T", "A category used to classify service requests.", evidence, set()
     )
-    assert not grounding.category_problem("The requester's category.", evidence)
-    assert "quoted" in grounding.category_problem("A code labelled 'ABC'.", {})
+    assert not grounding.category_problem(
+        "T", "The requester's category.", evidence, set()
+    )
+    assert "quoted" in grounding.category_problem(
+        "T", "A code labelled 'ABC'.", {}, set()
+    )
+
+
+def test_distribution_applies_to_the_label_and_reference_only() -> None:
+    facts = {
+        "T": dict(table="Request"),
+        "C1": dict(field="status"),
+        "C2": dict(field="timing"),
+        "L1": dict(child="Request", reference="status", parent="State", target="key"),
+        "D1": dict(group="State.name", via="L1"),
+    }
+    claim = "The timestamp covers both date and time."
+    assert not grounding.category_problem("C2", claim, facts, set())
+    assert grounding.category_problem("C1", claim, facts, set())
+    assert grounding.category_problem("C2", claim, facts, {"D1"})
 
 
 def test_a_cited_list_in_a_revision_requires_fresh_adjudication(

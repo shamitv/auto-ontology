@@ -69,20 +69,38 @@ _ASSERTS_PRESENT = re.compile(
 
 # Labels are evidence for choosing a broad role, not a vocabulary for a new
 # taxonomy. Keep enumerations out of generated prose, even with a valid path ID.
+_EXAMPLE = re.compile(
+    r"\be\.g\.|\b(?:such as|including|for example|ranging from|"
+    r"examples? (?:are|include)|among others)\b",
+    re.I,
+)
 _LIST = re.compile(
-    r"\b(?:such as|including|for example|e\.g\.|ranging from|alongside|"
-    r"examples? (?:are|include)|among others)\b"
-    r"|(?:\b(?:cover(?:s|ing)?|span(?:s|ning)?|(?:can )?include[sd]?|"
-    r"range[sd]? from|both|mix of)\b[^.]*\b(?:to|and|or|plus)\b)"
-    r"|,[^.,]+(?:,| (?:and|or|plus) )",
+    r"\b(?:cover(?:s|ing)?|span(?:s|ning)?|include[sd]?|both|mix of|plus)\b"
+    r"[^.;]*\b(?:and|or|plus)\b"
+    r"|\w,\s+[\w-]+(?:\s+[\w-]+){0,2},?\s+(?:and|or|plus)\s+[\w-]+",
     re.I,
 )
 
 
-def category_problem(text: str, facts: Row) -> str:
+def _classified(slot: str, facts: Row, refs: set[str]) -> bool:
+    """An unrelated distribution in the same batch cannot constrain a field."""
+    table = facts["T"]["table"]
+    field = facts[slot].get("field")
+    for key, record in facts.items():
+        if not key.startswith("D"):
+            continue
+        if slot == "T" or key in refs or record["group"] == f"{table}.{field}":
+            return True
+        edge = facts.get(record.get("via"), {})
+        if (edge.get("child"), edge.get("reference")) == (table, field):
+            return True
+    return False
+
+
+def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
     if re.search(r'["“”]|(?<!\w)[‘\x27].+?[’\x27](?!\w)', text):
         return "Omit quoted examples and describe the role in plain language"
-    if any(k.startswith("D") for k in facts) and _LIST.search(text):
+    if _EXAMPLE.search(text) or _LIST.search(text) and _classified(slot, facts, refs):
         return (
             "Use a single inclusive business term without listing subtypes or examples"
         )
@@ -108,12 +126,7 @@ def binding_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
         # Ask for the role rather than accepting a path as proof of a direct
         # relationship. A key name may exist on either side of the same edge.
         if not any(
-            (table, field)
-            in {
-                (edge["child"], edge["reference"]),
-                (edge["parent"], edge["target"]),
-            }
-            for edge in links
+            (table, field) == (edge["child"], edge["reference"]) for edge in links
         ):
             return "Omit join mechanics. Define the local record or field rather than a direct link"
 
@@ -134,8 +147,8 @@ def binding_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
             }
             if (table, field) != parent and (table, field) not in factors:
                 return "Grouped comparison concerns a different binding"
-    if re.search(
-        r"\b(?:equals?|matches|agrees with|identical to|same as)\b", text, re.I
+    if re.search(r"\b(?:equals?|agrees with|identical to|same as)\b", text, re.I) or (
+        re.search(r"\bmatches\b", text, re.I) and any(k.startswith("V") for k in refs)
     ):
         if not any(
             k.startswith("V") and facts[k]["status"] == "snapshot_consistent"
