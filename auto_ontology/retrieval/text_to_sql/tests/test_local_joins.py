@@ -362,3 +362,28 @@ def test_failed_review_lookup_withholds_join_without_leaking_error(
     assert submission is None
     assert "couldn't check" in result and "sensitive" not in result
     assert not ctx.connectors[0].executed
+
+
+def test_counting_lookup_rows_requires_the_right_table(ctx: ToolContext) -> None:
+    _pending()
+    sql = "SELECT Name, COUNT(*) AS sales FROM Artist GROUP BY Name ORDER BY sales"
+    ctx.question = "Which releases have the most sales?"
+    assert not run_sql.check_query(ctx, ctx.connectors[0], sql).problems
+    check = run_sql.check_query(ctx, ctx.connectors[0], sql, final=True)
+    assert "Which table" in check.problems[0]
+    ctx.question = "How many artists share each name?"
+    assert not run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
+
+
+def test_packed_lookup_across_two_tables(ctx: ToolContext) -> None:
+    _pending()
+    sql = """
+        WITH labels AS (
+          SELECT group_concat(ArtistId || '=' || Name) AS listing FROM Artist
+        ), counts AS (
+          SELECT ArtistId AS k, COUNT(*) AS n FROM Album GROUP BY ArtistId
+        )
+        SELECT instr(labels.listing, counts.k || '='), n FROM labels, counts
+    """
+    assert run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
+    assert not ctx.connectors[0].executed

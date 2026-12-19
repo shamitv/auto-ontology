@@ -405,7 +405,7 @@ def check_query(
         return CheckResult(problems, check.statement)
     if problems := tables_not_shown(check.statement, ctx, catalog):
         return CheckResult(problems, check.statement)
-    issue = local_joins.check(connector, check.statement, catalog, ctx.question)
+    issue = local_joins.check(connector, check.statement, catalog, ctx.question, final)
     if issue:
         # Give the model a correction when there is one. Repeating the
         # rejected join never makes it eligible for execution.

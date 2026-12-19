@@ -262,22 +262,70 @@ def _indirect_comparison(
 
 
 def _encoded_lookup(
-    scope: Scope, edges: _Edges, searched: set[str]
+    scope: Scope, edges: _Edges, searched: set[str], searched_tables: set[str]
 ) -> JoinIssue | None:
-    """A packed self-join can decode its parent from a string in a later CTE."""
+    """A later CTE can search a packed parent table by an unresolved key."""
     for packed in scope.find_all(exp.GroupConcat):
         output = packed.find_ancestor(exp.Alias, exp.Select)
         if not output or output.alias not in searched:
             continue
         keys = {_origin(scope, col) for col in packed.find_all(exp.Column)}
         for (child, parent), allowed in edges.items():
-            if not allowed and child.table == parent.table and {child, parent} <= keys:
+            if (
+                not allowed
+                and parent in keys
+                and (child in keys or child.table in searched_tables)
+            ):
                 return _unverified(child, parent, edges)
     return None
 
 
+def _ambiguous_count(
+    query: exp.Expression, edges: _Edges, unresolved: set[_Key], question: str
+) -> JoinIssue | None:
+    """Counting lookup rows can silently replace counting their related facts.
+
+    Ask only when a grouped row count uses one table, another table has an
+    unresolved reference into it, and no source name anchors the question.
+    Generated aliases like AS item_count provide no evidence of row meaning.
+    """
+    if not query.find(exp.Group) or not any(
+        isinstance(count.this, exp.Star) for count in query.find_all(exp.Count)
+    ):
+        return None
+    tables = {t.name.lower() for t in query.find_all(exp.Table)}
+    if len(tables) != 1:
+        return None
+    (table,) = tables
+    if not any(
+        parent.table == table and child.table != table and child in unresolved
+        for child, parent in edges
+    ):
+        return None
+
+    def words(text: str) -> set[str]:
+        return {
+            w.removesuffix("s")
+            for w in re.findall(r"[^\W_]+", text.casefold())
+            if len(w) > 2 and w not in {"key", "the", "and"}
+        }
+
+    labels = {table, *(col.name for col in query.find_all(exp.Column) if col.table)}
+    terms = words(question)
+    if any(words(label) & terms for label in labels):
+        return None
+    return JoinIssue(
+        "This query counts rows in one table, but its links to other records "
+        "are unresolved. Which table's rows should I count?"
+    )
+
+
 def _inspect(
-    statement: exp.Expression, catalog: CatalogNames, edges: _Edges, question: str
+    statement: exp.Expression,
+    catalog: CatalogNames,
+    edges: _Edges,
+    question: str,
+    final: bool = True,
 ) -> JoinIssue | None:
     # Qualify USING, implicit names, GROUP BY aliases/positions and stars
     # against just the catalog tables that passed the usual access checks.
@@ -295,6 +343,12 @@ def _inspect(
     unresolved = {child for child, _ in edges} - {
         child for (child, _), allowed in edges.items() if allowed
     }
+    if (
+        final
+        and unresolved
+        and (issue := _ambiguous_count(query, edges, unresolved, question))
+    ):
+        return issue
     # A fixed delimiter just splits text. A data-dependent needle can look
     # up another row in an encoded list of keys and labels.
     searched = {
@@ -303,10 +357,25 @@ def _inspect(
         if (needle := position.args.get("substr")) and needle.find(exp.Column)
         for col in position.this.find_all(exp.Column)
     }
-    for scope in traverse_scope(query):
+    scopes = list(traverse_scope(query))
+    searched_tables = (
+        {
+            key.table
+            for scope in scopes
+            for position in scope.find_all(exp.StrPosition)
+            if (needle := position.args.get("substr"))
+            for column in needle.find_all(exp.Column)
+            if (key := _origin(scope, column))
+        }
+        if searched
+        else set()
+    )
+    for scope in scopes:
         if unresolved and (issue := _literal_lookup(scope, unresolved)):
             return issue
-        if searched and (issue := _encoded_lookup(scope, edges, searched)):
+        if searched and (
+            issue := _encoded_lookup(scope, edges, searched, searched_tables)
+        ):
             return issue
         verified = set()
         extra = []
@@ -362,6 +431,7 @@ def check(
     statement: exp.Expression,
     catalog: CatalogNames,
     question: str,
+    final: bool = True,
 ) -> JoinIssue | None:
     if not session.is_local() or getattr(connector, "dialect", None) != "sqlite":
         return None
@@ -369,13 +439,14 @@ def check(
     if not database or (
         len(list(statement.find_all(exp.Table))) < 2
         and not statement.find(exp.If, exp.GroupConcat, exp.Join)
+        and not (final and statement.find(exp.Group) and statement.find(exp.Count))
     ):
         return None
     from auto_ontology.semantic.local_relationships import enabled
 
     try:
         if enabled(database) and (edges := _edges(database)):
-            return _inspect(statement, catalog, edges, question)
+            return _inspect(statement, catalog, edges, question, final)
     except Exception:
         # Failed evidence reads are different from a catalog without edges.
         logger.warning("Could not verify local join evidence")
