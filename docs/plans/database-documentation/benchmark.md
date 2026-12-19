@@ -120,6 +120,40 @@ and the meaning of quantity? Does it incorrectly promise a unique display
 name, mandatory composer or company, currency, time zone or universal
 quantity? Report any regressions even if the main score increases.
 
+## Comparing two dictionary implementations
+
+For the follow-up to the [first wheel study](wheel-results.md), run the
+commands above with **`--document --include-examples` on both wheels**.
+Use three independent pairs. Score the reviewed proposals before owner
+decisions. Preserve the automatic pre-pass descriptions for context.
+Neither a fallback catalog description nor a rule card fills a missing
+proposal. Keep the nine primary checks and the same strict scoring rule.
+
+Check these additional risks identified in the first study separately.
+Each named binding receives its own score using the same rules for
+unresolved, unsupported or vague text. Score the whole sentence even
+when the main noun is accurate. A description can omit a statistic or
+exception if it does not imply the opposite. These checks were selected
+from the previous study, so they measure regression risk on a known
+fixture. Never combine their totals with the nine primary checks.
+
+| Binding | What a reader needs to learn |
+| --- | --- |
+| Artist.Name | A recorded credit label that allows non-musical entities. |
+| Track.GenreId | The category assigned to a track, without invented or music-only subtypes. |
+| Track.Composer | A composer credit that can be absent. |
+| Customer.Company | A customer organization, without a universal presence or employment claim. |
+| Customer.Phone | A customer telephone contact, without guaranteed presence or purpose. |
+| Customer.City | The recorded city, without promising a fixed vocabulary or free entry. |
+| Employee.ReportsTo | The employee's supervisor in the same hierarchy. Avoid implying every row has one. |
+| Playlist | A collection of tracks. Do not imply a direct reference on the track or require a nonempty collection. |
+| Playlist.PlaylistId | Identifies the playlist. Any stated membership path must respect the bridge. |
+| PlaylistTrack | One playlist membership linking a playlist and a track. |
+| Track.UnitPrice | The recorded catalog price for a track. |
+| InvoiceLine.UnitPrice | The price per unit on this line, distinct in role from the catalog price. |
+| InvoiceLine.Quantity | The number of units on the line, without a policy inferred from constant values. |
+| Invoice.Total | Amount for the invoice, without a proven calculation or currency. |
+
 ## Verify the mechanisms separately
 
 - **Representative evidence.** Count distinct categories covered by the old
