@@ -1,0 +1,88 @@
+{
+  "Album": [
+    "ArtistId",
+    "AlbumId",
+    "Title"
+  ],
+  "Artist": [
+    "Name",
+    "ArtistId"
+  ],
+  "Customer": [
+    "Fax",
+    "SupportRepId",
+    "FirstName",
+    "Country",
+    "City",
+    "PostalCode",
+    "CustomerId",
+    "Address",
+    "LastName",
+    "Phone",
+    "Company",
+    "Email",
+    "State"
+  ],
+  "Employee": [
+    "ReportsTo",
+    "Title",
+    "City",
+    "State",
+    "FirstName",
+    "EmployeeId",
+    "Address",
+    "BirthDate",
+    "Phone",
+    "LastName",
+    "Country",
+    "Email",
+    "Fax",
+    "PostalCode",
+    "HireDate"
+  ],
+  "Genre": [
+    "Name",
+    "GenreId"
+  ],
+  "Invoice": [
+    "BillingCountry",
+    "CustomerId",
+    "InvoiceDate",
+    "Total",
+    "BillingAddress",
+    "BillingPostalCode",
+    "BillingState",
+    "BillingCity",
+    "InvoiceId"
+  ],
+  "InvoiceLine": [
+    "UnitPrice",
+    "InvoiceLineId",
+    "InvoiceId",
+    "TrackId",
+    "Quantity"
+  ],
+  "MediaType": [
+    "Name",
+    "MediaTypeId"
+  ],
+  "Playlist": [
+    "Name",
+    "PlaylistId"
+  ],
+  "PlaylistTrack": [
+    "TrackId",
+    "PlaylistId"
+  ],
+  "Track": [
+    "MediaTypeId",
+    "Name",
+    "AlbumId",
+    "Milliseconds",
+    "TrackId",
+    "GenreId",
+    "Composer",
+    "UnitPrice",
+    "Bytes"
+  ]
+}
