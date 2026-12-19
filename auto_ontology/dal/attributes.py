@@ -644,6 +644,40 @@ def not_useful_column_ids(column_ids: list[str]) -> set[str]:
     return flagged
 
 
+def local_reference_columns(database_name: str) -> list[dict[str, Any]]:
+    """Include profiled attributes even if no FK was suggested by the model."""
+    db, schema, table, column = (
+        s.catalog_database,
+        s.catalog_schema,
+        s.catalog_table,
+        s.catalog_column,
+    )
+    statement = (
+        select(
+            column.c.id,
+            column.c.name,
+            column.c.data_type,
+            column.c.description,
+            column.c.sample_values,
+            column.c.distinct_values,
+            table.c.id.label("table_id"),
+            table.c.name.label("table_name"),
+            schema.c.name.label("schema_name"),
+        )
+        .select_from(db.join(schema).join(table).join(column))
+        .where(
+            db.c.name == database_name,
+            ~column.c.is_not_useful,
+            ~_is_pii_tagged_column(),
+            ~select(s.column__foreign_key.c.source_column_id)
+            .where(s.column__foreign_key.c.source_column_id == column.c.id)
+            .exists(),
+        )
+        .order_by(table.c.name, column.c.name)
+    )
+    return [dict(row) for row in store().query_read(statement)]
+
+
 def fetch_value_key_candidates(database_name: str) -> list[dict[str, Any]]:
     """Every column of *database_name* a semantic FK may point at.
 

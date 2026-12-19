@@ -10,6 +10,8 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 from urllib.parse import unquote, urlparse
@@ -137,6 +139,19 @@ class SQLiteDatabase(SQLDatabase):
     @property
     def database_name(self) -> str:
         return self._database_name
+
+    @contextmanager
+    def read_snapshot(self) -> Iterator[None]:
+        """Keep related aggregate reads on the same SQLite snapshot."""
+        conn = self._conn
+        if conn.in_transaction:
+            yield
+            return
+        conn.execute("BEGIN")
+        try:
+            yield
+        finally:
+            conn.rollback()
 
     def execute(
         self,
