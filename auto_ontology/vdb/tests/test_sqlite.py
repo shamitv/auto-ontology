@@ -180,3 +180,26 @@ def test_reset_rolls_back_vectors_with_catalog(
         with pytest.raises(ReindexRequired):
             old.run([record("b", [1, 2], "other")])
         assert not session.store().query_read("SELECT * FROM app_vector")
+
+
+@pytest.mark.parametrize("unique", [True, False])
+def test_boolean_filter_precedes_ranking(local: SQLiteVDB, unique: bool) -> None:
+    local.run(
+        [
+            record("match", [0, 1], is_unique=unique),
+            record("other", [1, 0], "other", is_unique=unique),
+            record("private", [1, 0], user_id="ada", is_unique=unique),
+            record("wrong-label", [1, 0], label="Column", is_unique=unique),
+            record("different", [1, 0], is_unique=not unique),
+            record("number", [1, 0], is_unique=int(unique)),
+            record("string", [1, 0], is_unique=str(unique).lower()),
+            record("missing", [1, 0]),
+            record("unknown", [1, 0], is_unique=None),
+        ]
+    )
+    where = {"label": "Table", "database_name": "shop", "is_unique": unique}
+    (hits,) = local.retrieval([[1, 0]], top_k=1, where=where)
+    assert [h["metadata"]["id"] for h in hits] == ["match"]
+    for value in (int(unique), None, str(unique), [unique]):
+        with pytest.raises(ValueError, match="boolean"):
+            local.retrieval([[1, 0]], where={"is_unique": value})

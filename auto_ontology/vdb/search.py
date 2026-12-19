@@ -8,7 +8,7 @@ import itertools
 from typing import Any
 
 import numpy as np
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_
 
 from auto_ontology.dal import session
 from auto_ontology.vdb import COLLECTIONS
@@ -35,6 +35,16 @@ def _filters(collection: str, where: Any, user_id: str | None) -> list[Any]:
         raise ValueError("Conversation search requires a source")
     predicates = [g.c.collection == collection, g.c.active, v.c.user_id == user_id]
     for key, value in where.items():
+        if key == "is_unique":
+            if not isinstance(value, bool):
+                raise ValueError("Expected a boolean for is_unique")
+            # json_extract would also match integer 0/1. A missing flag is
+            # unknown and must match neither boolean.
+            predicates.append(
+                func.json_type(v.c.metadata, "$.is_unique")
+                == ("true" if value else "false")
+            )
+            continue
         if key not in _FIELDS:
             raise ValueError("Unsupported metadata filter")
         if isinstance(value, str):
