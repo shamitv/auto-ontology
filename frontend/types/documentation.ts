@@ -40,6 +40,7 @@ export type DocumentationItem = {
 		| 'contradicted'
 		| 'insufficient';
 	issue: string;
+	observed_at?: string;
 	version: string;
 	decision: DocumentationAction | null;
 	protected: boolean;
@@ -48,6 +49,7 @@ export type DocumentationItem = {
 		at?: string;
 		actor?: string;
 		reason?: string;
+		text?: string;
 	}[];
 	evidence: Record<string, unknown>;
 };

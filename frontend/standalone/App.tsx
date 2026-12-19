@@ -36,6 +36,7 @@ const Data = lazy(() => import('@/app/data/page'));
 const Terms = lazy(() => import('@/app/terms/page'));
 const Exploration = lazy(() => import('@/app/exploration/page'));
 const Settings = lazy(() => import('./Settings'));
+const Documentation = lazy(() => import('./documentation/Documentation'));
 
 export const App = ({ session }: { session: Session }) => {
 	const admin = session.user.role === Role.Admin;
@@ -54,7 +55,7 @@ export const App = ({ session }: { session: Session }) => {
 			<BreadcrumbProvider>
 				<AppTopBar version={version.data?.version ?? ''} />
 				<div className="flex min-h-0 flex-1">
-					<NavRail isAdmin={admin} showAnalysis={analysis} />
+					<NavRail isAdmin={admin} showAnalysis={analysis} showDocumentation />
 					<div className="min-w-0 flex-1">
 						<Suspense
 							fallback={
@@ -76,6 +77,10 @@ export const App = ({ session }: { session: Session }) => {
 								<Route path="/login" element={<Navigate replace to="/" />} />
 								<Route path="/chat" element={<Chat />} />
 								<Route path="/data" element={<Data />} />
+								<Route
+									path="/documentation"
+									element={<Documentation admin={admin} />}
+								/>
 								<Route
 									path="/discovery"
 									element={

@@ -29,7 +29,8 @@ const states: Record<DocumentationItem['status'], string> = {
 
 export const nameOf = (item: DocumentationItem) =>
 	[item.table, item.column].filter(Boolean).join('.');
-export const needsReview = (item: DocumentationItem) => !item.decision || item.status === 'stale';
+export const needsReview = (item: DocumentationItem) =>
+	!item.decision || item.decision === 'restore' || item.status === 'stale';
 export const missing = (item: DocumentationItem) =>
 	item.kind !== 'rule' && !item.original?.trim() && !item.text?.trim();
 
@@ -80,8 +81,8 @@ const DecisionForm = ({
 			</p>
 		);
 	if (item.decision === 'approve' || item.decision === 'edit') {
-		if (!rule) allowed.push('restore');
-	} else if (!item.decision) {
+		if (!rule && !item.protected) allowed.push('restore');
+	} else if (!item.decision || item.decision === 'restore') {
 		if (!item.protected) {
 			if (
 				rule
@@ -99,7 +100,9 @@ const DecisionForm = ({
 			? 'Acknowledge this observation for the documentation?'
 			: 'Use the proposed definition for this entry?',
 		edit: 'Save your definition for this entry?',
-		reject: 'Reject this proposal and keep the current definition?',
+		reject: rule
+			? 'Reject this rule candidate?'
+			: 'Reject this proposal and keep the current definition?',
 		restore: 'Return to the definition from before your decision?',
 	};
 	return (
@@ -271,6 +274,11 @@ export const Review = ({
 						{rule ? 'Rule checks' : 'Supporting evidence'}
 					</summary>
 					<div className="mt-2">
+						{item.observed_at && (
+							<p className="text-xs text-secondary">
+								Checked {new Date(item.observed_at).toLocaleString()}
+							</p>
+						)}
 						<Evidence data={item.evidence} />
 					</div>
 				</details>
@@ -291,6 +299,11 @@ export const Review = ({
 									</time>
 								)}
 								{event.reason && <p>{event.reason}</p>}
+								{event.text && (
+									<p className="mt-1 whitespace-pre-wrap text-secondary">
+										{event.text}
+									</p>
+								)}
 							</li>
 						))}
 					</ol>

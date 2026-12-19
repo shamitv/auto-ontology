@@ -34,6 +34,7 @@ const navItems: NavItem[] = [
 	{ designIcon: 'observability', href: '/analysis', label: 'Analyses' },
 	{ designIcon: 'exploration', href: '/exploration', label: 'Exploration' },
 	{ designIcon: 'data', href: '/data', label: 'Data' },
+	{ icon: IconName.File, href: '/documentation', label: 'Documentation' },
 	{ icon: IconName.ChartLine, href: '/analytics', label: 'Analytics', adminOnly: true },
 	// Settings is admin-only and now also contains Users and Single Sign-On
 	// (see app/settings/*). Viewers don't see it.
@@ -135,14 +136,20 @@ const DesignIcon = ({ name, active }: { name: DesignIconName; active: boolean })
 export const NavRail = ({
 	isAdmin = false,
 	showAnalysis = true,
+	showDocumentation = false,
 }: {
 	isAdmin?: boolean;
+	/** The packaged app has a separate data dictionary and review queue. */
+	showDocumentation?: boolean;
 	/** False when no kind of analysis is enabled, so the page is not offered. */
 	showAnalysis?: boolean;
 }) => {
 	const pathname = usePathname();
 	const visibleItems = navItems.filter(
-		(item) => (!item.adminOnly || isAdmin) && (showAnalysis || item.href !== '/analysis'),
+		(item) =>
+			(!item.adminOnly || isAdmin) &&
+			(showAnalysis || item.href !== '/analysis') &&
+			(showDocumentation || item.href !== '/documentation'),
 	);
 
 	const renderItem = (item: NavItem) => {
@@ -187,7 +194,9 @@ export const NavRail = ({
 
 	return (
 		<nav className="relative h-full w-[60px] shrink-0 border-r border-divider bg-surface-default font-sf">
-			<div className="group/rail absolute inset-y-0 left-0 flex w-full flex-col gap-3 overflow-hidden bg-surface-default px-3 py-4 hover:z-30 hover:w-[148px] hover:shadow-menu has-[:focus-visible]:z-30 has-[:focus-visible]:w-[148px] has-[:focus-visible]:shadow-menu dark:has-[:focus-visible]:shadow-[0_2px_6px_rgba(0,0,0,0.4)]">
+			<div
+				className={`group/rail absolute inset-y-0 left-0 flex w-full flex-col gap-3 overflow-x-hidden overflow-y-auto bg-surface-default px-3 py-4 hover:z-30 hover:shadow-menu has-[:focus-visible]:z-30 has-[:focus-visible]:shadow-menu dark:has-[:focus-visible]:shadow-[0_2px_6px_rgba(0,0,0,0.4)] ${showDocumentation ? 'hover:w-[188px] has-[:focus-visible]:w-[188px]' : 'hover:w-[148px] has-[:focus-visible]:w-[148px]'}`}
+			>
 				{visibleItems.map(renderItem)}
 			</div>
 		</nav>
