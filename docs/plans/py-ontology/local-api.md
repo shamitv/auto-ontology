@@ -97,11 +97,23 @@ types continue to use ordinary compilation.
    serves a narrower purpose than the full model export. Import merges
    into a compatible catalog and does not grant local approval.
 
-Use **Refresh evidence** after source or relationship changes. A stale
+To use the updated reviewer on an enabled SQLite source, choose **Refresh
+evidence**, check the example setting and choose **Refresh now**. Upgrading
+the wheel alone does not rewrite saved definitions. Refresh again after
+source or relationship changes. A stale
 decision returns HTTP 409. Reload the dictionary before deciding again.
 **Disable documentation jobs** stops future passes for this connection
 and retains history. Review settings again if you change the source or
 model configuration.
+
+Dictionary proposals describe the role of a record or field. When the
+evidence supports it, the package adds a cited sentence about missing
+values, unreferenced records, agreement between linked values or an
+ambiguous calculation. These observations describe the current data.
+They cannot establish a database constraint or a business rule. Check
+the evidence panel for the population and the underlying comparisons.
+A disputed definition gets one retry and a fresh review. When both
+attempts fail, the dictionary shows a gap for the owner to resolve.
 
 For automation, use an [authenticated session](#credentials-and-permissions)
 and the source name from `GET /api/documentation`. The following requests
