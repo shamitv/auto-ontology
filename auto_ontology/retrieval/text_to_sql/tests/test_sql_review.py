@@ -220,6 +220,32 @@ def test_probe_rechecked_before_cache_or_fallback(
         json.loads(args.args[1][-1].content)["purpose"]
         for args in review.call_args_list
     ] == ["exploration", "final"]
+    diagnostic, final = [args.args[1][0].content for args in review.call_args_list]
+    assert (
+        "intermediate diagnostic" in diagnostic
+        and "intermediate diagnostic" not in final
+    )
+    assert "entire question" in final and "entire question" not in diagnostic
+
+
+def test_review_does_not_share_reasoning_between_probe_and_answer(checked):
+    ctx, review = checked
+    sql = "SELECT COUNT(*) FROM b WHERE owner IS NULL"
+    review.side_effect = [_OK, _NO]
+    assert run_sql.run_sql(ctx, sql)
+    assert loop.submit(ctx, sql)[1] is None
+    assert ctx.connectors[0].executed == [sql]
+    for invocation in review.call_args_list:
+        _, messages, _ = invocation.args
+        assert len(messages) == 2
+        assert set(json.loads(messages[-1].content)) == {
+            "question",
+            "purpose",
+            "dialect",
+            "sql",
+            "catalog",
+            "observations",
+        }
 
 
 def test_keys_and_independent_children_are_evidence() -> None:
