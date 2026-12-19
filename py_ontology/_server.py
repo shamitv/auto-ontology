@@ -61,7 +61,15 @@ def create_app(
 
         jobs = Coordinator(replace(config, admin_email=None, admin_password=None))
         app.state.coordinator = jobs
-        graphs = ConversationGraphScheduler()
+
+        class LocalGraphs(ConversationGraphScheduler):
+            async def _run_once(self) -> None:
+                if not jobs.models.missing:
+                    await super()._run_once()
+
+        graphs = LocalGraphs()
+        loop = asyncio.get_running_loop()
+        app.state.trigger_graph = lambda: loop.call_soon_threadsafe(graphs.trigger)
         profiles = ProfilingDispatcher()
         await asyncio.to_thread(jobs.load)
         jobs.start()
@@ -71,9 +79,9 @@ def create_app(
             yield
         finally:
             await jobs.stop()
-            await asyncio.to_thread(jobs.close)
             await graphs.stop()
             await profiles.stop()
+            await asyncio.to_thread(jobs.close)
 
     app = FastAPI(
         lifespan=lifespan,

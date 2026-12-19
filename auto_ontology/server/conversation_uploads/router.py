@@ -139,6 +139,8 @@ def upload_conversation(
         )
     except service.IngestFailedError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if wake := getattr(request.app.state, "trigger_graph", None):
+        wake()
     return {"data": _public(upload)}
 
 
@@ -194,6 +196,8 @@ def rebuild_conversation_graph(request: Request, upload_id: str) -> dict[str, An
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if upload is None:
         raise HTTPException(status_code=404, detail="Upload not found")
+    if wake := getattr(request.app.state, "trigger_graph", None):
+        wake()
     return {"data": _public(upload)}
 
 

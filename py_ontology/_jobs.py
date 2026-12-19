@@ -27,6 +27,7 @@ from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.ingestion_service.scheduler import IntervalScheduler
 from auto_ontology.vdb import DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION, reindex
+from auto_ontology.vdb.schema import generations
 from py_ontology import _runtime, _secrets, _worker
 from py_ontology._pool import ChatPool
 from py_ontology._sources import Source
@@ -136,6 +137,9 @@ class Coordinator(IntervalScheduler):
         self.jobs: dict[str, Job] = {}
         self.invalid: dict[str, str] = {}
         self.models = _runtime.Models()
+        self._validated: _runtime.Models | None = None
+        self._probe_error = ""
+        self._dimensions: int | None = None
         self.missing: list[str] = []
         self.compile_enabled = False
         self.pool: ChatPool | None = None
@@ -160,6 +164,7 @@ class Coordinator(IntervalScheduler):
     def load(self) -> None:
         """Read committed settings. Reconcile checkpoints before accepting queries."""
         self.invalid = {}
+        self._probe_error = ""
         try:
             self.models = _runtime.Models.resolve(self._settings)
             self.missing = self.models.missing
@@ -224,8 +229,19 @@ class Coordinator(IntervalScheduler):
         _runtime.install(self.models, tuple(job.source for job in jobs.values()))
 
     def _check_index(self, job: Job) -> None:
+        if job.stage == "indexing":
+            return
         entries = reindex.status({job.source.name})
-        if any(e.state != "ready" for e in entries) and job.stage != "indexing":
+        mismatch = self._validated == self.models and store().query_read(
+            select(generations.c.id)
+            .where(
+                generations.c.database_name == job.source.name,
+                generations.c.active,
+                generations.c.dimensions != self._dimensions,
+            )
+            .limit(1)
+        )
+        if mismatch or any(e.state != "ready" for e in entries):
             job.error = "reindex required"
         elif job.stage == "complete" and not REQUIRED.issubset(
             {e.collection for e in entries if e.completed}
@@ -271,6 +287,9 @@ class Coordinator(IntervalScheduler):
                 raise HTTPException(409, "No idle source selected")
             if rebuild and any(j.source.name not in reindex.sources() for j in targets):
                 raise HTTPException(409, "Ingest the source first")
+            if self._probe_error and not rebuild:
+                self._probe_error = ""
+                return
             if self.pool and any(j.source in self.pool.spec.sources for j in targets):
                 self._clear_pool()
             for job in targets:
@@ -287,8 +306,55 @@ class Coordinator(IntervalScheduler):
     async def _run_once(self) -> None:
         await asyncio.to_thread(self._advance)
 
-    def _advance(self) -> None:
+    def _validate(self) -> bool:
+        # No connection attempt with an incomplete setup. Probe once per
+        # revision, outside the lock, before sending any source data.
+        from py_ontology.web.models import _probe
+
         with self._lock:
+            if (
+                not self.jobs
+                or self.missing
+                or self._stop.is_set()
+                or self._probe_error
+            ):
+                return False
+            models = self.models
+            if self._validated == models:
+                return True
+        dimensions = None
+        for role in ("reasoning", "non_reasoning", "embedding", "rerank"):
+            endpoint = getattr(models, role)
+            if (
+                endpoint is None
+                or role == "non_reasoning"
+                and endpoint == models.reasoning
+            ):
+                continue
+            try:
+                result = _probe(role, endpoint)
+            except Exception:
+                with self._lock:
+                    if models == self.models:
+                        self._probe_error = role + " probe failed"
+                return False
+            if role == "embedding":
+                dimensions = result.dimensions
+        with self._lock:
+            if models != self.models:
+                return False
+            self._dimensions = dimensions
+            self._validated = models
+            for job in self.jobs.values():
+                self._check_index(job)
+            return True
+
+    def _advance(self) -> None:
+        if not self._validate():
+            return
+        with self._lock:
+            if self.models != self._validated:
+                return
             if self.missing or self._stop.is_set():
                 return
             for job in self.jobs.values():
@@ -335,6 +401,10 @@ class Coordinator(IntervalScheduler):
                 self.pool.poll()
 
     def _state(self, job: Job) -> str:
+        if self._probe_error:
+            return self._probe_error
+        if not self.missing and self.models != self._validated:
+            return "pending model checks"
         if job.error:
             return job.error
         if job.process:
