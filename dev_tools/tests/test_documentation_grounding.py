@@ -70,7 +70,10 @@ def test_exception_context_survives_batching_and_retry(
     author = review.Author()
     monkeypatch.setattr(author, "ask", ask)
     out = review.describe(author, {"slots": {"T": "", **fields}, "evidence": facts})
-    assert len(calls) == 6 and out["T"]["refs"] == ["T"]
+    assert len(calls) == 6 and out["T"]["refs"] == ["T", "L1"]
+    assert "no incoming reference from site.manager" in out["T"]["text"]
+    assert "no value" in out[last]["text"] and out[last]["refs"] == [last]
+    assert author.usage["observations"] == 2
     assert last not in calls[0]["evidence"] and "private example" not in str(calls[0])
     assert list(calls[2]["slots"]) == ["T"]
     for request in calls:
@@ -247,3 +250,49 @@ def test_direct_claim_needs_the_local_endpoint(
         ),
     }
     assert bool(grounding.binding_problem("C0", text, facts, set(refs))) == invalid
+
+
+def test_observation_belongs_to_the_right_grain() -> None:
+    facts = {
+        "T": dict(table="Meter"),
+        "C0": dict(field="reading"),
+        "C1": dict(field="charge"),
+        "L0": dict(
+            child="Sample",
+            parent="Meter",
+            reference="meter_no",
+            target="number",
+            parents_without_children=1,
+            null_child_keys=0,
+        ),
+        "V0.0": dict(
+            measure="reading",
+            via="L0",
+            coverage_complete=True,
+            status="snapshot_consistent",
+            matched=15,
+            compared=15,
+        ),
+        "R1": dict(parent_table="Meter", parent_measure="charge", status="ambiguous"),
+    }
+    note, keys = grounding.observation("C0", facts)
+    assert "Sample.reading" in note and "linked rows" in note and keys == ["V0.0", "L0"]
+    assert grounding.observation("C1", facts)[1] == ["R1"]
+    facts["V0.0"]["coverage_complete"] = False
+    assert grounding.observation("C0", facts) == ("", [])
+    facts["L0"]["child"] = "<arbitrary text>"
+    assert grounding.observation("T", facts) == ("", [])
+    facts["T"]["table"] = "Sample"
+    assert grounding.observation("C1", facts) == ("", [])
+
+
+def test_no_missingness_note_for_omissions_or_samples() -> None:
+    f = {
+        "T": {"table": "obs"},
+        "C0": dict(field="note", rows=12, coverage="sample", nulls=12, blanks=0),
+    }
+    assert grounding.observation("C0", f) == ("", [])
+    f["C0"]["coverage"] = "full"
+    assert "empty throughout" in grounding.observation("C0", f)[0]
+    f["C0"]["withheld"] = "private"
+    assert grounding.observation("C0", f) == ("", [])

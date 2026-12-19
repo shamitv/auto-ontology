@@ -170,3 +170,68 @@ def population_problem(slot: str, text: str, facts: Row, scope: Row) -> str:
         if _mentions(other, text) and (slot == "T" or _ASSERTS_PRESENT.search(text)):
             return "The link excludes some records. Define the local role without requiring a match"
     return ""
+
+
+def _binding(table: str, field: str) -> str | None:
+    # Keep arbitrary schema text, markup and delimited identifiers in the
+    # evidence panel. Only render simple physical identifiers in portable text.
+    if all(
+        re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", name) for name in (table, field)
+    ):
+        return f"{table}.{field}"
+    return None
+
+
+def observation(slot: str, facts: Row) -> tuple[str, list[str]]:
+    """Return at most one reproducible qualification and its evidence IDs."""
+    table = facts["T"]["table"]
+    field = facts[slot].get("field")
+    if slot == "T":
+        for key, edge in facts.items():
+            if (
+                key.startswith("L")
+                and edge["parent"] == table
+                and edge["parents_without_children"]
+            ):
+                source = _binding(edge["child"], edge["reference"])
+                if source:
+                    return (
+                        f"Some records have no incoming reference from {source} in this snapshot.",
+                        [key],
+                    )
+        return "", []
+
+    profile = facts[slot]
+    if presence(profile) == "missing" and profile.get("coverage") == "full":
+        gaps = profile.get("nulls", 0) + profile.get("blanks", 0)
+        if gaps == profile["rows"]:
+            return "This field is empty throughout the snapshot.", [slot]
+        return "Some rows in this snapshot have no value here.", [slot]
+
+    for key, fact in facts.items():
+        if (
+            key.startswith("R")
+            and fact["status"] == "ambiguous"
+            and (fact["parent_table"], fact["parent_measure"]) == (table, field)
+        ):
+            return (
+                "The available data does not establish how this value is calculated.",
+                [key],
+            )
+        if (
+            key.startswith("V")
+            and fact["measure"] == field
+            and fact["status"] == "snapshot_consistent"
+            and fact["coverage_complete"]
+            and fact["matched"] == fact["compared"] > 0
+        ):
+            via = fact["via"]
+            edge = facts[via]
+            other = edge["parent"] if table == edge["child"] else edge["child"]
+            endpoint = _binding(other, field)
+            if endpoint:
+                return (
+                    f"Values agree with {endpoint} on the linked rows in this snapshot.",
+                    [key, via],
+                )
+    return "", []

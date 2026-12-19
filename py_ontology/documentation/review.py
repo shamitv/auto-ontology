@@ -269,10 +269,17 @@ def _batch(
                 continue
             if revision:
                 author.usage["changed"] += 1
+            text, refs = item.text, item.refs
+            if item.basis == "inferred":
+                note, support = grounding.observation(s, facts)
+                if note and len(text) + len(note) + 2 <= 500:
+                    text = text.rstrip(".") + ". " + note
+                    refs = [*refs, *support]
+                    author.usage["observations"] += 1
             out[s] = dict(
-                text=item.text,
+                text=text,
                 basis=item.basis,
-                refs=list(dict.fromkeys([s, *item.refs])),
+                refs=list(dict.fromkeys([s, *refs])),
                 status="reviewed" if item.basis == "inferred" else "unresolved",
                 issue=check.issue if revision else "",
             )
