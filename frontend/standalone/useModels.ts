@@ -17,6 +17,7 @@ export type Masked = {
 	has_key: boolean;
 	managed: boolean;
 	enabled: boolean;
+	thinking: 'enabled' | 'disabled' | null;
 };
 export type Models = { revision: number; roles: Record<Role, Masked> };
 export const path = 'configurations/models';

@@ -29,6 +29,11 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 	const [clear, setClear] = useState(false);
 	const [url, setUrl] = useState(value.endpoint);
 	const keep = value.has_key && value.endpoint === url && value.enabled;
+	const deepSeek =
+		(role === 'reasoning' || role === 'non_reasoning') &&
+		URL.canParse(url) &&
+		new URL(url).origin === 'https://api.deepseek.com';
+	const removeKey = clear && keep && !deepSeek;
 	return (
 		<form
 			aria-label={labels[role]}
@@ -49,7 +54,8 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 					enabled,
 					endpoint: url,
 					model: data.get('model') || '',
-					api_key: clear ? '' : data.get('api_key') || undefined,
+					api_key: removeKey ? '' : data.get('api_key') || undefined,
+					thinking: deepSeek ? data.get('thinking') : undefined,
 				};
 				setPending(true);
 				setError('');
@@ -124,20 +130,45 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 				</label>
 				<label>
 					Model ID
-					<input className={field} name="model" required defaultValue={value.model} />
+					<input
+						className={field}
+						name="model"
+						required
+						defaultValue={value.model}
+						placeholder={deepSeek ? 'deepseek-flash' : undefined}
+					/>
 				</label>
 				<label>
-					API key (optional)
+					API key{deepSeek ? '' : ' (optional)'}
 					<input
-						disabled={clear}
+						disabled={removeKey}
 						autoComplete="new-password"
 						className={field}
 						name="api_key"
 						type="password"
-						placeholder={keep ? 'Saved key' : 'Keyless'}
+						required={deepSeek && !keep}
+						placeholder={keep ? 'Saved key' : deepSeek ? 'Required' : 'Keyless'}
 					/>
 				</label>
-				{keep && !value.managed && (
+				{deepSeek && (
+					<>
+						<label>
+							DeepSeek thinking
+							<select
+								className={field}
+								name="thinking"
+								defaultValue={value.thinking ?? 'enabled'}
+							>
+								<option value="enabled">Enabled</option>
+								<option value="disabled">Disabled</option>
+							</select>
+						</label>
+						<p className="self-end text-secondary">
+							DeepSeek receives prompts and relevant source data. API charges apply.
+						</p>
+					</>
+				)}
+				{keep && !value.managed && !deepSeek && (
 					<label className="md:col-span-2">
 						<input
 							type="checkbox"
