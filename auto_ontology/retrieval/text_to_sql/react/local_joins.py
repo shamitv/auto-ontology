@@ -122,7 +122,10 @@ def _reversed_count(
     if not group or not scope.find(exp.Count):
         return False
     if not re.search(
-        r"\b(managers?|supervisors?|parents?|direct reports?)\b", question, re.I
+        r"\b(?:direct reports?|subordinates?|"
+        r"(?:each|per|by|every|which|for) (?:managers?|supervisors?|parents?))\b",
+        question,
+        re.I,
     ):
         return False
     grouped = list(group.find_all(exp.Column))
@@ -131,26 +134,7 @@ def _reversed_count(
     ) and not any(col.table == parent.table for col in grouped)
 
 
-def _check_pair(
-    edges: _Edges, scope: Scope, left: exp.Column, right: exp.Column, question: str
-) -> JoinIssue | None:
-    first, second = _origin(scope, left), _origin(scope, right)
-    if not first or not second:
-        return None
-    if (second, first) in edges:
-        first, second, left, right = second, first, right, left
-    if edges.get((first, second)):
-        if first.table == second.table and _reversed_count(
-            scope, left, right, question
-        ):
-            return JoinIssue(
-                "Which side of the hierarchy should the count describe? "
-                "The query grouped the child rows instead of the parents.",
-                f"Use {right.table} as the parent and {left.table} as the child. "
-                "Group and display the parent, and count the children.",
-            )
-        return None
-
+def _unverified(first: _Key, second: _Key, edges: _Edges) -> JoinIssue | None:
     # A different equality between related tables (e.g. two address fields
     # in place of the customer key) can produce plausible but unrelated rows.
     alternatives = [
@@ -160,17 +144,36 @@ def _check_pair(
     ]
     if not alternatives and not any(child in (first, second) for child, _ in edges):
         return None
+    tables = "these tables"
+    if first.table.isidentifier() and second.table.isidentifier():
+        tables = f"`{first.table}` and `{second.table}`"
+    message = f"I couldn't verify the proposed relationship. Which columns should connect {tables}?"
     verified = [edge for edge in alternatives if edges[edge]]
     if (first, second) not in edges and len(verified) == 1:
         child, parent = verified[0]
         return JoinIssue(
-            "I couldn't verify the columns used for this join. Which columns should connect these tables?",
-            f"Use the verified relationship {child} = {parent} for this join.",
+            message, f"Use the verified relationship {child} = {parent} for this join."
         )
     return JoinIssue(
-        "I couldn't verify the proposed relationship. Which columns should connect these tables? "
-        "An administrator can review the relationship in Settings → Connections."
+        message
+        + " An administrator can review the relationship in Settings → Connections."
     )
+
+
+def _operand(
+    scope: Scope, node: exp.Expression | None
+) -> tuple[exp.Column, _Key] | None:
+    # A membership test can make the same relationship choice as a JOIN.
+    if isinstance(node, exp.Subquery):
+        nested = next(
+            (s for s in scope.subquery_scopes if s.expression is node.this), None
+        )
+        if not nested or len(nested.expression.selects) != 1:
+            return None
+        scope, node = nested, nested.expression.selects[0]
+    if node is not None and (col := _column(node)) and (key := _origin(scope, col)):
+        return col, key
+    return None
 
 
 def _inspect(
@@ -190,17 +193,49 @@ def _inspect(
         validate_qualify_columns=False,
     )
     for scope in traverse_scope(query):
-        for predicate in scope.find_all(exp.EQ, exp.Is, exp.NullSafeEQ):
+        verified = set()
+        extra = []
+        for predicate in scope.find_all(exp.EQ, exp.Is, exp.NullSafeEQ, exp.In):
             if not isinstance(
                 predicate.find_ancestor(exp.Join, exp.Where, exp.Select),
                 (exp.Join, exp.Where),
             ):
                 continue
-            left = _column(predicate.this)
-            right = _column(predicate.expression)
-            if not left or not right or left.table == right.table:
+            lhs = _operand(scope, predicate.this)
+            rhs = _operand(scope, predicate.args.get("query") or predicate.expression)
+            if not lhs or not rhs:
                 continue
-            if issue := _check_pair(edges, scope, left, right, question):
+            (left, first), (right, second) = lhs, rhs
+            nested = left.find_ancestor(exp.Select) is not right.find_ancestor(
+                exp.Select
+            )
+            if not nested and left.table == right.table:
+                continue
+            if (second, first) in edges:
+                first, second, left, right = second, first, right, left
+            aliases = frozenset((left.table, right.table))
+            if edges.get((first, second)):
+                if first.table == second.table and _reversed_count(
+                    scope, left, right, question
+                ):
+                    return JoinIssue(
+                        "Which side of the hierarchy should the count describe? The query grouped the child rows.",
+                        f"Use {right.table} as the parent and {left.table} as the child. "
+                        "Group and display the parent, and count the children.",
+                    )
+                if not nested and isinstance(
+                    predicate.find_ancestor(exp.Or, exp.Not, exp.Select), exp.Select
+                ):
+                    verified.add(aliases)
+            elif (first, second) in edges or nested:
+                if issue := _unverified(first, second, edges):
+                    return issue
+            else:
+                extra.append((aliases, first, second))
+        # Comparing billing and contact addresses is a filter when a mandatory
+        # key already joins the same aliases. Alone it is a shortcut.
+        for aliases, first, second in extra:
+            if aliases not in verified and (issue := _unverified(first, second, edges)):
                 return issue
     return None
 

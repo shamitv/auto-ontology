@@ -179,6 +179,8 @@ def test_recheck_pending_approval_and_rejection_without_restarting(
         "SELECT * FROM Album a JOIN Artist r ON a.AlbumId = r.ArtistId",
         "SELECT * FROM Album a JOIN Artist r ON CAST(a.ArtistId AS INT) = r.ArtistId",
         "SELECT * FROM Artist r WHERE EXISTS (SELECT 1 FROM Album a WHERE r.ArtistId = a.ArtistId)",
+        "SELECT * FROM Artist r WHERE r.ArtistId IN (SELECT DISTINCT ArtistId FROM Album)",
+        "SELECT * FROM Artist r WHERE r.ArtistId = (SELECT ArtistId FROM Album LIMIT 1)",
         "WITH f AS (SELECT ArtistId AS x FROM Album) SELECT * FROM Artist r JOIN f ON r.ArtistId=f.x",
     ],
 )
@@ -249,6 +251,13 @@ def test_manager_counts_follow_the_parent_alias(ctx: ToolContext) -> None:
     assert json.loads(result.submission.db_response.result[0]) == [
         {"Surname": "Boss", "reports": 2}
     ]
+
+
+def test_additional_filter_does_not_replace_the_join_key(ctx: ToolContext) -> None:
+    key = "i.CustomerId = c.CustomerId"
+    connector = ctx.connectors[0]
+    assert not run_sql.check_query(ctx, connector, f"{_SHORTCUT} AND {key}").problems
+    assert run_sql.check_query(ctx, connector, f"{_SHORTCUT} OR {key}").problems
 
 
 def test_earlier_sources_and_other_dialects_are_untouched(ctx: ToolContext) -> None:
