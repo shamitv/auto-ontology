@@ -171,7 +171,7 @@ def blocked(service: OntologyService, reason: str) -> None:
 
 def verify(directory: Path, model: ModelEndpoint) -> None:
     home = directory / "instance"
-    path = directory / "source.sqlite"
+    path = directory / "music.sqlite"
     sql = Path(__file__).parent / "fixtures/sql/chinook.sql"
     with closing(sqlite3.connect(path)) as db:
         db.executescript(sql.read_text(encoding="utf-8-sig"))
@@ -218,6 +218,38 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         service.wait_until_queryable(timeout=90)
         history = client.get(transcript).raise_for_status()
         assert TRACKS in history.text and "3503" in history.text
+    # Fully managed setup needs no previous browser saves. A bad source
+    # must not take a working source out of service, even during retry.
+    unavailable = directory / "missing.sqlite"
+    with (
+        OntologyService(
+            data_dir=directory / "managed",
+            port=0,
+            admin_email=OWNER,
+            admin_password=PASSWORD,
+            reasoning=model,
+            embedding=model,
+            sources=["sqlite://" + str(p) for p in (unavailable, path)],
+        ) as service,
+        closing(login(service)) as client,
+    ):
+        try:
+            service.wait_until_queryable(timeout=0)
+        except TimeoutError as error:
+            assert "music" in str(error)
+        else:
+            raise AssertionError("A fresh catalog was unexpectedly ready")
+        service.wait_until_queryable(timeout=90)
+        assert client.get(STATUS).json()["sources"] == {
+            "missing": "ingestion failed",
+            "music": "ready",
+        }
+        client.post(
+            "/api/semantic-compilation/retry?database_name=missing"
+        ).raise_for_status()
+        assert client.get("/api/health").json()["queryable"]
+        ask(client, "How many tracks are there?", TRACKS, {"tracks": 3503})
+    assert not unavailable.exists()
     assert before == path.read_bytes()
     assert not Provider.unexpected
 

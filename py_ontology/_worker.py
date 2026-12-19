@@ -52,7 +52,12 @@ def bind(spec: Snapshot, *, allow_partial: bool = False) -> Iterator[list[SQLDat
         sources = []
         for source in spec.sources:
             try:
-                sources.append(scope.enter_context(closing(source.open())))
+                connector = scope.enter_context(closing(source.open()))
+                # Most remote drivers only connect on their first request.
+                # Check access on warmup, including after a clean restart.
+                if allow_partial and (ping := getattr(connector, "ping", None)):
+                    ping()
+                sources.append(connector)
             except Exception:
                 if not allow_partial:
                     raise
@@ -108,6 +113,8 @@ def run(spec: Snapshot, stage: str, output: Connection) -> None:
         try:
             pipeline(spec, stage, output.send)
             output.send("complete")
+        except ImportError:
+            output.send("driver unavailable")
         except Exception:
             output.send("failed")
 

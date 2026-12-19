@@ -222,6 +222,11 @@ def create_connector(
         return connector
 
     except Exception:
+        from auto_ontology.dal.session import is_local
+
+        # A driver exception may itself contain the full connection string.
+        if is_local():
+            raise
         logger.exception(
             "Failed to initialize connector for connection string: %s",
             redact_connection_string(connection_string),

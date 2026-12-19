@@ -99,6 +99,10 @@ def _check(request: Request, data: dict[str, Any], name: str | None):
         ):
             raise ValueError()
         schemas = _sources.test_source(row)
+    except ImportError:
+        raise HTTPException(
+            422, "Source driver unavailable. Check the driver installation."
+        ) from None
     except Exception:
         raise HTTPException(
             422, "Connection test failed. Check the path, settings, scope and driver."
