@@ -129,6 +129,24 @@ decisions. Preserve the automatic pre-pass descriptions for context.
 Neither a fallback catalog description nor a rule card fills a missing
 proposal. Keep the nine primary checks and the same strict scoring rule.
 
+Use the same environment, fixture and layout as above. Give each pair a
+new number. For example, these commands create the first pair.
+
+```bash
+for side in before after; do
+  interpreter="$CONTROL"
+  if [ "$side" = after ]; then interpreter="$CANDIDATE"; fi
+  "$interpreter" -I dev_tools/check_documentation.py "$fixture" "$OUT/${side}1" \
+    --bare --layout "$layout" --document --include-examples
+done
+```
+
+Keep the automatic catalog and proposals separate. The administrator's
+physical description may differ from a mapped semantic description.
+Use `definitions.json` for reviewed proposal text, status, evidence and
+review feedback. Compare the automatic catalog to the native export again
+after the pass and check that no proposal was implicitly promoted.
+
 Check these additional risks identified in the first study separately.
 Each named binding receives its own score using the same rules for
 unresolved, unsupported or vague text. Score the whole sentence even

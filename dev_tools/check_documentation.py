@@ -3,9 +3,10 @@
 
 """Capture a fresh installed-wheel run against a public offline SQLite fixture.
 
-Run once per arm with python -I. The output directory must not exist. Use
---document only for the candidate. Artifacts include raw catalog exports and
-must stay private. No reference answers or expected schema enter the worker.
+Run once per arm with python -I. The output directory must not exist.
+Use --document on both wheels to compare dictionary revisions. Omit it
+for an ordinary compilation control. Artifacts include raw catalog exports
+and must stay private. No reference answers enter the worker.
 """
 
 import argparse
