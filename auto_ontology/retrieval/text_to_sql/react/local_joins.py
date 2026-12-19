@@ -176,6 +176,79 @@ def _operand(
     return None
 
 
+def _literal_lookup(scope: Scope, unresolved: set[_Key]) -> JoinIssue | None:
+    """A CASE label for a specific foreign ID can simulate a missing parent.
+
+    Check projected labels, including SQLite IIF and searched CASE. Filters,
+    numeric conditional aggregates and tests for missing data need no parent.
+    """
+    for branch in scope.find_all(exp.If):
+        label = branch.args.get("true")
+        if not isinstance(label, exp.Literal) or not label.is_string:
+            continue
+        clause = branch.find_ancestor(
+            exp.Select,
+            exp.Where,
+            exp.Join,
+            exp.Group,
+            exp.Order,
+            exp.Having,
+            exp.AggFunc,
+        )
+        if not isinstance(clause, exp.Select):
+            continue
+        condition = branch.this.unnest()
+        if isinstance(branch.parent, exp.Case) and isinstance(condition, exp.Literal):
+            key = branch.parent.this
+        elif isinstance(condition, (exp.EQ, exp.Is, exp.NullSafeEQ)):
+            key, literal = condition.this, condition.expression
+            if isinstance(key, exp.Literal):
+                key, literal = literal, key
+            if not isinstance(literal, exp.Literal):
+                continue
+        else:
+            continue
+        if (operand := _operand(scope, key)) and operand[1] in unresolved:
+            return JoinIssue(
+                "I couldn't verify the labels assigned to these IDs. Which columns "
+                "should connect the tables? An administrator can review the "
+                "relationship in Settings → Connections."
+            )
+    return None
+
+
+def _indirect_comparison(
+    scope: Scope, predicate: exp.Expression, edges: _Edges
+) -> JoinIssue | None:
+    """Catch a withheld pair hidden in arithmetic such as (left - right) = 0."""
+    if predicate.find(exp.Query):
+        return None
+    columns = list(predicate.find_all(exp.Column))
+    if len(columns) != 2 or columns[0].table == columns[1].table:
+        return None
+    first, second = (_origin(scope, col) for col in columns)
+    if first and second:
+        for pair in ((first, second), (second, first)):
+            if edges.get(pair) is False:
+                return _unverified(*pair, edges)
+    return None
+
+
+def _encoded_lookup(
+    scope: Scope, edges: _Edges, searched: set[str]
+) -> JoinIssue | None:
+    """A packed self-join can decode its parent from a string in a later CTE."""
+    for packed in scope.find_all(exp.GroupConcat):
+        output = packed.find_ancestor(exp.Alias, exp.Select)
+        if not output or output.alias not in searched:
+            continue
+        keys = {_origin(scope, col) for col in packed.find_all(exp.Column)}
+        for (child, parent), allowed in edges.items():
+            if not allowed and child.table == parent.table and {child, parent} <= keys:
+                return _unverified(child, parent, edges)
+    return None
+
+
 def _inspect(
     statement: exp.Expression, catalog: CatalogNames, edges: _Edges, question: str
 ) -> JoinIssue | None:
@@ -192,7 +265,22 @@ def _inspect(
         schema=schema,
         validate_qualify_columns=False,
     )
+    unresolved = {child for child, _ in edges} - {
+        child for (child, _), allowed in edges.items() if allowed
+    }
+    # A fixed delimiter just splits text. A data-dependent needle can look
+    # up another row in an encoded list of keys and labels.
+    searched = {
+        col.name
+        for position in query.find_all(exp.StrPosition)
+        if (needle := position.args.get("substr")) and needle.find(exp.Column)
+        for col in position.this.find_all(exp.Column)
+    }
     for scope in traverse_scope(query):
+        if unresolved and (issue := _literal_lookup(scope, unresolved)):
+            return issue
+        if searched and (issue := _encoded_lookup(scope, edges, searched)):
+            return issue
         verified = set()
         extra = []
         for predicate in scope.find_all(exp.EQ, exp.Is, exp.NullSafeEQ, exp.In):
@@ -204,6 +292,8 @@ def _inspect(
             lhs = _operand(scope, predicate.this)
             rhs = _operand(scope, predicate.args.get("query") or predicate.expression)
             if not lhs or not rhs:
+                if issue := _indirect_comparison(scope, predicate, edges):
+                    return issue
                 continue
             (left, first), (right, second) = lhs, rhs
             nested = left.find_ancestor(exp.Select) is not right.find_ancestor(
@@ -249,7 +339,10 @@ def check(
     if not session.is_local() or getattr(connector, "dialect", None) != "sqlite":
         return None
     database = getattr(connector, "database_name", None)
-    if not database or len(list(statement.find_all(exp.Table))) < 2:
+    if not database or (
+        len(list(statement.find_all(exp.Table))) < 2
+        and not statement.find(exp.If, exp.GroupConcat)
+    ):
         return None
     from auto_ontology.semantic.local_relationships import enabled
 

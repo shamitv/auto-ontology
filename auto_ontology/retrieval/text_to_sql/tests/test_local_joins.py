@@ -178,6 +178,10 @@ def test_recheck_pending_approval_and_rejection_without_restarting(
         "SELECT * FROM Album a, Artist r WHERE r.ArtistId = a.ArtistId",
         "SELECT * FROM Album a JOIN Artist r ON a.AlbumId = r.ArtistId",
         "SELECT * FROM Album a JOIN Artist r ON CAST(a.ArtistId AS INT) = r.ArtistId",
+        "SELECT * FROM Album a JOIN Artist r ON (a.ArtistId - r.ArtistId) = 0",
+        "SELECT * FROM Album a JOIN Artist r ON 0 = ABS(r.ArtistId - a.ArtistId)",
+        "SELECT * FROM Album a JOIN Artist r ON a.ArtistId + 0 = r.ArtistId",
+        "SELECT * FROM Album a JOIN Artist r ON a.ArtistId IN (r.ArtistId)",
         "SELECT * FROM Artist r WHERE EXISTS (SELECT 1 FROM Album a WHERE r.ArtistId = a.ArtistId)",
         "SELECT * FROM Artist r WHERE r.ArtistId IN (SELECT DISTINCT ArtistId FROM Album)",
         "SELECT * FROM Artist r WHERE r.ArtistId = (SELECT ArtistId FROM Album LIMIT 1)",
@@ -193,6 +197,75 @@ def test_unresolved_joins_ask_once_and_withhold_sql(ctx: ToolContext, sql: str) 
     assert not episode.submission
     assert not ctx.connectors[0].executed
     assert "Which columns" in ctx.join_issue.message
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT CASE a.ArtistId WHEN 1 THEN 'A' WHEN 2 THEN 'B' END AS artist, "
+        "COUNT(*) FROM main.Album a GROUP BY a.ArtistId",
+        "SELECT CASE ArtistId WHEN 3 THEN 'Peacock' WHEN 4 THEN 'Park' END AS surname, "
+        "COUNT(*) FROM Album GROUP BY 1 ORDER BY 2 DESC, 1",
+        "SELECT CASE WHEN CAST(ArtistId AS INT) = 3 THEN 'A' END FROM Album",
+        "SELECT IIF(3 = ArtistId, 'A', 'B') FROM Album",
+        "WITH counts AS (SELECT ArtistId AS id, COUNT(*) FROM Album GROUP BY ArtistId) "
+        "SELECT CASE id WHEN 1 THEN 'First' WHEN 2 THEN 'Second' END FROM counts",
+    ],
+)
+def test_unresolved_id_cannot_supply_invented_labels(
+    ctx: ToolContext, sql: str
+) -> None:
+    _pending()
+    assert "Not run" in run_sql.run_sql(ctx, sql)
+    result = loop.run_episode(_model(sql), ctx, "Rank the artists.", dialect="sqlite")
+    assert result.reason == "unresolved_join"
+    assert not result.submission
+    assert "administrator" in ctx.join_issue.message
+    assert not ctx.connectors[0].executed
+
+
+def test_cannot_decode_a_pending_self_join_from_packed_rows(ctx: ToolContext) -> None:
+    items = _pending()
+    pending = dict(
+        items[0],
+        attribute_id="Album.AlbumId",
+        table_name="Album",
+        column_name="AlbumId",
+    )
+    reviews.replace_candidates("shop", "Album.ArtistId", [*items, pending])
+    prefix = """
+        WITH packed AS (
+          SELECT GROUP_CONCAT(AlbumId || '~' || COALESCE(ArtistId, 0), '|') AS blob,
+                 MAX(ArtistId) AS target FROM Album
+        )
+    """
+    lookup = prefix + " SELECT INSTR('|' || blob, '|' || target || '~') FROM packed"
+    assert loop.submit(ctx, lookup)[1] is None
+    assert "administrator" in ctx.join_issue.message
+    assert not ctx.connectors[0].executed
+    split = prefix + " SELECT INSTR(blob, '|') FROM packed"
+    run_sql.run_sql(ctx, split)
+    assert ctx.connectors[0].executed == [split.strip()]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT ArtistId, COUNT(*) FROM Album WHERE ArtistId IN (1,2) GROUP BY ArtistId",
+        "SELECT CASE WHEN ArtistId IS NULL THEN 'missing' ELSE 'present' END FROM Album",
+        "SELECT CASE WHEN ArtistId > 10 THEN 'large' ELSE 'small' END FROM Album",
+        "SELECT SUM(CASE WHEN ArtistId = 1 THEN 1 ELSE 0 END) FROM Album",
+        "SELECT AlbumId FROM Album WHERE CASE ArtistId WHEN 1 THEN 'A' END = 'A'",
+        "SELECT CASE AlbumId WHEN 1 THEN 'First' ELSE 'Other' END FROM Album",
+        "SELECT CASE CustomerId WHEN 1 THEN 'First' ELSE 'Other' END FROM Invoice",
+    ],
+)
+def test_filters_and_unrelated_classifications_still_run(
+    ctx: ToolContext, sql: str
+) -> None:
+    _pending()
+    run_sql.run_sql(ctx, sql)
+    assert ctx.connectors[0].executed == [sql]
 
 
 def test_user_gets_clarification_without_results(
