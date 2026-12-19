@@ -17,6 +17,7 @@ import logging
 from typing import Dict, Any
 
 from langchain_core.messages import AIMessage
+from auto_ontology.dal.session import is_local
 from auto_ontology.retrieval.text_to_sql.base import BaseAgent
 from auto_ontology.retrieval.text_to_sql.state import AgentState
 from auto_ontology.retrieval.data_access.response_formatting import format_response
@@ -65,9 +66,12 @@ class ResponseAgent(BaseAgent):
             for item in candidates_with_entities
         ]
 
-        formatted_response = format_response(
-            candidates=candidates,
-            response=response_explanation,
+        # Local calculations already render literal result rows. Catalog
+        # link markers, line escapes and Markdown in those rows are data.
+        formatted_response = (
+            response_explanation
+            if is_local()
+            else format_response(candidates=candidates, response=response_explanation)
         )
 
         # --- final dict assembly ---

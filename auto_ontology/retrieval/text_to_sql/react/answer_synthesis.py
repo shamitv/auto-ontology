@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -112,6 +113,68 @@ def _format_value(value: Any) -> str:
 
 def _row_text(row: dict[str, Any]) -> str:
     return ", ".join(f"{column} = {_format_value(v)}" for column, v in row.items())
+
+
+def _literal_row(row: dict[str, Any]) -> str:
+    """Preserve row associations, precision and Markdown-like data verbatim."""
+
+    def label(name: str) -> str:
+        return name if name.isidentifier() else json.dumps(name, ensure_ascii=False)
+
+    text = ", ".join(
+        f"{label(name)} = {json.dumps(value, ensure_ascii=False) if value is not None else 'NULL'}"
+        for name, value in row.items()
+    )
+    # SQL aliases and source values can both contain inline Markdown.
+    fence = "`" * (1 + max(map(len, re.findall(r"`+", text)), default=0))
+    return f"{fence}{text}{fence}"
+
+
+def local_result_answer(result: list[str] | None, *, sliced: bool) -> str:
+    """Report only complete rows from the local worker's executed SQL.
+
+    The model submits a draft before execution. Even checking every number
+    against the result would miss a swapped title or an invented schema claim.
+    """
+    if result == []:
+        return "The query did not run, so I have no verified result."
+    unavailable = "I couldn't verify the query result. Please run the query again."
+    if not result:
+        return unavailable
+    rows = []
+    for payload in result:
+        try:
+            batch = json.loads(payload)
+        except (TypeError, ValueError):
+            return unavailable
+        if not isinstance(batch, list) or any(
+            not isinstance(row, dict) or not row for row in batch
+        ):
+            return unavailable
+        rows.extend(batch)
+
+    if not rows:
+        if sliced:
+            return "The result is incomplete and no rows are available to display."
+        return "The executed query returned no matching rows."
+
+    # Keep the message bounded without cutting off a title or rounding a
+    # number. The complete payload travels separately in sql_response_from_db.
+    lines = []
+    remaining = 4096
+    for row in rows[:_FALLBACK_ROW_LIMIT]:
+        line = _literal_row(row)
+        remaining -= len(line)
+        if remaining < 0:
+            break
+        lines.append(line)
+    notice = "The result is incomplete. " if sliced else ""
+    if not lines:
+        return notice + "The rows are too wide to preview. See the attached result."
+    if len(lines) < len(rows):
+        notice += f"Showing the first {len(lines)} of {len(rows)} returned rows."
+    body = lines[0] if len(lines) == 1 else "\n".join(f"- {line}" for line in lines)
+    return f"{notice.strip()}\n\n{body}" if notice else body
 
 
 def deterministic_answer(rows: list[dict[str, Any]], *, complete: bool = True) -> str:

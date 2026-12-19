@@ -16,12 +16,14 @@ from typing import Any, Dict
 
 from langchain_core.messages import AIMessage
 
+from auto_ontology.dal.session import is_local
 from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.react import enforcement
 from auto_ontology.dal.sql_attribute_reviews import incompatible_reviewed_sql
 from auto_ontology.retrieval.text_to_sql.base import BaseAgent, record_thought
 from auto_ontology.retrieval.text_to_sql.models import SQLGenerationModel
 from auto_ontology.retrieval.text_to_sql.react.answer_synthesis import (
+    local_result_answer,
     synthesize_answer,
 )
 from auto_ontology.retrieval.text_to_sql.react.config import answer_synthesis_enabled
@@ -240,6 +242,10 @@ class ReactSQLAgent(BaseAgent):
                 enforcement.result_summary(submission.db_response.result) + explanation
             )
             record_thought(path_state, STEP_NAME, explanation)
+        elif is_local():
+            answer = local_result_answer(
+                submission.db_response.result, sliced=submission.db_response.sliced
+            )
         elif answer_synthesis_enabled():
             # ``state["llm"]`` is the non-reasoning client (``text_to_sql.main``
             # builds it with ``get_non_reasoning_llm_client``); the reasoning model
@@ -263,7 +269,9 @@ class ReactSQLAgent(BaseAgent):
         else:
             # Off by default: the answer is what the model wrote at ``submit``.
             answer = submission.response or "Here is the result of the query."
-        assumptions = submission.assumptions
+        assumptions = (
+            "Reported from the query result." if is_local() else submission.assumptions
+        )
         if submission.snapshot:
             # Added here rather than asked of synthesis, which can drop it.
             answer = f"{answer}\n\n{_SNAPSHOT}"
