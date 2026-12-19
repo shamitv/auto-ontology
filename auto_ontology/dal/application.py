@@ -4,6 +4,7 @@
 """Local application tables replacing the Prisma-owned data used by Python."""
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Column,
@@ -17,7 +18,7 @@ from sqlalchemy import (
     text,
 )
 
-from auto_ontology.dal.schema import NAMING_CONVENTION
+from auto_ontology.dal.schema import NAMING_CONVENTION, catalog_column
 from auto_ontology.dal.sqlite_types import UTCDateTime
 
 APPLICATION = MetaData(naming_convention=NAMING_CONVENTION)
@@ -53,6 +54,25 @@ scope_generations = Table(
     APPLICATION,
     Column("scope", Text, primary_key=True),
     Column("generation", Integer, nullable=False, server_default=text("0")),
+)
+
+# A review covers *all* possible parents of a child together. Pending and
+# rejected relationships must never be visible to semantic join consumers.
+relationship_reviews = Table(
+    "app_relationship_review",
+    APPLICATION,
+    Column(
+        "child_id",
+        Text,
+        ForeignKey(catalog_column.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("version", Text, nullable=False),
+    Column("scope_generation", Integer, nullable=False),
+    Column("binding", Text, nullable=False),
+    Column("candidates", JSON, nullable=False),
+    Column("history", JSON, nullable=False),
+    _time("observed_at"),
 )
 
 
