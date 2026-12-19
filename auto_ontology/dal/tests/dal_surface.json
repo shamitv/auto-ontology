@@ -152,6 +152,17 @@
     "matches_ids": "(column: Any, ids: list[str]) -> Any",
     "overlaps": "(column: Any, ids: list[str]) -> Any"
   },
+  "documentation": {
+    "Conflict": "class(Exception)",
+    "catalog": "(database_name: 'str') -> 'Row'",
+    "checkpoint": "(run_id: 'str', table_id: 'str', *, evidence: 'Row', proposals: 'list[Row]', rules: 'list[Row]', usage: 'Row | None' = None) -> 'None'",
+    "decide": "(database_name: 'str', target_id: 'str', *, version: 'str', actor: 'str', action: 'str', text: 'str | None' = None, reason: 'str' = '') -> 'bool'",
+    "finish": "(run_id: 'str', *, error: 'str | None' = None) -> 'None'",
+    "import_provenance": "(database_ids: 'list[str]', data: 'Row') -> 'None'",
+    "portable_provenance": "(scope: 'Row', value: 'Row') -> 'Row'",
+    "read": "(database_name: 'str') -> 'Row'",
+    "start": "(database_name: 'str', *, revision: 'str', refresh: 'bool' = False) -> 'Row'"
+  },
   "exploration": {
     "fetch_column_attribute_exploration_details": "(attr_id: 'str', zone_ids: 'list[str] | None' = None, *, skip: 'int' = 0, limit: 'int | None' = None) -> 'dict[str, Any]'",
     "fetch_column_exploration_details": "(column_id: 'str', zone_ids: 'list[str] | None' = None) -> 'dict[str, Any]'",
