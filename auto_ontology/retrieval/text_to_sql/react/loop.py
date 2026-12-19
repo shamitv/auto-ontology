@@ -950,8 +950,9 @@ def run_episode(
                 return EpisodeResult(
                     None, "predicted", calls, trajectory, prediction=answer
                 )
-            if answers and ctx.join_issue and not ctx.join_issue.correction:
-                # Only the user can clarify an unresolved relationship.
+            if ctx.join_issue and not ctx.join_issue.correction:
+                # An exploratory query needs the same clarification as a final
+                # submission. Do not let a later tool call invent a mapping.
                 return EpisodeResult(None, "unresolved_join", calls, trajectory)
 
         if last_turn:

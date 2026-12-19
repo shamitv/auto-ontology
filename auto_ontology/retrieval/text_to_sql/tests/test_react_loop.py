@@ -55,6 +55,28 @@ def _reply(*calls: dict) -> AIMessage:
     return AIMessage(content="", tool_calls=list(calls))
 
 
+def test_unresolved_exploratory_join_stops_later_tool_calls(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.retrieval.text_to_sql.react import local_joins
+
+    issue = local_joins.JoinIssue("Which columns connect customers and orders?")
+    monkeypatch.setattr(local_joins, "check", lambda *args: issue)
+    model = ScriptedModel(
+        [
+            _reply(
+                call("run_sql", "1", sql=FINAL_SQL),
+                call("submit", "2", sql="SELECT 123", response="Guessed total"),
+            )
+        ]
+    )
+    result = loop.run_episode(model, ctx, "What is the total?", dialect="sqlite")
+    assert result.reason == "unresolved_join"
+    assert result.tool_calls == 1
+    assert not result.submission
+    assert not ctx.connectors[0].executed
+
+
 def test_result_checks_are_enabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TEXT_TO_SQL_REACT_FANOUT_CHECK", raising=False)
     monkeypatch.delenv("TEXT_TO_SQL_REACT_EMPTY_RESULT_CHECK", raising=False)
