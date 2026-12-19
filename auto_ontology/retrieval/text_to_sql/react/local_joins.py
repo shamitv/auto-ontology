@@ -48,6 +48,13 @@ class JoinIssue:
     correction: str = ""
 
 
+_UNVERIFIED_LABELS = JoinIssue(
+    "I couldn't verify the labels assigned to these IDs. Which columns "
+    "should connect the tables? An administrator can review the "
+    "relationship in Settings → Connections."
+)
+
+
 def _edges(database: str) -> _Edges:
     from auto_ontology.dal.relationship_reviews import list_reviews
 
@@ -209,24 +216,44 @@ def _literal_lookup(scope: Scope, unresolved: set[_Key]) -> JoinIssue | None:
         else:
             continue
         if (operand := _operand(scope, key)) and operand[1] in unresolved:
-            return JoinIssue(
-                "I couldn't verify the labels assigned to these IDs. Which columns "
-                "should connect the tables? An administrator can review the "
-                "relationship in Settings → Connections."
-            )
+            return _UNVERIFIED_LABELS
     return None
 
 
+def _literal_parent(scope: Scope, key: exp.Column) -> bool:
+    """A generated VALUES or UNION table can supply labels for guessed IDs.
+
+    A one-column list of IDs used for filtering doesn't supply any labels.
+    Require the query to use another field from the literal rowset.
+    """
+    pair = scope.selected_sources.get(key.table)
+    if not pair or not isinstance(pair[1], Scope):
+        return False
+    source = pair[1].expression
+    return (
+        len(source.selects) >= 2
+        and not source.find(exp.Table)
+        and any(item.is_string for item in source.find_all(exp.Literal))
+        and any(
+            col.table == key.table and col.name != key.name for col in scope.columns
+        )
+    )
+
+
 def _indirect_comparison(
-    scope: Scope, predicate: exp.Expression, edges: _Edges
+    scope: Scope, predicate: exp.Expression, edges: _Edges, unresolved: set[_Key]
 ) -> JoinIssue | None:
-    """Catch a withheld pair hidden in arithmetic such as (left - right) = 0."""
+    """Catch a literal parent or a withheld pair hidden in (left - right) = 0."""
     if predicate.find(exp.Query):
         return None
     columns = list(predicate.find_all(exp.Column))
     if len(columns) != 2 or columns[0].table == columns[1].table:
         return None
     first, second = (_origin(scope, col) for col in columns)
+    if (first in unresolved and _literal_parent(scope, columns[1])) or (
+        second in unresolved and _literal_parent(scope, columns[0])
+    ):
+        return _UNVERIFIED_LABELS
     if first and second:
         for pair in ((first, second), (second, first)):
             if edges.get(pair) is False:
@@ -292,7 +319,7 @@ def _inspect(
             lhs = _operand(scope, predicate.this)
             rhs = _operand(scope, predicate.args.get("query") or predicate.expression)
             if not lhs or not rhs:
-                if issue := _indirect_comparison(scope, predicate, edges):
+                if issue := _indirect_comparison(scope, predicate, edges, unresolved):
                     return issue
                 continue
             (left, first), (right, second) = lhs, rhs
@@ -341,7 +368,7 @@ def check(
     database = getattr(connector, "database_name", None)
     if not database or (
         len(list(statement.find_all(exp.Table))) < 2
-        and not statement.find(exp.If, exp.GroupConcat)
+        and not statement.find(exp.If, exp.GroupConcat, exp.Join)
     ):
         return None
     from auto_ontology.semantic.local_relationships import enabled

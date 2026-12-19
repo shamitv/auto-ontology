@@ -210,6 +210,11 @@ def test_unresolved_joins_ask_once_and_withhold_sql(ctx: ToolContext, sql: str) 
         "SELECT IIF(3 = ArtistId, 'A', 'B') FROM Album",
         "WITH counts AS (SELECT ArtistId AS id, COUNT(*) FROM Album GROUP BY ArtistId) "
         "SELECT CASE id WHEN 1 THEN 'First' WHEN 2 THEN 'Second' END FROM counts",
+        "WITH names(id,surname) AS (VALUES (1,'A'), (2,'B')) "
+        "SELECT n.surname, COUNT(*) FROM Album a JOIN names n ON n.id=a.ArtistId "
+        "GROUP BY n.surname",
+        "SELECT n.name FROM Album a JOIN (SELECT 1 AS id, 'A' AS name UNION ALL "
+        "SELECT 2, 'B') n ON a.ArtistId=n.id",
     ],
 )
 def test_unresolved_id_cannot_supply_invented_labels(
@@ -258,6 +263,10 @@ def test_cannot_decode_a_pending_self_join_from_packed_rows(ctx: ToolContext) ->
         "SELECT AlbumId FROM Album WHERE CASE ArtistId WHEN 1 THEN 'A' END = 'A'",
         "SELECT CASE AlbumId WHEN 1 THEN 'First' ELSE 'Other' END FROM Album",
         "SELECT CASE CustomerId WHEN 1 THEN 'First' ELSE 'Other' END FROM Invoice",
+        "WITH ids(id) AS (VALUES (1), (2)) SELECT AlbumId FROM Album a "
+        "JOIN ids ON ids.id = a.ArtistId",
+        "WITH names(id,name) AS (VALUES (1,'A'), (2,'B')) SELECT AlbumId FROM Album a "
+        "JOIN names n ON n.id = a.ArtistId",
     ],
 )
 def test_filters_and_unrelated_classifications_still_run(
