@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.semantic.cancellation import is_cancelled
 
+from .rules import add_checks
 from ._snapshot import Edge, Link, MAX_CATEGORIES, Record, Table, Value, read
 
 _MAX_LINKS = 128
@@ -234,4 +235,5 @@ def collect(
                 other_fields=sorted(set(tables[name]) - set(child_keys)),
             )
     _distributions(data, edges)
+    add_checks(data, edges)
     return {name: t.packet for name, t in data.items()}
