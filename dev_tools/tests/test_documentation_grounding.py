@@ -156,6 +156,19 @@ def test_unverified_role_in_reviewer_replacement_requires_a_new_review(
     assert out["T"]["text"] == draft.text
     assert author.usage["accept"] == 1
     assert author.usage["changed"] == 0
+    assert author.usage["blocked_revisions"] == author.usage["retried_slots"] == 1
+
+
+def test_observed_labels_cannot_prove_domain_restrictions() -> None:
+    facts = {"T": {"table": "sites"}, "C0": {"field": "district"}}
+    for statement in (
+        "A district from a fixed list.",
+        "An unrestricted label with no fixed vocabulary.",
+    ):
+        proposal = review.Definition(text=statement, basis="inferred", refs=[])
+        assert "policy" in review._problem(
+            "C0", proposal, facts, grounding.context(facts)
+        )
 
 
 @pytest.mark.parametrize(
