@@ -21,6 +21,7 @@ def _experiment(
     details: list[tuple] | None = None,
     *,
     alter: str = "",
+    examples: bool = True,
 ) -> Record:
     with closing(sqlite3.connect(path)) as db, db:
         db.executescript("""
@@ -42,9 +43,23 @@ def _experiment(
             for name in ("circuit", "feeder")
         }
     with closing(SQLiteDatabase(str(path), read_only=True)) as db:
-        packets = collect(db, fields, [("feeder", "circuit_ref", "circuit", "node")])
+        packets = collect(
+            db,
+            fields,
+            [("feeder", "circuit_ref", "circuit", "node")],
+            include_examples=examples,
+        )
     json.dumps(packets, allow_nan=False)
     return packets["feeder"]["evidence"]
+
+
+def test_small_measures_do_not_bypass_default_suppression(tmp_path: Path) -> None:
+    facts = _experiment(
+        tmp_path / "small.sqlite", [(1, 42)], [(1, 42, 1)], examples=False
+    )
+    assert facts["C1"]["withheld"] == "minimum support"
+    assert "L0" in facts
+    assert not any(key.startswith(("R", "V")) for key in facts)
 
 
 def test_varying_multiplier_and_repeated_key(tmp_path: Path) -> None:

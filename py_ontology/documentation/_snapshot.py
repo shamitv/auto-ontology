@@ -114,6 +114,7 @@ def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) ->
         ]
     else:
         facts["mixed_storage"] = True
+        facts["blanks"] = sum(isinstance(v, str) and not v.strip() for v in present)
         return False
     ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
     if len(ranked) <= MAX_CATEGORIES:

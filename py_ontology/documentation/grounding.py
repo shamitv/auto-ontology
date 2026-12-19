@@ -215,6 +215,8 @@ def observation(slot: str, facts: Row) -> tuple[str, list[str]]:
         return "", []
 
     profile = facts[slot]
+    if profile.get("withheld") or profile.get("coverage") == "skipped":
+        return "", []
     if presence(profile) == "missing" and profile.get("coverage") == "full":
         gaps = profile.get("nulls", 0) + profile.get("blanks", 0)
         if gaps == profile["rows"]:

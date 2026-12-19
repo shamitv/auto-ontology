@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from auto_ontology.connectors.sqlite import SQLiteDatabase
-from py_ontology.documentation import evidence, grounding, pipeline, review
+from py_ontology.documentation import _snapshot, evidence, grounding, pipeline, review
 
 Row = dict[str, Any]
 
@@ -313,6 +313,10 @@ def test_observation_belongs_to_the_right_grain() -> None:
     note, keys = grounding.observation("C0", facts)
     assert "Sample.reading" in note and "linked rows" in note and keys == ["V0.0", "L0"]
     assert grounding.observation("C1", facts)[1] == ["R1"]
+    for slot in ["C0", "C1"]:
+        facts[slot]["withheld"] = "minimum support"
+        assert grounding.observation(slot, facts) == ("", [])
+        del facts[slot]["withheld"]
     facts["V0.0"]["coverage_complete"] = False
     assert grounding.observation("C0", facts) == ("", [])
     facts["L0"]["child"] = "<arbitrary text>"
@@ -331,6 +335,13 @@ def test_no_missingness_note_for_omissions_or_samples() -> None:
     assert "empty throughout" in grounding.observation("C0", f)[0]
     f["C0"]["withheld"] = "private"
     assert grounding.observation("C0", f) == ("", [])
+
+
+def test_blank_text_among_numbers_breaks_completeness() -> None:
+    facts = dict(coverage="full", rows=11)
+    _snapshot._profile(facts, [1] * 10 + ["  "], examples=False, dates=False)
+    assert facts["mixed_storage"] and facts["blanks"] == 1
+    assert grounding.presence(facts) == "missing"
 
 
 def test_measured_qualifications_disappear_after_the_data_changes(

@@ -66,9 +66,21 @@ def _comparable(left: Table, right: Table) -> bool:
 
 def _measures(table: Table) -> dict[str, Numbers]:
     numeric = {}
+    # A full scan may retain small columns for checking key alignment.
+    # Their values must not re-enter the dictionary as measured comparisons.
+    withheld = {
+        fact["field"]
+        for key, fact in table.facts.items()
+        if key.startswith("C") and fact.get("withheld")
+    }
     for field, values in sorted(table.columns.items()):
         words = _tokens(field)
-        if field in table.keys or words and words[-1] in (_IDENTIFIER | _UNITS):
+        if (
+            field in withheld
+            or field in table.keys
+            or words
+            and words[-1] in (_IDENTIFIER | _UNITS)
+        ):
             continue
         observed = [v for v in values if v is not None]
         if not observed or not all(isinstance(v, (int, float)) for v in observed):
