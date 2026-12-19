@@ -22,6 +22,7 @@ from auto_ontology.retrieval.evidence import Citations, Reference
 
 if TYPE_CHECKING:
     from auto_ontology.retrieval.text_to_sql.react.enforcement import Decision
+    from auto_ontology.retrieval.text_to_sql.react.local_joins import JoinIssue
     from auto_ontology.retrieval.text_to_sql.react.loop import Submission
 
 
@@ -287,6 +288,7 @@ class ToolContext:
     rejected_final: bool = False
     accepted: Decision | None = None
     protected_versions: set[tuple[str, str]] = field(default_factory=set)
+    join_issue: JoinIssue | None = None
 
     def show_table(self, schema: str | None, name: str | None) -> None:
         if name:

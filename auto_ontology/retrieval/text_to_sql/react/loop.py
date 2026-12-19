@@ -179,6 +179,8 @@ def submit(
             return refusal, None
     sql = (sql or "").strip().rstrip(";")
     if not sql:
+        if ctx.join_issue:
+            return ctx.join_issue.message, None
         if ctx.constraint_failure or ctx.protected_versions:
             return "A reviewed calculation requires validated SQL.", None
         if not prompts.prose_answers_offered(
@@ -542,6 +544,7 @@ def _start_follow_up(ctx: ToolContext, question: str) -> None:
     ctx.saw_empty_source_probe = False
     ctx.last_run = None
     ctx.constraint_failure = ""
+    ctx.join_issue = None
     ctx.rejected = None
     ctx.rejected_final = False
     ctx.accepted = None
@@ -947,6 +950,9 @@ def run_episode(
                 return EpisodeResult(
                     None, "predicted", calls, trajectory, prediction=answer
                 )
+            if answers and ctx.join_issue and not ctx.join_issue.correction:
+                # Only the user can clarify an unresolved relationship.
+                return EpisodeResult(None, "unresolved_join", calls, trajectory)
 
         if last_turn:
             if out_of_queries:

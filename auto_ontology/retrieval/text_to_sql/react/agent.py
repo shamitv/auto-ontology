@@ -195,7 +195,10 @@ class ReactSQLAgent(BaseAgent):
         if submission is None:
             self.logger.info("ReAct episode ended without an answer: %s", result.reason)
             path_state["unconstructable_explanation"] = (
-                enforcement.feedback(ctx) or ctx.prediction_refusal or _UNANSWERED
+                enforcement.feedback(ctx)
+                or (ctx.join_issue.message if ctx.join_issue else "")
+                or ctx.prediction_refusal
+                or _UNANSWERED
             )
             path_state["custom_analyses_used"] = custom_analyses_used(
                 ctx, None, dialect

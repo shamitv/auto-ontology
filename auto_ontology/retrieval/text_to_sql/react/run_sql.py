@@ -48,6 +48,7 @@ from auto_ontology.retrieval.text_to_sql.react import (
     config,
     enforcement,
     fanout,
+    local_joins,
     replayable,
 )
 from auto_ontology.retrieval.text_to_sql.react.context import SqlRun, ToolContext
@@ -404,6 +405,16 @@ def check_query(
         return CheckResult(problems, check.statement)
     if problems := tables_not_shown(check.statement, ctx, catalog):
         return CheckResult(problems, check.statement)
+    issue = local_joins.check(connector, check.statement, catalog, ctx.question)
+    if issue:
+        # Give the model a correction when there is one. Repeating the
+        # rejected join never makes it eligible for execution.
+        if final and issue == ctx.join_issue:
+            issue = local_joins.JoinIssue(issue.message)
+        ctx.join_issue = issue
+        return CheckResult([issue.correction or issue.message], check.statement)
+    if final:
+        ctx.join_issue = None
     decision, problems = enforcement.check(
         ctx, connector, check.statement, sql, final=final
     )
