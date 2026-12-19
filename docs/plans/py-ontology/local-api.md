@@ -61,6 +61,28 @@ before backing up the complete private directory. Keep the backup private.
 Anyone with both the key and database can recover the credentials. If the
 service cannot unlock saved settings, restore the matching original key.
 
+## Use DeepSeek Flash for chat
+
+In **Settings → Models**, enter `https://api.deepseek.com` for the reasoning
+endpoint, `deepseek-flash` for the model and your API key. Select **Enabled**
+or **Disabled** under **DeepSeek thinking**. The default is enabled. Choose
+**Test** and **Save**. Both actions make billable requests to verify JSON
+output and a tool call with its follow-up. Leave the non-reasoning role
+unset to inherit this configuration, or set its mode independently.
+Configure a separate embedding provider.
+
+For startup configuration, supply `REASONING_ENDPOINT`, `REASONING_MODEL`,
+`REASONING_API_KEY` and `REASONING_THINKING` (`enabled` or `disabled`).
+The corresponding `NON_REASONING_*` variables configure the optional
+second endpoint. If you override that role, provide its full settings.
+Pass keys through your environment or a private configuration file.
+
+A hosted chat model receives prompts, relevant schema details, permitted
+sample values and query results. Use a source you can share with that
+provider. The service retains the provider's tool continuation in memory
+for the current turn. See [DeepSeek's model and rate table](https://api-docs.deepseek.com/quick_start/pricing/)
+for the release currently served by the alias.
+
 ## Source status and recovery
 
 In **Settings → Connections**, check each source under **Setup status**.
@@ -75,6 +97,7 @@ sources after 24 hours and resumes interrupted stages on restart.
 | Model probe failed | Check service availability, credentials, structured output and tool support, then choose **Retry**. |
 | Paused | Re-enable semantic compilation in **Settings → Management**. |
 | Ingestion or compilation failed or timed out | Check source access and model availability, then choose **Retry**. |
+| Relationship discovery failed | Check source access and embedding availability, then retry. An empty search result on its own does not cause this error. |
 | Driver unavailable | Install the vendor driver for the affected source and restart the instance. |
 | Reindex required | Choose **Reindex** to rebuild incompatible vectors in the background. The [offline command](implementation-plan.md#rebuild-local-vectors) can also rebuild a stopped instance. |
 | Ready | Ask a question. Other sources may still be processing or need attention. |
