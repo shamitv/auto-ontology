@@ -5,11 +5,15 @@
 
 from __future__ import annotations
 
+from contextlib import closing
+from pathlib import Path
+import sqlite3
 from typing import Any
 
 import pytest
 
-from py_ontology.documentation import grounding, review
+from auto_ontology.connectors.sqlite import SQLiteDatabase
+from py_ontology.documentation import evidence, grounding, pipeline, review
 
 Row = dict[str, Any]
 
@@ -327,3 +331,63 @@ def test_no_missingness_note_for_omissions_or_samples() -> None:
     assert "empty throughout" in grounding.observation("C0", f)[0]
     f["C0"]["withheld"] = "private"
     assert grounding.observation("C0", f) == ("", [])
+
+
+def test_measured_qualifications_disappear_after_the_data_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the real collector, projection and renderer with the same model roles."""
+    path = tmp_path / "data.db"
+    fields = {
+        "Gauge": ["serial", "limit_value", "mark"],
+        "Reading": ["gauge_ref", "limit_value"],
+    }
+    links = [("Reading", "gauge_ref", "Gauge", "serial")]
+    roles = {
+        "T": "A gauge at a monitoring site.",
+        "C0": "Serial number assigned to the gauge.",
+        "C1": "The limit recorded for the gauge.",
+        "C2": "The physical marking on the gauge.",
+    }
+
+    def ask(data: Row, *, review: bool) -> Row:
+        from py_ontology.documentation.review import Definition, Verdict
+
+        return {
+            slot: Verdict(
+                text="", decision="accept", basis="inferred", refs=[], issue=""
+            )
+            if review
+            else Definition(text=roles[slot], basis="inferred", refs=[])
+            for slot in data["slots"]
+        }
+
+    def generate() -> Row:
+        author = review.Author()
+        monkeypatch.setattr(author, "ask", ask)
+        with closing(SQLiteDatabase(str(path), read_only=True)) as source:
+            packet = evidence.collect(source, fields, links)["Gauge"]
+        return review.describe(author, pipeline._model_packet(packet))
+
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE Gauge(serial, limit_value, mark);
+            CREATE TABLE Reading(gauge_ref, limit_value);
+        """)
+        db.executemany(
+            "INSERT INTO Gauge VALUES (?, ?, ?)",
+            [(i, i * 2, "private" if i else None) for i in range(15)],
+        )
+        db.execute(
+            "INSERT INTO Reading SELECT serial, limit_value FROM Gauge WHERE serial>0"
+        )
+
+    first = generate()
+    assert "Reading.gauge_ref" in first["T"]["text"]
+    assert "Reading.limit_value" in first["C1"]["text"]
+    assert "no value" in first["C2"]["text"]
+    assert all("private" not in d["text"] for d in first.values())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO Reading VALUES (0, 42)")
+        db.execute("UPDATE Gauge SET mark='private' WHERE mark IS NULL")
+    assert {key: value["text"] for key, value in generate().items()} == roles
