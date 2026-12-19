@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""No warehouse or provider connections are made in these scheduler tests."""
+
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+import pytest
+
+from dev_tools.tests.test_local_web import OWNER, PASSWORD, invite_viewer, login
+from py_ontology import _jobs, _runtime, ModelEndpoint
+from py_ontology._jobs import Coordinator, Job
+from py_ontology._server import create_app
+from py_ontology._sources import Source
+from py_ontology._storage import open_storage
+from py_ontology.config import load_settings
+from py_ontology.web import accounts, models
+
+BASE = "/api/semantic-compilation"
+ENDPOINT = ModelEndpoint("https://example.org/v1", "test", "private-key")
+
+
+def settings(path: Path, *sources: str):
+    return load_settings(
+        data_dir=path,
+        environ={},
+        reasoning=ENDPOINT,
+        embedding=ENDPOINT,
+        sources=list(sources),
+    )
+
+
+def test_private_failures_and_admin_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    config = settings(
+        tmp_path, "sqlite:///demo.sqlite", "unsupported://secret:password@db/no"
+    )
+    with (
+        open_storage(tmp_path),
+        closing(Coordinator(config)) as jobs,
+        TestClient(create_app(settings=config)) as client,
+    ):
+        accounts.bootstrap(OWNER, PASSWORD)
+        login(client)
+        jobs.load()
+        client.app.state.coordinator = jobs
+        probe = Mock(side_effect=RuntimeError("sensitive provider response"))
+        monkeypatch.setattr(models, "_probe", probe)
+        jobs._advance()
+        assert "reasoning probe failed" in jobs.readiness()["error"]
+        recovery = BASE + "/retry?database_name=demo"
+        assert client.post(recovery).status_code == 202
+        probe.side_effect = None
+        probe.return_value = models.Probe(dimensions=3)
+        assert jobs._validate() and jobs._validate()
+        assert [c.args[0] for c in probe.call_args_list] == [
+            "reasoning",
+            "reasoning",
+            "embedding",
+        ]
+        assert client.post(BASE + "/reindex?database_name=missing").status_code == 404
+        assert client.post(BASE + "/reindex").status_code == 409
+        jobs.jobs["demo"].error = "ingestion timed out"
+        login(client, invite_viewer(client))
+        status = client.get(BASE + "/status").json()
+        assert status["sources"] == {
+            "demo": "ingestion timed out",
+            "Source 2": "configuration failed",
+        }
+        assert client.post(recovery).status_code == 403
+        assert client.post(BASE + "/reindex").status_code == 403
+        assert not client.get("/api/health").json()["queryable"]
+        for secret in ("private-key", "sensitive", "password", "example.org"):
+            assert secret not in str(status)
+    assert not _runtime.current().reasoning
+
+
+def test_repair_never_skips_a_pending_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    config = settings(tmp_path, "sqlite:///demo.sqlite")
+    with open_storage(tmp_path), closing(Coordinator(config)) as jobs:
+        jobs.load()
+        job = jobs.jobs["demo"]
+        job.stage = "compilation"
+        job.error = "reindex required"
+        monkeypatch.setattr(_jobs.reindex, "sources", lambda: {"demo"})
+        jobs.enqueue("demo", rebuild=True)
+        jobs.load()
+        job = jobs.jobs["demo"]
+        assert job.stage == "indexing"
+        job.process = Mock()
+        job.pipe = Mock()
+        job.pipe.recv.return_value = "complete"
+        job.poll()
+        assert job.process is None
+        jobs.load()
+        assert jobs.jobs["demo"].stage == "compilation"
+        assert jobs.jobs["demo"].completed == 0
+
+
+def test_job_timeout_terminates_blocked_driver(monkeypatch: pytest.MonkeyPatch):
+    process = Mock()
+    pipe = Mock()
+    pipe.poll.return_value = False
+    job = Job(
+        Source.startup("sqlite:///music.sqlite"), "identity", process=process, pipe=pipe
+    )
+    monkeypatch.setattr(_jobs, "monotonic", lambda: 901)
+    job.poll()
+    assert job.error == "ingestion timed out"
+    process.terminate.assert_called_once()
+    process.kill.assert_called_once()
+    pipe.close.assert_called_once()
+    assert job.process is None
+
+
+def test_duplicate_sources_cannot_claim_one_catalog(tmp_path: Path):
+    config = settings(
+        tmp_path, "sqlite:///db.sqlite", "duckdb:///DB.duckdb", "sqlite:///music.sqlite"
+    )
+    with open_storage(tmp_path), closing(Coordinator(config)) as jobs:
+        jobs.load()
+        assert jobs.invalid == dict(
+            db="duplicate source name", DB="duplicate source name"
+        )
+        assert list(jobs.jobs) == ["music"]
+        assert _runtime.source_for("music") and not _runtime.source_for("db")
