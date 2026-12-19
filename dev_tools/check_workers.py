@@ -84,6 +84,20 @@ def respond(data: dict) -> dict:
                 }
             ]
         }
+    elif name == "VisualizationRecommendation":
+        field = "total" if invoices else "tracks"
+        payload = {
+            "plots": [
+                dict(
+                    plot_type="kpi",
+                    title=field.title(),
+                    x=None,
+                    y=field,
+                    hue=None,
+                    y_format="number",
+                )
+            ]
+        }
     elif name == "check":
         payload = {"ok": True}
     else:
@@ -157,6 +171,8 @@ def ask(client: httpx.Client, question: str, sql: str, expected: dict) -> str:
     answer = answers[0]
     assert answer["sql_code"] == sql, answer
     assert json.loads(answer["sql_response_from_db"][0]) == [expected]
+    charts = [e["content"] for e in events if e["type"] == "charts"]
+    assert len(charts) == 1 and "kpi" in charts[0], charts
     return "/api/conversations/" + conversation
 
 

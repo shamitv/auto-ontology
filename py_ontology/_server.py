@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 import errno
 import json
+import logging
 import socket
 import sys
 from typing import Any
@@ -177,6 +178,11 @@ class _Server(uvicorn.Server):
 
 
 def main(control: socket.socket) -> int:
+    # This dedicated interpreter also runs chart, coverage and graph calls.
+    # Provider exceptions may echo credentials or request data in tracebacks.
+    # Keep the listener's own lifecycle and job diagnostics available.
+    for name in ("llm_invoke", "embedding", "rerank", "retriever"):
+        logging.getLogger("auto_ontology.utils." + name).disabled = True
     with control.makefile("rb") as reader:
         payload = reader.readline()
     if not payload:
