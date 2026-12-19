@@ -16,8 +16,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(artifact: Path, work: Path, *, locked: bool, browser: bool) -> None:
-    prefix = work / ("wheel" if artifact.suffix == ".whl" else "source")
+def check(
+    artifact: Path, work: Path, prefix: Path, *, locked: bool, browser: bool
+) -> None:
     binary = prefix / "bin"
     python = binary / "python"
     env = {"PATH": str(binary), "HOME": str(work)}
@@ -116,7 +117,16 @@ def main() -> None:
             line = sha256(artifact.read_bytes()).hexdigest() + "  " + artifact.name
             if line not in (dist / "SHA256SUMS").read_text().splitlines():
                 raise ValueError("Unexpected artifact digest")
-            check(artifact, work, locked=args.locked_offline, browser=args.browser)
+            # Drop the first environment before reopening its data with
+            # the other distribution. Only the private state survives.
+            with TemporaryDirectory(dir=work) as stage:
+                check(
+                    artifact,
+                    work,
+                    Path(stage) / "venv",
+                    locked=args.locked_offline,
+                    browser=args.browser,
+                )
 
 
 if __name__ == "__main__":
