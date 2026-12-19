@@ -402,3 +402,13 @@ def test_ranking_an_unresolved_id_as_a_measure_needs_context(ctx: ToolContext) -
     assert run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
     ctx.question = "Show the album with the highest ArtistId."
     assert not run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
+
+
+def test_competing_parent_ids_do_not_link_the_parents(ctx: ToolContext) -> None:
+    _pending()
+    for sql in [
+        "SELECT a.Name FROM Artist a JOIN Customer c ON a.ArtistId = c.CustomerId",
+        "SELECT a.Name FROM Artist a JOIN Customer c ON c.CustomerId = a.ArtistId",
+    ]:
+        assert run_sql.check_query(ctx, ctx.connectors[0], sql, final=True).problems
+    assert not ctx.connectors[0].executed

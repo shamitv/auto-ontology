@@ -150,7 +150,15 @@ def _unverified(first: _Key, second: _Key, edges: _Edges) -> JoinIssue | None:
         if {edge[0].table, edge[1].table} == {first.table, second.table}
     ]
     if not alternatives and not any(child in (first, second) for child, _ in edges):
-        return None
+        # Two targets of one unresolved reference often both hold dense IDs.
+        # Matching their primary keys to each other would bypass the choice.
+        if first == second or not any(
+            parent == first
+            and (child, second) in edges
+            and not (allowed and edges[child, second])
+            for (child, parent), allowed in edges.items()
+        ):
+            return None
     tables = "these tables"
     if first.table.isidentifier() and second.table.isidentifier():
         tables = f"`{first.table}` and `{second.table}`"
