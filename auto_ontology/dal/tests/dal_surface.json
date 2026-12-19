@@ -246,6 +246,13 @@
     "run_status": "(run_id: 'str') -> 'str'",
     "submit_profile": "(table_ids: 'list[str]', *, mode: \"Literal['sampled', 'full']\" = 'sampled', requester: 'str', segments: 'list[SegmentRequest] | None' = None) -> 'str'"
   },
+  "relationship_reviews": {
+    "Conflict": "class(Exception)",
+    "decide": "(database_name: str, child_id: str, attribute_id: str, *, version: str, actor: str, action: Literal['approve', 'reject'], recheck: collections.abc.Callable[[], list[dict[str, typing.Any]]]) -> None",
+    "has_review": "(database_name: str, child_id: str) -> bool",
+    "list_reviews": "(database_name: str) -> list[dict[str, typing.Any]]",
+    "replace_candidates": "(database_name: str, child_id: str, candidates: list[dict[str, typing.Any]]) -> str | None"
+  },
   "reset": {
     "ResetResult": "class(object)",
     "delete_all_data": "(database_name: 'str | None' = None) -> 'ResetResult'",
