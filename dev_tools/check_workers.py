@@ -15,12 +15,18 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+import yaml
 from py_ontology import ModelEndpoint, OntologyService
 
 OWNER = "owner@example.org"
 PASSWORD = "local test passphrase"
 STATUS = "/api/semantic-compilation/status"
 TOGGLE = "/api/configurations/semantic-compilation"
+ARTIST = (
+    "SELECT a.Name AS artist, COUNT(t.TrackId) AS tracks FROM main.Artist a "
+    "JOIN main.Album al ON al.ArtistId = a.ArtistId JOIN main.Track t ON t.AlbumId = al.AlbumId "
+    "GROUP BY a.ArtistId, a.Name ORDER BY tracks DESC, a.Name LIMIT 1"
+)
 TRACKS = "SELECT COUNT(*) AS tracks FROM Track"
 TOTAL = "SELECT ROUND(SUM(Total), 2) AS total FROM Invoice"
 
@@ -47,7 +53,7 @@ def call(name: str, **arguments: Any) -> dict:
     return dict(
         role="assistant",
         content=None,
-        tool_calls=[dict(id="call_" + name, type="function", function=function)],
+        tool_calls=[dict(id="call_" + uuid4().hex, type="function", function=function)],
     )
 
 
@@ -65,9 +71,20 @@ def respond(data: dict) -> dict:
         for m in messages
         if m["role"] == "user"
     )
-    if "retrieve" in tools and not any(m["role"] == "tool" for m in messages):
-        return call("retrieve", query="Invoice" if invoices else "Track")
+    artist = any(
+        "most tracks" in str(m["content"]).lower()
+        for m in messages
+        if m["role"] == "user"
+    )
+    tables = (
+        ["Track", "Album", "Artist"] if artist else ["Invoice" if invoices else "Track"]
+    )
+    turn = sum(m["role"] == "tool" for m in messages)
+    if "retrieve" in tools and turn < len(tables):
+        return call("retrieve", query=tables[turn])
     if "submit" in tools:
+        if artist:
+            return call("submit", sql=ARTIST, response="Iron Maiden has 213 tracks.")
         if invoices:
             return call("submit", sql=TOTAL, response="The invoice total is 2328.60.")
         return call("submit", sql=TRACKS, response="There are 3503 tracks.")
@@ -170,6 +187,7 @@ def ask(client: httpx.Client, question: str, sql: str, expected: dict) -> str:
     assert len(answers) == 1, events[-2:]
     answer = answers[0]
     assert answer["sql_code"] == sql, answer
+    assert all(str(value) in answer["response"] for value in expected.values())
     assert json.loads(answer["sql_response_from_db"][0]) == [expected]
     charts = [e["content"] for e in events if e["type"] == "charts"]
     assert len(charts) == 1 and "kpi" in charts[0], charts
@@ -183,6 +201,59 @@ def blocked(service: OntologyService, reason: str) -> None:
         assert reason in str(exc), str(exc)
     else:
         raise AssertionError("Unexpectedly queryable")
+
+
+def export(client: httpx.Client) -> dict:
+    response = client.post("/api/model/export", json={}).raise_for_status()
+    return yaml.safe_load(response.text)
+
+
+def edit_model(client: httpx.Client) -> tuple[str, str]:
+    document = export(client)
+    layer = document["semantic_layer"]
+    term = next(t for t in layer["terms"] if t["name"].casefold() == "track")
+    term["description"] = "ReleaseFixture recording"
+    edge = layer["semantic_fks"][0]
+    edge["use_in_join_paths"] = False
+    layer["sql_attributes"]["manual"].append(
+        dict(
+            id=str(uuid4()),
+            name="ReleaseFixture duration",
+            description="ReleaseFixture duration in seconds",
+            term_id=term["id"],
+            sql="SELECT Milliseconds / 1000.0 AS seconds FROM main.Track",
+        )
+    )
+    response = client.post(
+        "/api/model/import?replace=true&embed=true",
+        content=yaml.safe_dump(document),
+        headers={"content-type": "application/yaml"},
+    )
+    assert response.is_success, response.text[:300]
+    return edge["column_attribute_id"], edge["column_id"]
+
+
+def read_model(client: httpx.Client, home: Path, edge: tuple[str, str]) -> None:
+    layer = export(client)["semantic_layer"]
+    assert any(t["description"] == "ReleaseFixture recording" for t in layer["terms"])
+    assert any(
+        (e["column_attribute_id"], e["column_id"]) == edge
+        and not e["use_in_join_paths"]
+        for e in layer["semantic_fks"]
+    )
+    assert any(
+        a["name"] == "ReleaseFixture duration"
+        for a in layer["sql_attributes"]["manual"]
+    )
+    results = client.post(
+        "/api/search/global-search", json={"search_term": "ReleaseFixture"}
+    ).raise_for_status()
+    assert "ReleaseFixture" in results.text
+    with closing(sqlite3.connect(home / "ontology.sqlite3")) as db:
+        rows = db.execute(
+            "SELECT content FROM app_vector v JOIN app_vector_generation g ON v.generation_id=g.id WHERE g.active AND NOT g.stale AND v.content LIKE '%ReleaseFixture%'"
+        ).fetchall()
+        assert len(rows) >= 2, rows
 
 
 def verify(directory: Path, model: ModelEndpoint) -> None:
@@ -224,6 +295,14 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         ).raise_for_status()
         service.wait_until_queryable(timeout=90)
         ask(client, "What is the invoice total?", TOTAL, {"total": 2328.6})
+        ask(
+            client,
+            "Which artist has the most tracks?",
+            ARTIST,
+            {"artist": "Iron Maiden", "tracks": 213},
+        )
+        edge = edit_model(client)
+        read_model(client, home, edge)
 
     with (
         OntologyService(
@@ -232,6 +311,7 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         closing(login(service)) as client,
     ):
         service.wait_until_queryable(timeout=90)
+        read_model(client, home, edge)
         history = client.get(transcript).raise_for_status()
         assert TRACKS in history.text and "3503" in history.text
     # Fully managed setup needs no previous browser saves. A bad source
