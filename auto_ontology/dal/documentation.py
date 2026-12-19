@@ -762,3 +762,104 @@ def decide(
             )
         )
         return changed
+
+
+def _portable_key(table: Row, obj: Row) -> Row:
+    return dict(
+        schema=table["schema_name"],
+        table=table["name"],
+        column=None if obj["kind"] == "table" else obj["name"],
+        sha256=sha256((obj["description"] or "").encode()).hexdigest(),
+    )
+
+
+def portable_provenance(scope: Row, value: Row) -> Row:
+    """Export physical identities and approval dates, without actors or evidence."""
+    entries = []
+    tables = {t["id"]: t for t in scope["tables"]}
+    keys = {
+        p["id"]: _portable_key(t, p)
+        for t in tables.values()
+        for p in (t, *t["columns"])
+    }
+    for batch in value["tables"]:
+        for item in batch["proposals"]:
+            if item["decision"] in ("approve", "edit") and not item["stale"]:
+                entries.append(
+                    dict(
+                        **keys[item["target_id"]],
+                        action=item["decision"],
+                        at=item["history"][-1]["at"],
+                    )
+                )
+    other = app.documentation_imports
+    imported = []
+    for row in store().query_read(
+        select(other.c.entries).where(other.c.database_id == scope["database_id"])
+    ):
+        for target, event in row["entries"].items():
+            if target in keys and event["binding"] == keys[target]:
+                imported.append(
+                    dict(**keys[target], action=event["action"], at=event["at"])
+                )
+    return dict(version=1, approvals=entries, untrusted_imports=imported)
+
+
+def import_provenance(database_ids: list[str], data: Row) -> None:
+    """Keep untrusted declarations only for matching physical identities and text."""
+    if len(database_ids) != 1 or data.get("version") != 1:
+        return
+    lookup = {}
+    for row in store().query_read(
+        select(
+            _schema.c.name.label("schema_name"),
+            _table.c.id,
+            _table.c.name,
+            _table.c.description,
+            _column.c.id.label("column_id"),
+            _column.c.name.label("column_name"),
+            _column.c.description.label("column_description"),
+        )
+        .select_from(_schema.join(_table).join(_column))
+        .where(_schema.c.database_id == database_ids[0])
+    ):
+        col = dict(
+            kind="column",
+            name=row["column_name"],
+            description=row["column_description"],
+        )
+        lookup[_digest(_portable_key(row, col))] = row["column_id"]
+        lookup[_digest(_portable_key(row, dict(row, kind="table")))] = row["id"]
+    entries = {}
+    for key in ("untrusted_imports", "approvals"):
+        facts = data.get(key)
+        if not isinstance(facts, list):
+            continue
+        for item in facts[: len(lookup)]:
+            if not isinstance(item, dict) or item.get("action") not in (
+                "approve",
+                "edit",
+            ):
+                continue
+            binding = {k: item.get(k) for k in ("schema", "table", "column", "sha256")}
+            if not all(isinstance(v, str) or v is None for v in binding.values()):
+                continue
+            target = lookup.get(_digest(binding))
+            if not target:
+                continue
+            try:
+                at = datetime.fromisoformat(item["at"]).isoformat()
+            except (KeyError, ValueError, TypeError):
+                continue
+            entries[target] = dict(binding=binding, at=at, action=item["action"])
+    if entries:
+        from auto_ontology.dal.dialect import insert
+
+        other = app.documentation_imports
+        store().query_write(
+            insert(other)
+            .values(database_id=database_ids[0], entries=entries)
+            .on_conflict_do_update(
+                index_elements=[other.c.database_id], set_={"entries": entries}
+            )
+        )

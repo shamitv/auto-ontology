@@ -261,3 +261,16 @@ analytics = Table(
     Column("sql", Text),
     Column("target_db", Text),
 )
+
+# Imported statements are never joined to local decisions or treated as trust.
+documentation_imports = Table(
+    "app_documentation_import",
+    APPLICATION,
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("entries", JSON, nullable=False),
+)

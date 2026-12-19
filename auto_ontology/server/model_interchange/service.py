@@ -312,17 +312,38 @@ def import_model(
     if not isinstance(payload, dict):
         raise ValueError("YAML document must deserialize to a mapping")
     source_format = detect_model_format(payload)
+    # A standalone documentation download omits executable definitions. Never
+    # let its subset replace an existing model. Treat provenance as untrusted.
+    provenance = None
+    if session.is_local():
+        native = payload
+        if source_format is ModelFormat.OSSIE:
+            from auto_ontology._vendor.ossie.native_converter import (
+                _auto_ontology_extension_data,
+            )
+
+            native = _auto_ontology_extension_data(payload).get("native_document")
+        layer = native.get("semantic_layer") if isinstance(native, dict) else None
+        if isinstance(layer, dict) and isinstance(layer.get("documentation"), dict):
+            provenance = layer["documentation"]
     if source_format is ModelFormat.OSSIE:
         payload = yaml.safe_load(convert_ossie_to_auto_ontology(yaml_text))
     document = AutoOntologyModelDocument.model_validate(payload)
     embed_buffer = ImportEmbedBuffer() if embed and not session.is_local() else None
     with _serialized_model_import():
         try:
-            summary = dal.apply_import_model(
-                document,
-                replace=replace,
-                embed_buffer=embed_buffer,
-            )
+            if provenance is not None:
+                from auto_ontology.dal.documentation import import_provenance
+
+                with session.write_transaction():
+                    summary = dal.apply_import_model(document, replace=False)
+                    import_provenance(summary["database_ids"], provenance)
+            else:
+                summary = dal.apply_import_model(
+                    document,
+                    replace=replace,
+                    embed_buffer=embed_buffer,
+                )
         except IntegrityError as exc:
             # Do not log the exception itself: SQLAlchemy includes the statement and
             # parameters in its text, and those can contain connection or user data.

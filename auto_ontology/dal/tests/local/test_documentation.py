@@ -334,3 +334,82 @@ def test_hidden_member_does_not_split_a_declared_composite(
         s.tag_target.insert().values(tag_id="hidden", column_id="entry-part")
     )
     assert not docs.catalog("example")["links"]
+
+
+def test_documentation_export_roundtrip(tmp_path: Path, source: Path) -> None:
+    import io
+    import zipfile
+    import yaml
+    from auto_ontology.server.model_interchange import service
+    from py_ontology.documentation.export import export, preflight
+
+    with open_storage(tmp_path):
+        _seed()
+        store().query_write(s.term.insert().values(id="term-entry", name="Entry"))
+        store().query_write(
+            s.table__term.insert().values(table_id="entry", term_id="term-entry")
+        )
+        store().query_write(
+            s.column__semantic_fk.update().values(rationale="unseen justification")
+        )
+        _complete()
+        _decide(_item("plan"))
+        _decide(_item("entry-col"), "edit", "Points to the selected schedule.")
+        assert not any("cannot be expressed" in w for w in preflight("example"))
+        native = export("example", "native")
+        for value in (
+            b"unseen",
+            b"sample_values",
+            b"owner",
+            b"rule:",
+            b"Definition of entry",
+        ):
+            assert value not in native
+        definition = yaml.safe_load(native)["semantic_layer"]["documentation"]
+        assert len(definition["approvals"]) == 2
+        bundle = export("example", "ossie")
+        with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+            assert set(archive.namelist()) == set(service.OSSIE_EXPORT_FILES)
+            for file in archive.namelist():
+                assert b"unseen" not in archive.read(file)
+                assert b"sample_values" not in archive.read(file)
+            model = yaml.safe_load(archive.read("semantic_model.yaml"))
+            entry = next(d for d in model["datasets"] if d["source"].endswith(".entry"))
+            assert (
+                entry["fields"][0]["description"] == "Points to the selected schedule."
+            )
+            assert len(model["relationships"]) == 1
+    for kind, document in [("native", native), ("ossie", bundle)]:
+        folder = tmp_path / kind
+        folder.mkdir()
+        with open_storage(folder):
+            result = service.import_model(document, embed=False)
+            assert result["replace"] is False and result["terms"] == 2
+            assert not store().query_read(select(app.documentation_decisions))
+            assert docs.read("example")["run"] is None
+            assert store().query_read(
+                select(s.catalog_column.c.description)
+                .join(s.catalog_table)
+                .where(s.catalog_table.c.name == "entry")
+            ) == [{"description": "Points to the selected schedule."}]
+            if kind == "native":
+                scope = docs.catalog("example")
+                records = docs.portable_provenance(scope, docs.read("example"))
+                assert not records["approvals"]
+                assert records["untrusted_imports"] == definition["approvals"]
+
+
+def test_export_scope_and_loss_warnings(local: Any, source: Path) -> None:
+    from py_ontology.documentation.export import export, preflight
+
+    _seed()
+    _complete()
+    warnings = preflight("example")
+    assert any("omits 1 physical" in w for w in warnings)
+    assert any("directed key" in w for w in warnings)
+    store().query_write(s.tag.insert().values(id="hidden", name="PII"))
+    store().query_write(
+        s.tag_target.insert().values(tag_id="hidden", column_id="entry-col")
+    )
+    with pytest.raises(docs.Conflict):
+        export("example", "native")
