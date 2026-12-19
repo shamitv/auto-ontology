@@ -87,6 +87,10 @@ def inspect_models(request: Request) -> Configuration:
 
 
 def _chat(endpoint: ModelEndpoint) -> None:
+    if endpoint.deepseek:
+        from py_ontology._deepseek import probe
+
+        return probe(endpoint)
     url = endpoint.endpoint.rstrip("/")
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"

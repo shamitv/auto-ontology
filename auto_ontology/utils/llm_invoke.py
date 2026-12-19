@@ -275,6 +275,16 @@ def _local_client(
     endpoint = getattr(current(), role)
     if not endpoint:
         raise EnvironmentError(f"Configure the {role} endpoint")
+    if endpoint.deepseek:
+        from py_ontology._deepseek import client
+
+        return client(
+            endpoint,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=LLM_INVOKE_TIMEOUT_S,
+        )
 
     # The SDK requires a key on construction. Suppress its placeholder
     # header on the wire, including for asynchronous model calls.
