@@ -111,7 +111,11 @@ def _pick_owner_term_id(
     """
     if not terms:
         return None
-    if len(terms) == 1 or os.getenv("RERANK_ENABLED", "true").lower() == "false":
+    if (
+        len(terms) == 1
+        or os.getenv("RERANK_ENABLED", "true").lower() == "false"
+        or not get_rerank_kwargs()
+    ):
         return terms[0]["id"]
 
     query = (sql_attr_description or "").strip()

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from auto_ontology.vdb import runtime
 from auto_ontology.vdb.profile import normalize
 from py_ontology import _secrets
+from py_ontology._runtime import effective
 from py_ontology.config import ModelEndpoint, Settings
 from py_ontology.web.signin import Input
 
@@ -57,16 +58,6 @@ def managed(settings: Settings, role: str) -> bool:
     return role in settings.managed or (
         role == "rerank" and "rerank_enabled" in settings.managed
     )
-
-
-def effective(settings: Settings, stored: dict, role: str) -> ModelEndpoint | None:
-    if role in settings.managed:
-        return getattr(settings, role)
-    if role in stored:
-        return ModelEndpoint(**stored[role])
-    if role == "non_reasoning":
-        return effective(settings, stored, "reasoning")
-    return None
 
 
 @router.get("/configurations/models")

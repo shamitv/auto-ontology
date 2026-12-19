@@ -261,6 +261,45 @@ def _build_client(
     return client
 
 
+def _local_client(
+    role: str, model: str | None, temperature: float, max_tokens: int
+) -> BaseChatModel | None:
+    from auto_ontology.dal.session import is_local
+
+    if not is_local():
+        return None
+    from py_ontology._runtime import current
+    from langchain_openai import ChatOpenAI
+    import httpx
+
+    endpoint = getattr(current(), role)
+    if not endpoint:
+        raise EnvironmentError(f"Configure the {role} endpoint")
+
+    # The SDK requires a key on construction. Suppress its placeholder
+    # header on the wire, including for asynchronous model calls.
+    def authorize(request: httpx.Request) -> None:
+        if not endpoint.api_key:
+            request.headers.pop("authorization", None)
+
+    async def authorize_async(request: httpx.Request) -> None:
+        authorize(request)
+
+    return ChatOpenAI(
+        base_url=endpoint.endpoint.rstrip("/").removesuffix("/chat/completions"),
+        model=model or endpoint.model,
+        api_key=endpoint.api_key or "unused",
+        http_client=httpx.Client(trust_env=False, event_hooks={"request": [authorize]}),
+        http_async_client=httpx.AsyncClient(
+            trust_env=False, event_hooks={"request": [authorize_async]}
+        ),
+        temperature=temperature,
+        max_tokens=max_tokens,
+        timeout=LLM_INVOKE_TIMEOUT_S,
+        max_retries=0,
+    )
+
+
 def get_llm_client(
     *,
     model: str | None = None,
@@ -274,6 +313,9 @@ def get_llm_client(
     model : str | None
         Override the default ``REASONING_MODEL`` env var for this client.
     """
+    local = _local_client("reasoning", model, temperature, max_tokens)
+    if local is not None:
+        return local
     if not _API_KEY:
         raise EnvironmentError("REASONING_API_KEY is not set")
 
@@ -303,6 +345,10 @@ def get_non_reasoning_llm_client(
     model : str | None
         Override the default ``NON_REASONING_MODEL`` env var for this client.
     """
+    local = _local_client("non_reasoning", model, temperature, max_tokens)
+    if local is not None:
+        _remember_non_reasoning(local)
+        return local
     if not _NON_REASONING_API_KEY:
         raise EnvironmentError("NON_REASONING_API_KEY is not set")
 
@@ -375,6 +421,11 @@ def _reasoning_fallback_client(llm: object) -> BaseChatModel | None:
 
     A missing reasoning client leaves the original failure in place.
     """
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        # Do not send a failed request to a second configured provider.
+        return None
     if not _is_non_reasoning_client(llm):
         return None
     try:

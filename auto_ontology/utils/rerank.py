@@ -38,6 +38,19 @@ _TIMEOUT_S = 30.0
 
 def get_rerank_kwargs() -> dict[str, str]:
     """Keyword args for :func:`rerank_hits` (remote NeMo reranking endpoint)."""
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        from py_ontology._runtime import current
+
+        endpoint = current().rerank
+        if not endpoint:
+            return {}
+        return {
+            "rerank_invoke_url": endpoint.endpoint,
+            "model_name": endpoint.model,
+            "api_key": endpoint.api_key or "",
+        }
     return {
         "rerank_invoke_url": _RERANK_ENDPOINT,
         "model_name": _RERANK_MODEL,

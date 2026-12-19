@@ -42,7 +42,13 @@ def provider():
                         ]
                     }
                 )
-                data = {"choices": [{"message": message}]}
+                if "tools" not in body and "response_format" not in body:
+                    message = {"role": "assistant", "content": "ok"}
+                data = {
+                    "choices": [
+                        {"message": message, "index": 0, "finish_reason": "stop"}
+                    ]
+                }
             elif self.path == "/v1/embeddings":
                 data = {"data": [{"index": 0, "embedding": [1, 2, 3]}]}
             elif self.path == "/v1/rerank":
@@ -128,3 +134,35 @@ def test_model_save(tmp_path: Path, provider):
                 ).status_code
                 == 409
             )
+
+
+def test_local_clients_follow_the_worker_snapshot(tmp_path: Path, provider) -> None:
+    from py_ontology import _runtime
+    from py_ontology.config import ModelEndpoint
+    from auto_ontology.utils.llm_invoke import (
+        get_llm_client,
+        get_non_reasoning_llm_client,
+    )
+    from auto_ontology.utils.rerank import get_rerank_kwargs
+
+    url, calls = provider
+    with open_storage(tmp_path):
+        settings = load_settings(
+            environ={},
+            reasoning=ModelEndpoint(url + "/chat/completions", "local"),
+            rerank=ModelEndpoint(url, "rank"),
+        )
+        try:
+            _runtime.install(_runtime.Models.resolve(settings))
+            assert not get_rerank_kwargs()
+            assert get_non_reasoning_llm_client().invoke("test").content == "ok"
+            _runtime.install(
+                _runtime.Models(2, reasoning=ModelEndpoint(url, "other", "abc"))
+            )
+            assert get_llm_client().invoke("test").content == "ok"
+            assert calls == [
+                ("/v1/chat/completions", None),
+                ("/v1/chat/completions", "Bearer abc"),
+            ]
+        finally:
+            _runtime.install(_runtime.Models())
