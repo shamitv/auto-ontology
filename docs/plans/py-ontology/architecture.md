@@ -104,6 +104,7 @@ background workers.
 | Bootstrap admin | `AUTO_ONTOLOGY_ADMIN_EMAIL`, `AUTO_ONTOLOGY_ADMIN_PASSWORD` | Once per new instance. Unattended first launch requires both. |
 | Reasoning chat | `REASONING_ENDPOINT`, `REASONING_MODEL`, `REASONING_API_KEY` | Before compilation and chat |
 | Non-reasoning chat | Corresponding `NON_REASONING_*` settings | Optional, inherits the reasoning endpoint as a unit |
+| [SQL reviewer](local-api.md#choose-an-sql-reviewer) | `REVIEWER_ENDPOINT`, `REVIEWER_MODEL`, `REVIEWER_API_KEY`, `REVIEWER_THINKING` | Optional override. Each SQL review defaults to the model that generated the proposal. |
 | Embeddings | `EMBED_ENDPOINT`, `EMBED_MODEL`, `EMBED_API_KEY` | Before indexing and retrieval |
 | Reranking | `RERANK_ENABLED` and `RERANK_*` | Disabled unless explicitly enabled and configured |
 | Source connections | `CONNECTION_STRINGS`, a list of URLs in TOML or Python, or UI-managed connections | At least one tested source before ingestion |

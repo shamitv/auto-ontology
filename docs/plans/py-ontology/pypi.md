@@ -39,6 +39,13 @@ values, questions and query results. Press Ctrl+C to stop. Keep the entire
 instance directory private, including its credential encryption key. Stop the
 service before backing up the directory.
 
+Chat reviews each eligible SQL proposal in a fresh call to the generating
+model. This takes time and may incur API charges. To use another model,
+choose **Settings → Models → SQL reviewer → Use separate reviewer**. The
+reviewer receives the question, SQL, query purpose and permitted catalog,
+relationship and column profile information. It needs structured JSON output.
+Choose **Use generating model** and save to restore the default.
+
 ## Run from Python
 
 After completing setup, reuse the same directory from a Python program.

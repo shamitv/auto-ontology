@@ -34,7 +34,8 @@ pause survives the upgrade and still permits catalog ingestion.
    when required. The non-reasoning role inherits the reasoning model
    unless you configure a separate model. Reranking is optional.
 3. Choose **Test** to probe without saving. Chat probes check structured
-   output and tool calls. Embedding probes check query and passage vectors.
+   output and tool calls. A separate [SQL reviewer](#choose-an-sql-reviewer)
+   only needs structured output. Embedding probes check query and passage vectors.
    **Save** repeats the probe before applying the change. A failed test
    leaves the saved settings intact.
 4. In **Settings → Connections**, choose **Add Connection**. Supply the
@@ -60,6 +61,34 @@ in SQLite. The catalog retains source names and types. Stop the instance
 before backing up the complete private directory. Keep the backup private.
 Anyone with both the key and database can recover the credentials. If the
 service cannot unlock saved settings, restore the matching original key.
+
+## Choose an SQL reviewer
+
+Chat sends each eligible SQL proposal, including exploratory queries and
+corrections, for a fresh review. By default the review uses the same model,
+endpoint and thinking mode that generated the SQL. Each review adds latency
+and may incur provider charges. Chat withholds results if review fails.
+
+In **Settings → Models → SQL reviewer**, select **Use separate reviewer**
+to configure another endpoint and model. The review prompt includes the
+question, SQL, purpose, permitted catalog descriptions, approved links and
+column profiles. The SQL may include literal values. The reviewer gets no
+database tools, credentials or raw result sets. **Test** and **Save** each
+check that the model can return JSON. Choose **Use generating model** and
+**Save** to remove the override and its saved key. Review stays active.
+Changing this setting refreshes chat workers while source jobs continue.
+
+For startup configuration, set `REVIEWER_ENDPOINT`, `REVIEWER_MODEL` and,
+when needed, `REVIEWER_API_KEY`. On the official DeepSeek endpoint,
+`REVIEWER_THINKING` accepts `enabled` or `disabled`. Alternatively, pass
+`reviewer=ModelEndpoint("http://127.0.0.1:8082/v1", "review-model")` to
+`OntologyService` in Python or use a TOML section like this one.
+
+```toml
+[reviewer]
+endpoint = "http://127.0.0.1:8082/v1"
+model = "review-model"
+```
 
 ## Use DeepSeek Flash for chat
 
@@ -95,6 +124,7 @@ sources after 24 hours and resumes interrupted stages on restart.
 | --- | --- |
 | Missing settings | Configure reasoning, embeddings and at least one source. |
 | Model probe failed | Check service availability, credentials, structured output and tool support, then choose **Retry**. |
+| Reviewer probe failed | Check the reviewer's JSON support and credentials, then choose **Retry**. Source processing continues while chat waits. |
 | Paused | Re-enable semantic compilation in **Settings → Management**. |
 | Ingestion or compilation failed or timed out | Check source access and model availability, then choose **Retry**. |
 | Relationship discovery failed | Check source access and embedding availability, then retry. An empty search result on its own does not cause this error. |
@@ -178,7 +208,8 @@ endpoint and model with the values for your instance.
 
 Omitting `api_key` retains a saved key only for the same role and URL.
 Send an empty string to remove it. Use `"enabled": false` to revert
-`non_reasoning` to inheritance or disable `rerank`. A stale revision or
+`non_reasoning` or `reviewer` to inheritance, or disable `rerank`. For
+`reviewer`, the flag controls only the separate endpoint. A stale revision or
 startup-managed role returns 409. Reload before retrying. An unreadable
 settings key returns 503 when accessing encrypted records.
 
