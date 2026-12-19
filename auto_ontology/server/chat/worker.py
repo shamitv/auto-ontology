@@ -231,13 +231,20 @@ class PrewarmedWorker:
         worker.kill()               # SIGTERM → SIGKILL; idempotent
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, snapshot: Any = None) -> None:
         self._ctx = mp.get_context("spawn")
         self._in_q: "mp.Queue[tuple[str, Any]]" = self._ctx.Queue()
         self._out_q: "mp.Queue[tuple[str, Any]]" = self._ctx.Queue()
+        target = _worker_loop
+        args = (self._in_q, self._out_q)
+        if snapshot is not None:
+            from py_ontology._worker import chat
+
+            target = chat
+            args = (*args, snapshot)
         self._proc = self._ctx.Process(
-            target=_worker_loop,
-            args=(self._in_q, self._out_q),
+            target=target,
+            args=args,
             daemon=True,
         )
         # Set by ``drain_until_ready`` when the subprocess reports an init
@@ -312,7 +319,7 @@ class PrewarmedWorker:
                 tag, value = self._out_q.get(timeout=_QUEUE_POLL_S)
             except Empty:
                 if not self._proc.is_alive():
-                    break
+                    raise RuntimeError("Chat worker stopped") from None
                 yield None
                 continue
             if tag == _TAG_DONE:

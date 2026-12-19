@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import logging
 import os
 import re
@@ -294,6 +296,20 @@ def get_connectors_for_subject_token(
     return loaded
 
 
+_local_connectors: tuple[SQLDatabase, ...] = ()
+
+
+@contextmanager
+def local_connectors(connectors: list[SQLDatabase]) -> Iterator[None]:
+    """Bind only the validated sources assigned to this worker, including its threads."""
+    global _local_connectors
+    previous, _local_connectors = _local_connectors, tuple(connectors)
+    try:
+        yield
+    finally:
+        _local_connectors = previous
+
+
 def get_connectors() -> list[SQLDatabase]:
     """Return cached connectors for all configured connections.
 
@@ -305,6 +321,10 @@ def get_connectors() -> list[SQLDatabase]:
     physical databases) when wiring multiple connections.
     """
     global _connectors
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        return list(_local_connectors)
     if _connectors is None:
         from auto_ontology.dal.connections import list_connections
 

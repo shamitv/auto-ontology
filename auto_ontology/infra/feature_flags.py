@@ -122,6 +122,10 @@ def is_flag_enabled(key: str) -> bool:
     stored = _read_stored_flag(key)
     if stored is not None:
         return stored
+    if session.is_local() and key == "semantic_compilation_enabled":
+        # A stored administrator pause still wins. A new local installation
+        # compiles automatically as soon as its settings are complete.
+        return True
     from_env = _read_env_flag(flag.env)
     if from_env is not None:
         return from_env
