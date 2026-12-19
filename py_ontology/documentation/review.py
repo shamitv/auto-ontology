@@ -264,6 +264,12 @@ def _batch(
             error = _problem(s, item, facts, scope)
             if check.decision == "withhold":
                 error = "Review could not verify this claim"
+            elif check.decision == "accept" and (
+                check.issue
+                or (check.text and _normalize(check.text) != _normalize(d.text))
+                or not set(check.refs) <= facts.keys()
+            ):
+                error = "Review contained a conflicting decision or invalid citation"
             elif revision and (
                 not check.issue or _normalize(check.text) == _normalize(d.text)
             ):

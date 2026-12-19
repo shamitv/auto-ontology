@@ -99,6 +99,24 @@ def test_unchanged_revision_and_actual_change(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize(
+    "verdict",
+    [
+        answer("Another meaning.", decision="accept", issue=""),
+        answer(decision="accept", issue="Unsupported"),
+        answer(refs=("D999",), decision="accept", issue=""),
+    ],
+)
+def test_inconsistent_accept_cannot_approve_a_draft(
+    monkeypatch: pytest.MonkeyPatch, verdict: object
+) -> None:
+    client(monkeypatch, GOOD, verdict, GOOD, verdict)
+    author = r.Author()
+    item = r.describe(author, PACKET)["C0"]
+    assert item["status"] == "withheld" and not item["text"]
+    assert author.usage["retried_slots"] == 1
+
+
+@pytest.mark.parametrize(
     "response",
     [
         RuntimeError("private"),
