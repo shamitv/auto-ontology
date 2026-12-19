@@ -35,5 +35,10 @@ export default defineConfig({
 			'@': resolve('.'),
 		},
 	},
-	build: { outDir: 'out', sourcemap: false, manifest: true },
+	build: {
+		outDir: 'out',
+		license: { fileName: 'third-party-licenses.json' },
+		sourcemap: false,
+		manifest: true,
+	},
 });

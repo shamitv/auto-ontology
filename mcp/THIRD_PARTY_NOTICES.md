@@ -24,10 +24,12 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | --- | --- | --- | --- |
 | Alembic | >=1.19.1 | MIT | https://github.com/sqlalchemy/alembic |
 | apache-ossie-nvidia-auto-ontology | vendored (`nvidia`) | Apache-2.0 | https://github.com/apache/ossie-converters/tree/ba8c7b8eb9be74f46a75c0389f2057f463e7eeb6/nvidia |
+| argon2-cffi | >=25.1.0 | MIT | https://github.com/hynek/argon2-cffi |
 | azure-identity | >=1.27.0 | MIT | https://github.com/Azure/azure-sdk-for-python |
 | cryptography | >=50.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 | databricks-sql-connector (`databricks-sql-connector[pyarrow]`) | >=4.4.0 | Apache-2.0 | https://github.com/databricks/databricks-sql-python |
 | DuckDB | >=1.5.5 | MIT | https://github.com/duckdb/duckdb-python |
+| google-cloud-bigquery | >=3.30.0 | Apache-2.0 | https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-bigquery |
 | FastAPI | >=0.141.1 | MIT | https://github.com/fastapi/fastapi |
 | HTTPX | >=0.28.1 | BSD-3-Clause | https://github.com/encode/httpx |
 | hvac | >=2.4.0 | Apache-2.0 | https://github.com/hvac/hvac |
@@ -35,11 +37,11 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | kumo-relational-client (`kumo-relational-client[relational]`) | >=1.0.0,<2 | Apache-2.0 — see note below | https://github.com/NVIDIA/kumo-relational-client |
 | langchain-core | >=1.6.1 | MIT | https://github.com/langchain-ai/langchain |
 | langchain-nvidia-ai-endpoints | >=1.4.3 | MIT | https://github.com/langchain-ai/langchain-nvidia |
-| langchain-openai | >=1.3.0,<1.3.5 | MIT | https://github.com/langchain-ai/langchain |
+| langchain-openai | >=1.3.0 | MIT | https://github.com/langchain-ai/langchain |
 | langchain-postgres | >=0.0.17 | MIT | https://github.com/langchain-ai/langchain-postgres |
 | mysql-connector-python | >=26.7.0 | GPL-2.0 with Universal FOSS Exception — see note below | https://github.com/mysql/mysql-connector-python |
 | NumPy | >=2.5.2 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://github.com/numpy/numpy |
-| openai | ==2.44.0 | Apache-2.0 | https://github.com/openai/openai-python |
+| openai | >=2.44.0,<3 | Apache-2.0 | https://github.com/openai/openai-python |
 | oracledb (python-oracledb) | >=26.1.0 | Apache-2.0 OR UPL-1.0 | https://github.com/oracle/python-oracledb |
 | pandas | >=2.3.3,<3 | BSD-3-Clause | https://github.com/pandas-dev/pandas |
 | psycopg (`psycopg[binary]`) | >=3.3.4 | LGPL-3.0-only — see note below | https://github.com/psycopg/psycopg |
@@ -135,18 +137,18 @@ accompanies each upstream project at the URLs above.
 
 | Component | Version | License | Project URL |
 | --- | --- | --- | --- |
-| @better-auth/api-key | 1.7.4 | MIT | https://github.com/better-auth/better-auth |
-| @better-auth/core | 1.7.4 | MIT | https://github.com/better-auth/better-auth |
-| @better-auth/mcp | 1.7.4 | MIT | https://github.com/better-auth/better-auth |
-| @better-auth/oauth-provider | 1.7.4 | MIT | https://github.com/better-auth/better-auth |
-| @better-auth/sso | 1.7.4 | MIT | https://github.com/better-auth/better-auth |
+| @better-auth/api-key | 1.7.7 | MIT | https://github.com/better-auth/better-auth |
+| @better-auth/core | 1.7.7 | MIT | https://github.com/better-auth/better-auth |
+| @better-auth/mcp | 1.7.7 | MIT | https://github.com/better-auth/better-auth |
+| @better-auth/oauth-provider | 1.7.7 | MIT | https://github.com/better-auth/better-auth |
+| @better-auth/sso | 1.7.7 | MIT | https://github.com/better-auth/better-auth |
 | @nvidia/foundations-react-core (Kaizen UI) | ^0.604.1 | Apache-2.0 | https://www.npmjs.com/package/@nvidia/foundations-react-core |
 | @prisma/adapter-pg | ^7.7.0 | Apache-2.0 | https://github.com/prisma/prisma |
 | @prisma/client | ^7.7.0 | Apache-2.0 | https://github.com/prisma/prisma |
 | @sigma/node-border | ^3.0.0 | MIT | https://github.com/jacomyal/sigma.js |
 | @tanstack/react-query | ^5.103.2 | MIT | https://github.com/TanStack/query |
 | axios | ^1.20.0 | MIT | https://github.com/axios/axios |
-| better-auth | 1.7.4 | MIT | https://github.com/better-auth/better-auth |
+| better-auth | 1.7.7 | MIT | https://github.com/better-auth/better-auth |
 | d3-force | ^3.0.0 | ISC | https://github.com/d3/d3-force |
 | dayjs | ^1.11.21 | MIT | https://github.com/iamkun/dayjs |
 | dotenv | ^17.4.2 | BSD-2-Clause | https://github.com/motdotla/dotenv |
@@ -154,8 +156,9 @@ accompanies each upstream project at the URLs above.
 | jose | ^6.1.0 | MIT | https://github.com/panva/jose |
 | Next.js (next) | 16.4.6 | MIT | https://github.com/vercel/next.js |
 | node-postgres (pg) | ^8.20.0 | MIT | https://github.com/brianc/node-postgres |
-| React (react) | 19.2.4 | MIT | https://github.com/facebook/react |
-| React DOM (react-dom) | 19.2.4 | MIT | https://github.com/facebook/react |
+| React (react) | 19.2.9 | MIT | https://github.com/facebook/react |
+| React DOM (react-dom) | 19.2.9 | MIT | https://github.com/facebook/react |
+| React Router DOM (react-router-dom) | ^7.18.8 | MIT | https://github.com/remix-run/react-router |
 | sigma | ^3.0.3 | MIT | https://github.com/jacomyal/sigma.js |
 | zod | ^4.4.3 | MIT | https://github.com/colinhacks/zod |
 
@@ -171,7 +174,7 @@ accompanies each upstream project at the URLs above.
 | @types/react | ^19 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @types/react-dom | ^19 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | ESLint | ^9 | MIT | https://github.com/eslint/eslint |
-| eslint-config-next | 16.3.8 | MIT | https://github.com/vercel/next.js |
+| eslint-config-next | 16.4.6 | MIT | https://github.com/vercel/next.js |
 | Prettier | ^3.8.1 | MIT | https://github.com/prettier/prettier |
 | Prisma CLI (prisma) | ^7.7.0 | Apache-2.0 | https://github.com/prisma/prisma |
 | Tailwind CSS | ^4 | MIT | https://github.com/tailwindlabs/tailwindcss |
