@@ -278,6 +278,15 @@ def test_fanout_with_no_observed_counts() -> None:
     assert "multiply" in sql_review._risks(statement, graph)[0]
 
 
+def test_nested_alias_cannot_hide_the_physical_measure() -> None:
+    graph = RelationshipMap(
+        measures={("b", "price"): "fractional values. Fee per booking"}
+    )
+    sql = "SELECT SUM(units) FROM (SELECT SUM(z.price) AS units FROM b z GROUP BY z.owner) rollup"
+    [hint] = sql_review._risks(parse_one(sql), graph)
+    assert "b.price" in hint and "Fee per booking" in hint
+
+
 def test_review_only_sees_query_sources_and_visible_neighbors(checked, monkeypatch):
     ctx, review = checked
     ctx.show_table("main", "b")

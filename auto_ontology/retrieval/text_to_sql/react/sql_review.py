@@ -130,7 +130,7 @@ class Verdict(StrictLLMOutputModel):
 def _risks(
     statement: exp.Expression, data: review_catalog.RelationshipMap
 ) -> list[str]:
-    """Point out key arithmetic and joins of separate many sides for review.
+    """Trace measures, key arithmetic and joins of separate many sides for review.
 
     These are evidence, not unconditional bans. A distinct count, grouping
     key or deliberate count of matching pairs can make the join intentional.
@@ -157,8 +157,19 @@ def _risks(
             operand = agg.this.unnest()
             while isinstance(operand, exp.Cast):
                 operand = operand.this
-            if isinstance(operand, exp.Column) and origin(operand) in data.keys:
+            if not isinstance(operand, exp.Column):
+                continue
+            source = origin(operand)
+            if source in data.keys:
                 warnings.append(f"{agg.sql()} aggregates a relationship key.")
+            elif source in data.measures:
+                # An inner aggregate can hide a unit error behind a plausible
+                # alias in an outer SELECT. Carry the actual input through.
+                warnings.append(
+                    f"{agg.sql()} reads {'.'.join(source)} ({data.measures[source]}). "
+                    "Check the requested unit at this input. Renaming or summing "
+                    "the result again cannot turn money into an item count."
+                )
         if not scope.find(exp.Sum, exp.Count, exp.Avg):
             continue
         paths: dict[str, set[str]] = {}

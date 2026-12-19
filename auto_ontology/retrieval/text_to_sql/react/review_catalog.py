@@ -94,6 +94,7 @@ class RelationshipMap:
     keys: set[tuple[str, str]] = field(default_factory=set)
     repeating: set[tuple[str, str]] = field(default_factory=set)
     references: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
+    measures: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def render(self) -> str:
         return "\n".join(self.tables.values())
@@ -283,5 +284,12 @@ def neighborhood(
         line = describe(t, links[n], parents[n], cache.get(key, {}), compact=compact)
         if len(line) <= budget:
             result.tables[n] = line
+            for col in t["columns"][:_MAX_COLUMNS]:
+                field_name = col["name"]
+                profile = cache.get(key, {}).get(field_name)
+                if profile and (n, field_name) in visible:
+                    result.measures[n.lower(), field_name.lower()] = (
+                        f"{profile}. {_description(col)}"
+                    )
             budget -= len(line) + 1
     return result
