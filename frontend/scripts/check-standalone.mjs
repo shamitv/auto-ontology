@@ -133,10 +133,10 @@ try {
 	await question.waitFor({ timeout: 120000 });
 	await question.fill('How many tracks are there?');
 	await button('Send message').click();
-	await page
-		.getByText(/There are 3503 tracks/)
-		.first()
-		.waitFor({ timeout: 60000 });
+	// Local chat displays the executed row. The provider's pre-execution
+	// draft must not replace it, even when the draft predicts the right count.
+	await page.getByText('`tracks = 3503`', { exact: true }).waitFor({ timeout: 60000 });
+	assert.equal(await page.getByText(/There are 3503 tracks/).count(), 0);
 	console.log('Automatic ingestion and live viewer chat passed');
 	assert.equal(await page.locator('nav a[href="/settings"]').count(), 0);
 	assert.equal(await page.getByText('Settings', { exact: true }).count(), 0);
