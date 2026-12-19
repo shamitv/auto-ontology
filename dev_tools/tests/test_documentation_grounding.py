@@ -153,3 +153,56 @@ def test_unverified_role_in_reviewer_replacement_requires_a_new_review(
     assert out["T"]["text"] == draft.text
     assert author.usage["accept"] == 1
     assert author.usage["changed"] == 0
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "A case type covering maintenance, financing and transport.",
+        "Case types span maintenance and insurance.",
+        "An incident, including unrecorded subtypes.",
+        "The case owner, such as “Example Corp”.",
+        "Used to classify both orders and leases.",
+    ],
+)
+def test_distribution_does_not_certify_a_taxonomy(statement: str) -> None:
+    evidence = {
+        "T": {"table": "case_type"},
+        "D7.0": {"group": "category.value", "counts": [["repair", 15], ["return", 1]]},
+    }
+    unsupported = review.Definition(text=statement, basis="inferred", refs=["D7.0"])
+    assert review._problem("T", unsupported, evidence, grounding.context(evidence))
+    assert not grounding.category_problem(
+        "A category used to classify service requests.", evidence
+    )
+    assert not grounding.category_problem("The requester's category.", evidence)
+    assert "quoted" in grounding.category_problem("A code labelled 'ABC'.", {})
+
+
+def test_a_cited_list_in_a_revision_requires_fresh_adjudication(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    draft = review.Definition(text="A type of request.", basis="inferred", refs=["D1"])
+    revision = review.Verdict(
+        text="Types include returns and disputes.",
+        basis="inferred",
+        refs=["D1"],
+        decision="revise",
+        issue="Added coverage",
+    )
+    author = review.Author()
+    results = iter((draft, revision, draft, revision))
+    monkeypatch.setattr(author, "ask", lambda *a, **kw: {"T": next(results)})
+    assert (
+        review.describe(
+            author,
+            {
+                "slots": {"T": ""},
+                "evidence": {
+                    "T": {"table": "request_kind"},
+                    "D1": {"category_count": 4},
+                },
+            },
+        )["T"]["status"]
+        == "withheld"
+    )

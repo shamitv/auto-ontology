@@ -67,6 +67,27 @@ _ASSERTS_PRESENT = re.compile(
     re.I,
 )
 
+# Labels are evidence for choosing a broad role, not a vocabulary for a new
+# taxonomy. Keep enumerations out of generated prose, even with a valid path ID.
+_LIST = re.compile(
+    r"\b(?:such as|including|for example|e\.g\.|ranging from|alongside|"
+    r"examples? (?:are|include)|among others)\b"
+    r"|(?:\b(?:cover(?:s|ing)?|span(?:s|ning)?|(?:can )?include[sd]?|"
+    r"range[sd]? from|both|mix of)\b[^.]*\b(?:to|and|or|plus)\b)"
+    r"|,[^.,]+(?:,| (?:and|or|plus) )",
+    re.I,
+)
+
+
+def category_problem(text: str, facts: Row) -> str:
+    if re.search(r'["“”]|(?<!\w)[‘\x27].+?[’\x27](?!\w)', text):
+        return "Omit quoted examples and describe the role in plain language"
+    if any(k.startswith("D") for k in facts) and _LIST.search(text):
+        return (
+            "Use a single inclusive business term without listing subtypes or examples"
+        )
+    return ""
+
 
 def population_problem(slot: str, text: str, facts: Row, scope: Row) -> str:
     """Check both ends of a relationship and the row grain, including hidden gaps."""
