@@ -18,7 +18,12 @@ from sqlalchemy import (
     text,
 )
 
-from auto_ontology.dal.schema import NAMING_CONVENTION, catalog_column
+from auto_ontology.dal.schema import (
+    NAMING_CONVENTION,
+    catalog_column,
+    catalog_database,
+    catalog_table,
+)
 from auto_ontology.dal.sqlite_types import UTCDateTime
 
 APPLICATION = MetaData(naming_convention=NAMING_CONVENTION)
@@ -73,6 +78,68 @@ relationship_reviews = Table(
     Column("candidates", JSON, nullable=False),
     Column("history", JSON, nullable=False),
     _time("observed_at"),
+)
+
+# A refresh replaces the working set. Owner decisions are separate so that a
+# restart or a new proposal cannot discard the audit trail or undo information.
+documentation_runs = Table(
+    "app_documentation_run",
+    APPLICATION,
+    _id(),
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    ),
+    Column("generation", Integer, nullable=False),
+    Column("fingerprint", Text, nullable=False),
+    Column("revision", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("error", Text),
+    Column("original_hashes", JSON, nullable=False),
+    _time("started_at"),
+    Column("finished_at", UTCDateTime()),
+)
+
+documentation_batches = Table(
+    "app_documentation_batch",
+    APPLICATION,
+    Column(
+        "run_id",
+        Text,
+        ForeignKey(documentation_runs.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "table_id",
+        Text,
+        ForeignKey(catalog_table.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("evidence", JSON, nullable=False),
+    Column("proposals", JSON, nullable=False),
+    Column("rules", JSON, nullable=False),
+    Column("usage", JSON, nullable=False),
+    _time("observed_at"),
+)
+
+documentation_decisions = Table(
+    "app_documentation_decision",
+    APPLICATION,
+    Column("sequence", Integer, primary_key=True),
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("generation", Integer, nullable=False),
+    Column("target_id", Text, nullable=False),
+    Column("version", Text, nullable=False, unique=True),
+    Column("event", JSON, nullable=False),
 )
 
 
