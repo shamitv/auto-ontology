@@ -1,0 +1,139 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+name: Py-Ontology release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      testpypi:
+        description: "Publish this protected tag to TestPyPI after the Linux and WSL checks"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.34.3"
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24.23.0"
+      - name: Require a protected version tag for TestPyPI
+        if: inputs.testpypi
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_REF" = "refs/tags/py-ontology-v$version"
+      - name: Build, reproduce and audit both archives
+        run: |
+          python -m pip install build==1.6.1 hatchling==1.33.0 twine==7.0.0
+          python -m dev_tools.release_candidate build
+          python -m dev_tools.release_candidate preflight
+          cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: py-ontology-candidate
+          if-no-files-found: error
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS
+
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+        runner: ${{ fromJSON(inputs.testpypi && '["ubuntu-latest","py-ontology-wsl2"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: py-ontology-candidate
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.34.3"
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24.23.0"
+      - name: Check target environment
+        env:
+          TARGET: ${{ matrix.runner }}
+        run: |
+          test "$(uname -sm)" = "Linux x86_64"
+          if [ "$TARGET" = py-ontology-wsl2 ]; then
+            grep -qi 'microsoft.*WSL2' /proc/sys/kernel/osrelease
+          fi
+      - name: Prepare browser harness
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec playwright install chromium
+      - name: Install and exercise both distributions
+        run: python dev_tools/check_install.py --browser
+
+  testpypi:
+    if: inputs.testpypi && github.ref_protected
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: py-ontology-candidate
+          path: candidate
+      - name: Select only verified distributions
+        run: |
+          cd candidate
+          sha256sum --check --strict SHA256SUMS
+          mkdir ../dist
+          cp *.whl *.tar.gz ../dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  verify-index:
+    needs: testpypi
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: py-ontology-candidate
+          path: dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Compare TestPyPI bytes before installation using PyPI dependencies
+        run: |
+          python -m pip install packaging
+          python -m dev_tools.release_candidate download-test
+          python dev_tools/check_install.py
