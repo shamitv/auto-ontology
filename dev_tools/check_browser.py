@@ -6,6 +6,9 @@
 from contextlib import closing
 import json
 from pathlib import Path
+from http.server import ThreadingHTTPServer
+from runpy import run_path
+from threading import Thread
 import secrets
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -45,12 +48,23 @@ def seed(directory):
 
 
 def main():
-    with TemporaryDirectory() as tmp:
+    # Isolated mode deliberately omits the checkout from the import path.
+    provider = run_path(str(Path(__file__).with_name("check_workers.py")))["Provider"]
+    with (
+        TemporaryDirectory() as tmp,
+        ThreadingHTTPServer(("127.0.0.1", 0), provider) as server,
+    ):
+        Thread(target=server.serve_forever, daemon=True).start()
         directory = Path(tmp) / "data"
         directory.mkdir(mode=0o700)
         source = Path(tmp) / "source.sqlite"
         with closing(sqlite3.connect(source)) as db:
-            db.execute("CREATE TABLE artist (id INTEGER PRIMARY KEY)")
+            db.executescript(
+                (Path(__file__).parent / "fixtures/sql/chinook.sql").read_text(
+                    encoding="utf-8-sig"
+                )
+            )
+            db.commit()
         seed(directory)
         password = secrets.token_urlsafe(22)
         with OntologyService(
@@ -61,11 +75,17 @@ def main():
         ) as instance:
             print(
                 json.dumps(
-                    {"url": instance.url, "password": password, "source": str(source)}
+                    {
+                        "url": instance.url,
+                        "password": password,
+                        "source": str(source),
+                        "endpoint": f"http://127.0.0.1:{server.server_port}/v1",
+                    }
                 ),
                 flush=True,
             )
             input()
+        server.shutdown()
 
 
 if __name__ == "__main__":

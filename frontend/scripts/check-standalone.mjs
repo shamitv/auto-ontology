@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 // SPDX-License-Identifier: Apache-2.0
 
-import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -17,13 +16,6 @@ const child = spawn(python, ['-I', fixture], {
 	env: { PATH: dirname(python), HOME: process.env.HOME },
 	stdio: ['pipe', 'pipe', 'inherit'],
 });
-const provider = createServer((req, res) => {
-	req.resume();
-	res.setHeader('content-type', 'application/json');
-	res.end(JSON.stringify({ data: [{ index: 0, embedding: [1, 2] }] }));
-});
-provider.listen(0, '127.0.0.1');
-await once(provider, 'listening');
 const closed = once(child, 'exit');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
@@ -34,7 +26,7 @@ try {
 			throw Error('Fixture stopped before startup');
 		}),
 	]);
-	const { url, password, source } = JSON.parse(line);
+	const { url, password, source, endpoint } = JSON.parse(line);
 	const context = await browser.newContext({
 		baseURL: url,
 		viewport: { width: 1440, height: 950 },
@@ -61,12 +53,10 @@ try {
 	await page.getByText('Model settings', { exact: true }).waitFor();
 	const button = (name) => page.getByRole('button', { name, exact: true });
 	const settings = page.getByRole('form', { name: 'Embeddings' });
-	await settings
-		.getByLabel('Endpoint URL')
-		.fill('http://127.0.0.1:' + provider.address().port + '/v1');
+	await settings.getByLabel('Endpoint URL').fill(endpoint);
 	await settings.getByLabel('Model ID').fill('fixture');
 	await settings.getByRole('button', { name: 'Test' }).click();
-	await settings.getByText(/2 dimensions/).waitFor();
+	await settings.getByText(/3 dimensions/).waitFor();
 	await settings.getByRole('button', { name: 'Save' }).click();
 	await settings.getByText('Settings saved.').waitFor();
 	await page.reload();
@@ -110,6 +100,12 @@ try {
 		await page.waitForLoadState('networkidle');
 		assert.ok(await page.getByLabel('User menu').isVisible(), path);
 	}
+	await page.goto('/settings/models');
+	const reasoning = page.getByRole('form', { name: 'Reasoning', exact: true });
+	await reasoning.getByLabel('Endpoint URL').fill(endpoint);
+	await reasoning.getByLabel('Model ID').fill('test');
+	await reasoning.getByRole('button', { name: 'Save' }).click();
+	await reasoning.getByText('Settings saved.').waitFor();
 	const session = await (await page.request.get('/api/auth/session')).json();
 	const invite = await page.request.post('/api/invitations', {
 		data: { email: 'viewer@example.org' },
@@ -133,13 +129,20 @@ try {
 	await page.goto('/settings/users');
 	await page.waitForURL('**/chat');
 	assert.equal((await page.request.get('/api/users')).status(), 403);
-	await page.getByText('Semantic Layer Not Ready').waitFor();
+	const question = page.getByPlaceholder('Ask a Question…');
+	await question.waitFor({ timeout: 120000 });
+	await question.fill('How many tracks are there?');
+	await button('Send message').click();
+	await page
+		.getByText(/There are 3503 tracks/)
+		.first()
+		.waitFor({ timeout: 60000 });
+	console.log('Automatic ingestion and live viewer chat passed');
 	assert.equal(await page.locator('nav a[href="/settings"]').count(), 0);
 	assert.equal(await page.getByText('Settings', { exact: true }).count(), 0);
 	console.log('Sign-out, invitation redemption and viewer restrictions passed');
 	assert.deepEqual(errors, []);
 } finally {
-	provider.close();
 	child.stdin.end('\n');
 	await browser.close();
 	await closed;
