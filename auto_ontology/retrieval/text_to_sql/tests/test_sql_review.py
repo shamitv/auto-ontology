@@ -240,3 +240,36 @@ def test_keys_and_independent_children_are_evidence() -> None:
     assert not hints(
         "WITH totals AS (SELECT owner, SUM(n) n FROM b GROUP BY owner) SELECT n FROM totals JOIN a ON a.x=totals.owner"
     )
+
+
+def test_fanout_with_no_observed_counts() -> None:
+    graph = RelationshipMap(
+        references={("b", "owner"): ("a", "x"), ("c", "owner"): ("a", "x")}
+    )
+    statement = parse_one(
+        "SELECT COUNT(*) FROM a JOIN b ON a.x=b.owner JOIN c ON c.owner=a.x"
+    )
+    assert "multiply" in sql_review._risks(statement, graph)[0]
+
+
+def test_review_only_sees_query_sources_and_visible_neighbors(checked, monkeypatch):
+    ctx, review = checked
+    ctx.show_table("main", "b")
+    ctx.show_table("main", "c")
+    graph = RelationshipMap(
+        tables={name: "details of " + name for name in "abcd"},
+        references={
+            ("b", "owner"): ("a", "x"),
+            ("c", "tag"): ("b", "key"),
+            ("d", "owner"): ("a", "x"),
+        },
+    )
+    lookup = Mock(return_value=graph)
+    monkeypatch.setattr(sql_review.review_catalog, "neighborhood", lookup)
+    sql = "WITH c AS (SELECT label FROM a) SELECT label FROM c"
+    assert not ctx.review.check(ctx, ctx.connectors[0], parse_one(sql), sql, True)
+    assert lookup.call_args.kwargs["seeds"] == ["a"]
+    assert (
+        json.loads(review.call_args.args[1][-1].content)["catalog"]
+        == "details of a\ndetails of b"
+    )

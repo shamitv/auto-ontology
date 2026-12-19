@@ -148,13 +148,16 @@ def _risks(
                 if (
                     isinstance(left, exp.Column)
                     and isinstance(right, exp.Column)
-                    and origin(left) in data.repeating
+                    and (
+                        origin(left) in data.repeating
+                        or data.references.get(origin(left)) == origin(right)
+                    )
                 ):
-                    paths.setdefault(right.table, set()).add(left.table)
+                    paths.setdefault(right.table.lower(), set()).add(left.table.lower())
         for parent, details in paths.items():
             if len(details) > 1:
                 warnings.append(
-                    f"Repeated references from {', '.join(sorted(details))} to {parent} can multiply the aggregate."
+                    f"Independent references from {', '.join(sorted(details))} to {parent} can multiply the aggregate if either repeats."
                 )
     return warnings[:8]
 
@@ -163,33 +166,89 @@ def _risks(
 class Review:
     generator: Any = field(repr=False)
     client: Any = field(default=None, repr=False)
-    database: str | None = None
-    graph: review_catalog.RelationshipMap = field(
-        default_factory=review_catalog.RelationshipMap
-    )
+    shown: set[str] = field(default_factory=set, repr=False)
+    profile_cache: review_catalog.ProfileCache = field(default_factory=dict, repr=False)
     corrections: int = 0
     turn: int | None = None
     feedback_turn: int | None = None
     stopped: bool = False
     message: str = ""
 
-    def retrieve(self, ctx: ToolContext, connector: SQLDatabase | None) -> str:
-        if self.database is not None or connector is None or not ctx.shown_tables:
-            return ""
+    def retrieve(self, ctx: ToolContext, tables: list[dict]) -> dict[str, str]:
+        """Refresh evidence for new search hits, including a later component."""
+        sources = {t.get("database_name") for t in tables}
+        connectors = [
+            c for c in ctx.connectors if getattr(c, "database_name", None) in sources
+        ]
+        if len(connectors) != 1:
+            return {}
+        connector = connectors[0]
+        seeds = [
+            t["name"]
+            for t in tables
+            if t.get("schema_name") == "main"
+            and t.get("database_name") == connector.database_name
+        ]
+        if not seeds:
+            return {}
         try:
-            self.graph = review_catalog.neighborhood(ctx, connector)
-            self.database = connector.database_name
+            graph = review_catalog.neighborhood(
+                ctx,
+                connector,
+                seeds=seeds,
+                profile_cache=self.profile_cache,
+                compact=True,
+            )
         except Exception:
             logger.warning("Relationship summaries unavailable for SQL review")
-            return ""
-        if not self.graph.tables:
-            return ""
-        for name in self.graph.tables:
-            ctx.show_table("main", name)
-        return (
-            "\n\nRELATIONSHIP EVIDENCE (key roles override inferred descriptions)\n"
-            + self.graph.render()
+            return {}
+        return {
+            name: block
+            for name, block in graph.tables.items()
+            if block not in self.shown
+        }
+
+    def _evidence(
+        self, ctx: ToolContext, connector: SQLDatabase, statement: exp.Expression
+    ) -> tuple[str, list[str]]:
+        """Start from physical sources, excluding CTE aliases and other searches."""
+        sources = [
+            table
+            for scope in traverse_scope(statement)
+            for table in scope.sources.values()
+            if isinstance(table, exp.Table)
+        ]
+        seeds = list(dict.fromkeys(t.name.lower() for t in sources))
+        graph = review_catalog.neighborhood(
+            ctx, connector, seeds=seeds, profile_cache=self.profile_cache
         )
+        # One hop supplies alternative detail tables when the SQL chose the
+        # wrong side of a relationship. Keep unrelated branches private.
+        adjacent = {
+            other
+            for (child, _), (parent, _) in graph.references.items()
+            for current, other in ((child, parent), (parent, child))
+            if current in seeds and ctx.was_shown("main", other)
+        }
+        related = {name.lower(): text for name, text in graph.tables.items()}
+        blocks = [related[name] for name in seeds if name in related]
+        for t in ctx.seen_tables.values():
+            if t.get("database_name") != connector.database_name:
+                continue
+            name = t["name"].lower()
+            if name in related or not any(
+                s.name.lower() == name
+                and (not s.db or s.db.lower() == (t.get("schema_name") or "").lower())
+                for s in sources
+            ):
+                continue
+            blocks.append(review_catalog.describe(t, {}, set(), {}))
+        blocks.extend(
+            block
+            for name, block in related.items()
+            if name in adjacent and name not in seeds
+        )
+        return "\n".join(blocks)[:16000], _risks(statement, graph)
 
     def refuse(self, ctx: ToolContext, feedback: str, message: str = _UNCERTAIN) -> str:
         self.message = message
@@ -219,26 +278,14 @@ class Review:
         try:
             if self.client is None:
                 self.client = get_sql_reviewer_client(self.generator)
-            graph = (
-                self.graph
-                if self.database == connector.database_name
-                else review_catalog.RelationshipMap()
-            )
-            # No raw result rows, sample arrays, connection settings or hidden
-            # columns. Only the retrieved metadata of the selected database.
-            seen = [
-                review_catalog.describe(t, {}, set(), {})
-                for t in ctx.seen_tables.values()
-                if t.get("database_name") == connector.database_name
-                and t["name"] not in graph.tables
-            ]
+            catalog, observations = self._evidence(ctx, connector, statement)
             payload = dict(
                 question=ctx.question,
                 purpose="final" if final else "exploration",
                 dialect=connector.dialect,
                 sql=sql,
-                catalog=(graph.render() + "\n" + "\n".join(seen)).strip()[:16000],
-                observations=_risks(statement, graph),
+                catalog=catalog,
+                observations=observations,
             )
             result = safe_invoke_with_structured_output(
                 self.client,

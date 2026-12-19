@@ -432,10 +432,7 @@ def _retrieve(
             f"Error: purpose {purpose!r} is not available here. "
             f"Use {offered or 'submit'} instead."
         )
-    text = retrieve(ctx, query, kinds)
-    if ctx.review and _can_run_queries(ctx):
-        text += ctx.review.retrieve(ctx, connector_for(ctx))
-    return text
+    return retrieve(ctx, query, kinds)
 
 
 def _subjects(ctx: ToolContext) -> str:

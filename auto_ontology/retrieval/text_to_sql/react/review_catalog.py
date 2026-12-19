@@ -88,7 +88,7 @@ def _profiles(connector: SQLDatabase, name: str, columns: list[Row]) -> dict[str
 
 @dataclass
 class RelationshipMap:
-    """Only tables actually rendered in this episode, scoped to one connector."""
+    """Bounded catalog evidence scoped to one connector."""
 
     tables: dict[str, str] = field(default_factory=dict)
     keys: set[tuple[str, str]] = field(default_factory=set)
@@ -105,7 +105,12 @@ def _description(row: Row) -> str:
 
 
 def describe(
-    table: Row, links: dict[str, str], parents: set[str], profiles: dict[str, str]
+    table: Row,
+    links: dict[str, str],
+    parents: set[str],
+    profiles: dict[str, str],
+    *,
+    compact: bool = False,
 ) -> str:
     columns = table.get("columns") or []
     name = table["name"]
@@ -127,7 +132,11 @@ def describe(
         if key in links:
             hint = links[key]
         else:
-            hint = "referenced key" if key in parents else _description(col)
+            hint = (
+                "referenced key"
+                if key in parents
+                else _description(col)[: 48 if compact else 100]
+            )
             if key in profiles:
                 hint = profiles[key] + ". " + hint
         lines.append(f"  {key} {col.get('data_type') or ''} {hint}".rstrip())
@@ -140,6 +149,7 @@ def neighborhood(
     *,
     seeds: list[str] | None = None,
     profile_cache: ProfileCache | None = None,
+    compact: bool = False,
 ) -> RelationshipMap:
     """Grow from the named tables in priority order, or all shown tables by default.
 
@@ -270,7 +280,7 @@ def neighborhood(
                     and c["name"] not in parents[n]
                 ],
             )
-        line = describe(t, links[n], parents[n], cache.get(key, {}))
+        line = describe(t, links[n], parents[n], cache.get(key, {}), compact=compact)
         if len(line) <= budget:
             result.tables[n] = line
             budget -= len(line) + 1

@@ -1118,6 +1118,10 @@ def retrieve(ctx: ToolContext, query: str, kinds: list[str] | None = None) -> st
             entry = (block, _tables_in_view(hit.get("sql")))
             (certified if hit.get("certified") else definitions).append(entry)
     named: list[tuple[str, set[tuple[str | None, str | None]]]] = list(certified)
+    # Put approved roles ahead of descriptions inferred from samples. Apply
+    # the same cap and visibility bookkeeping as for ordinary catalog hits.
+    evidence = ctx.review.retrieve(ctx, new_tables + revisited) if ctx.review else {}
+    named += [(block, {("main", name)}) for name, block in evidence.items()]
     named += [(new_blocks[str(t["id"])], own(t)) for t in new_tables]
     join_routes = _join_lines(ctx, new_tables, table_ids)
     named += [(route.line, _hop_tables(route.hops)) for route in join_routes]
@@ -1174,8 +1178,10 @@ def retrieve(ctx: ToolContext, query: str, kinds: list[str] | None = None) -> st
         short_blocks,
         block_names,
         past_limit,
-        quiet={block for block, _ in earlier},
+        quiet={block for block, _ in earlier}.union(evidence.values()),
     )
+    if ctx.review:
+        ctx.review.shown.update(block for block in evidence.values() if block in kept)
     # Only a table shown in full counts as seen; one the limit cut or shortened
     # must come back in full when a later search finds it again.
     ctx.seen_tables.update(

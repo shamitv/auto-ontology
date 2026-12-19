@@ -13,6 +13,7 @@ from auto_ontology.retrieval.text_to_sql.react import catalog as tool
 from auto_ontology.retrieval.text_to_sql.react import config
 from auto_ontology.retrieval.text_to_sql.react import siblings
 from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
+from auto_ontology.retrieval.text_to_sql.react.sql_review import Review
 
 ORDERS = {
     "id": "t-orders",
@@ -204,6 +205,27 @@ def test_definition_comes_back_with_its_sql_and_its_table(calls: dict) -> None:
         "cust_ref INT — Who placed the order; references crm.customers.customer_id"
         in text
     )
+
+
+def test_relationships_share_the_observation_cap(
+    calls: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _ctx()
+    ctx.review = Review(object())
+    monkeypatch.setattr(config, "max_observation_chars", lambda: 200)
+    monkeypatch.setattr(
+        ctx.review,
+        "retrieve",
+        lambda *_: {
+            "bridge": "main.bridge reference -> orders",
+            "oversized": "main.oversized " + "x" * 200,
+        },
+    )
+    text = tool.retrieve(ctx, "customer status")
+    assert "main.bridge" in text and len(text) <= 200
+    assert ctx.was_shown("main", "bridge")
+    assert not ctx.was_shown("main", "oversized")
+    assert ctx.review.shown == {"main.bridge reference -> orders"}
 
 
 def test_a_shown_analysis_is_recorded_but_an_attribute_is_not(

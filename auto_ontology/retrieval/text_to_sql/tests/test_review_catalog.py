@@ -9,6 +9,7 @@ import pytest
 
 from auto_ontology.retrieval.text_to_sql.react import review_catalog as rc
 from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
+from auto_ontology.retrieval.text_to_sql.react.sql_review import Review
 from auto_ontology.retrieval.text_to_sql.tests.react_fakes import SQLiteConnector
 
 
@@ -183,6 +184,22 @@ def test_profile_budget_is_shared_across_retrievals_and_databases(catalog):
             assert ("one on every row" in info.render()) == (database != "four")
     assert list(profiles) == [("one", "Items"), ("two", "Items"), ("three", "Items")]
     assert len(db.executed) == 3
+
+
+def test_retrieval_refreshes_after_an_empty_or_unrelated_result(catalog):
+    ctx, db = catalog
+    review = Review(object())
+
+    def retrieve(table):
+        return review.retrieve(
+            ctx, [dict(name=table, database_name=db.database_name, schema_name="main")]
+        )
+
+    assert not retrieve("missing")
+    assert set(retrieve("Unrelated")) == {"Unrelated", "Elsewhere"}
+    assert set(retrieve("Orders")) == {"Orders", "Products", "Items"}
+    assert "one on every row" in retrieve("Items")["Items"]
+    assert len(db.executed) == 1
 
 
 @pytest.mark.parametrize("meter", ["cost_status", "can_run_queries"])
