@@ -89,6 +89,62 @@ def category_problem(text: str, facts: Row) -> str:
     return ""
 
 
+_DIRECT = re.compile(
+    r"\b(?:references|(?:link(?:s|ed)?|points?|joins?|refers?) (?:back )?to|"
+    r"used (?:by .+? )?to (?:attach|link|join)|records use to)\b",
+    re.I,
+)
+_CALCULATION = re.compile(
+    r"\b(?:sum of|summed|adding up|multiplied by|calculated (?:by|as)|"
+    r"product of .+? and)\b",
+    re.I,
+)
+
+
+def binding_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
+    table, field = facts["T"]["table"], facts[slot].get("field")
+    if _DIRECT.search(text):
+        links = [facts[key] for key in refs if key.startswith("L")]
+        # Ask for the role rather than accepting a path as proof of a direct
+        # relationship. A key name may exist on either side of the same edge.
+        if not any(
+            (table, field)
+            in {
+                (edge["child"], edge["reference"]),
+                (edge["parent"], edge["target"]),
+            }
+            for edge in links
+        ):
+            return "Omit join mechanics. Define the local record or field rather than a direct link"
+
+    # A rule ID proves a measured comparison, not the operands, rounding or
+    # intent of an arbitrary human-written formula. Show those in the rule view.
+    if _CALCULATION.search(text):
+        return "Omit the calculation. Give only the meaning of the recorded measure"
+    for key in refs:
+        fact = facts[key]
+        if key.startswith("V") and fact["measure"] != field:
+            return "Pair comparison concerns a different measure"
+        if key.startswith("R") and slot != "T":
+            parent = (fact["parent_table"], fact["parent_measure"])
+            factors = {
+                (fact["child_table"], f)
+                for entry in fact["alternatives"]
+                for f in entry["factors"]
+            }
+            if (table, field) != parent and (table, field) not in factors:
+                return "Grouped comparison concerns a different binding"
+    if re.search(
+        r"\b(?:equals?|matches|agrees with|identical to|same as)\b", text, re.I
+    ):
+        if not any(
+            k.startswith("V") and facts[k]["status"] == "snapshot_consistent"
+            for k in refs
+        ):
+            return "Omit equality claims without a complete pairwise comparison"
+    return ""
+
+
 def population_problem(slot: str, text: str, facts: Row, scope: Row) -> str:
     """Check both ends of a relationship and the row grain, including hidden gaps."""
     field = facts[slot]

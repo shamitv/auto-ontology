@@ -201,33 +201,10 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
         )
     ):
         return "Text has multiple formats. Omit the formatting claim"
-    if re.search(r"\b(?:references?|linked? to|points? to|joins? to)\b", text, re.I):
-        if not any(
-            k.startswith("L")
-            and (
-                slot == "T"
-                or field.get("field") in (facts[k]["reference"], facts[k]["target"])
-            )
-            for k in refs
-        ):
-            return "No corresponding direct relationship citation"
-    for k in refs:
-        if (
-            k.startswith("V")
-            and slot != "T"
-            and facts[k]["measure"] != field.get("field")
-        ):
-            return "Pair comparison concerns a different measure"
-    if re.search(r"\b(?:sum|adding up|summed|multiplied|product of)\b", text, re.I):
-        if not any(
-            k.startswith("R")
-            and facts[k].get("parent_measure") == field.get("field")
-            and facts[k].get("status") == "snapshot_consistent"
-            for k in refs
-        ):
-            return "The proposed calculation lacks an unambiguous test at this grain"
-    return grounding.category_problem(text, facts) or grounding.population_problem(
-        slot, text, facts, scope
+    return (
+        grounding.category_problem(text, facts)
+        or grounding.population_problem(slot, text, facts, scope)
+        or grounding.binding_problem(slot, text, facts, refs)
     )
 
 

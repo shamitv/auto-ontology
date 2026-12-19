@@ -206,3 +206,44 @@ def test_a_cited_list_in_a_revision_requires_fresh_adjudication(
         )["T"]["status"]
         == "withheld"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "refs", "invalid"),
+    [
+        ("A reference number recorded at dispatch.", [], False),
+        ("The code links to an operator.", ["L0"], True),
+        ("The code refers to an operator.", ["D0"], True),
+        ("Points to an operator.", ["L1"], False),
+        ("The field references another dispatch.", ["L2"], False),
+        ("The amount of the insured lump sum.", [], False),
+        ("The score is calculated as the sum of all weights.", ["R0"], True),
+        ("An identifier assigned to a shipment.", ["R0"], True),
+        ("The identifier matches another field.", ["V0"], True),
+    ],
+)
+def test_direct_claim_needs_the_local_endpoint(
+    text: str, refs: list[str], invalid: bool
+) -> None:
+    facts = {
+        "T": dict(table="Shipment"),
+        "C0": dict(field="code"),
+        "L0": dict(
+            child="Shipment", parent="Operator", reference="handler", target="code"
+        ),
+        "L1": dict(
+            child="Shipment", parent="Operator", reference="code", target="number"
+        ),
+        "L2": dict(
+            child="Shipment", parent="Shipment", reference="code", target="number"
+        ),
+        "D0": dict(group="Operator.label"),
+        "V0": dict(measure="code", status="contradicted"),
+        "R0": dict(
+            parent_table="Operator",
+            child_table="Shipment",
+            parent_measure="code",
+            alternatives=[dict(factors=["weight"])],
+        ),
+    }
+    assert bool(grounding.binding_problem("C0", text, facts, set(refs))) == invalid
