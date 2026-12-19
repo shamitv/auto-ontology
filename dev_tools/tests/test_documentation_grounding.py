@@ -85,3 +85,71 @@ def test_exception_context_survives_batching_and_retry(
         == "unknown"
     )
     assert grounding.presence({"coverage": "sample", "blanks": 1}) == "missing"
+
+
+@pytest.mark.parametrize(
+    ("slot", "statement", "invalid"),
+    [
+        ("T", "A facility with a safety inspection.", True),
+        ("T", "One record per facility with a contact number.", True),
+        ("T", "Each facility participating in audits.", True),
+        ("T", "A facility in the regional registry.", False),
+        ("C0", "Each location carries an inspection.", True),
+        ("C1", "A contact number for the facility.", False),
+        ("C1", "A contact number populated on all rows.", True),
+        ("C2", "The facility each audit belongs to.", True),
+        ("C2", "Registration identifier of the facility.", False),
+    ],
+)
+def test_optional_roles_do_not_define_membership(
+    slot: str, statement: str, invalid: bool
+) -> None:
+    evidence = {
+        "T": dict(table="Facility"),
+        "C0": dict(
+            field="SafetyInspection", coverage="full", rows=13, nulls=1, blanks=0
+        ),
+        "C1": dict(field="contact_number", coverage="skipped", withheld="restricted"),
+        "C2": dict(field="registry", coverage="full", rows=13, nulls=0, blanks=0),
+        "L0": dict(
+            child="Audit",
+            parent="Facility",
+            reference="building",
+            target="registry",
+            parents_without_children=4,
+            null_child_keys=0,
+        ),
+    }
+    problem = grounding.population_problem(
+        slot, statement, evidence, grounding.context(evidence)
+    )
+    assert bool(problem) == invalid
+
+
+def test_unverified_role_in_reviewer_replacement_requires_a_new_review(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    f = {
+        "T": {"table": "citizen"},
+        "C0": {"field": "middle_name", "coverage": "skipped"},
+    }
+    draft = review.Definition(
+        text="A person in the registry.", basis="inferred", refs=[]
+    )
+    rewrite = review.Verdict(
+        text="One citizen with a middle name.",
+        basis="inferred",
+        refs=[],
+        decision="revise",
+        issue="Added detail",
+    )
+    accept = review.Verdict(
+        text="", basis="inferred", refs=[], decision="accept", issue=""
+    )
+    results = iter((draft, rewrite, draft, accept))
+    author = review.Author()
+    monkeypatch.setattr(author, "ask", lambda *a, **kw: {"T": next(results)})
+    out = review.describe(author, {"slots": {"T": ""}, "evidence": f})
+    assert out["T"]["text"] == draft.text
+    assert author.usage["accept"] == 1
+    assert author.usage["changed"] == 0

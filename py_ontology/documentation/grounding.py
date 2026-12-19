@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 Row = dict[str, Any]
@@ -49,3 +50,46 @@ def context(facts: Row) -> Row:
         parents_without_children=unreferenced,
         nullable_references=nullable,
     )
+
+
+def _mentions(name: str, text: str) -> bool:
+    """Match a whole identifier in prose, including humanized compound names."""
+    words = re.findall(r"[^\W_]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name))
+    if not words:
+        return False
+    phrase = r"[\W_]*".join(map(re.escape, words))
+    return bool(re.search(rf"\b{phrase}(?:es|s)?\b", text, re.I))
+
+
+_ASSERTS_PRESENT = re.compile(
+    r"\b(?:each|every|all|mandatory|required|compulsory|non[- ]?null|"
+    r"fully populated|no missing|no blanks?|no nulls?|without exception)\b",
+    re.I,
+)
+
+
+def population_problem(slot: str, text: str, facts: Row, scope: Row) -> str:
+    """Check both ends of a relationship and the row grain, including hidden gaps."""
+    field = facts[slot]
+    if slot != "T" and _ASSERTS_PRESENT.search(text):
+        if presence(field) != "observed":
+            return "Presence is incomplete or unknown. Describe the role of a value when supplied"
+
+    if slot == "T":
+        for name in scope["missing_values"] + scope["unknown_presence"]:
+            if _mentions(name, text):
+                return "Define the record itself without listing optional or unverified fields"
+
+    table = facts["T"]["table"]
+    for key in scope["parents_without_children"] + scope["nullable_references"]:
+        link = facts[key]
+        if link["child"] == link["parent"]:
+            # The table name alone says nothing about participation in a self-link.
+            other = link["reference"]
+        elif table == link["child"]:
+            other = link["parent"]
+        else:
+            other = link["child"]
+        if _mentions(other, text) and (slot == "T" or _ASSERTS_PRESENT.search(text)):
+            return "The link excludes some records. Define the local role without requiring a match"
+    return ""

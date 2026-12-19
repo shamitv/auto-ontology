@@ -166,7 +166,7 @@ def _unique(pairs: list[tuple[str, Any]]) -> Row:
     return obj
 
 
-def _problem(slot: str, proposal: Definition, facts: Row) -> str:
+def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     text = proposal.text
     refs = set(proposal.refs) | {slot}
     if not text or not refs <= facts.keys():
@@ -182,7 +182,7 @@ def _problem(slot: str, proposal: Definition, facts: Row) -> str:
     ):
         return "Observed data cannot prove a database constraint or universal policy"
     field = facts[slot]
-    if re.search(r"\bunique\b", text, re.I) and not re.search(
+    if re.search(r"\bunique(?:ly)?\b", text, re.I) and not re.search(
         r"\b(?:not |non[- ]?)unique\b", text, re.I
     ):
         if (
@@ -231,7 +231,7 @@ def _problem(slot: str, proposal: Definition, facts: Row) -> str:
             for k in refs
         ):
             return "The proposed calculation lacks an unambiguous test at this grain"
-    return ""
+    return grounding.population_problem(slot, text, facts, scope)
 
 
 def _normalize(text: str) -> str:
@@ -255,7 +255,9 @@ def _batch(
         try:
             draft = author.ask(data, review=False)
             issues = {
-                s: why for s, d in draft.items() if (why := _problem(s, d, facts))
+                s: why
+                for s, d in draft.items()
+                if (why := _problem(s, d, facts, scope))
             }
             checks = author.ask(
                 dict(
@@ -280,7 +282,7 @@ def _batch(
             author.usage[check.decision] += 1
             revision = check.decision == "revise"
             item = check if revision else d
-            error = _problem(s, item, facts)
+            error = _problem(s, item, facts, scope)
             if check.decision == "withhold":
                 error = "Review could not verify this claim"
             elif revision and (
