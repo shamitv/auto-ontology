@@ -125,6 +125,9 @@ def respond(data: dict) -> dict:
         for item in payload.values():
             if "decision" in item:
                 item.update(decision="accept", text="", issue="", refs=[])
+        if "T" in payload and "decision" not in payload["T"]:
+            if role := json.loads(prompt).get("scope", {}).get("lookup_role"):
+                payload["T"].update(text=role["text"], refs=[role["link"]])
     else:
         payload = example(schema, schema)
     return dict(role="assistant", content=json.dumps(payload) if shape else "Chinook")
