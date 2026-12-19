@@ -31,6 +31,7 @@ MAX_CELLS = 300_000
 MAX_FIELDS = 128
 MAX_TABLES = 256
 MAX_CATEGORIES = 32
+MIN_SUPPORT = 10
 SNAPSHOT_SECONDS = 30
 QUERY_SECONDS = 3
 # An extra exclusion for examples, never a substitute for the caller's access
@@ -47,6 +48,8 @@ class Table:
     columns: dict[str, list[Value]] = field(default_factory=dict)
     keys: set[str] = field(default_factory=set)
     public: set[str] = field(default_factory=set)
+    composite_refs: set[str] = field(default_factory=set)
+    has_collation: bool = False
 
     @property
     def facts(self) -> Record:
@@ -74,7 +77,7 @@ def _shape(text: str, dates: bool) -> str:
 
 def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) -> bool:
     present = [v for v in values if v is not None]
-    if not examples and len(present) < 10:
+    if not examples and len(present) < MIN_SUPPORT:
         facts["withheld"] = "minimum support"
         return False
     counts = Counter(present)
@@ -84,11 +87,12 @@ def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) ->
     if all(isinstance(v, str) for v in counts):
         shapes = Counter(_shape(v, dates) for v in present)
         sizes = [len(v) for v in counts]
-        facts.update(
-            text_shapes=dict(sorted(shapes.items())),
-            length_range=[min(sizes), max(sizes)],
-            blanks=shapes["blank"],
-        )
+        facts["blanks"] = shapes["blank"]
+        if examples or min(shapes.values()) >= MIN_SUPPORT:
+            facts["text_shapes"] = dict(sorted(shapes.items()))
+            facts["length_range"] = [min(sizes), max(sizes)]
+        elif len(shapes) > 1:
+            facts["mixed_text_shapes"] = True
         if not examples or any(
             "@" in v or len(v) > 64 or not v.isprintable() for v in counts
         ):
@@ -143,6 +147,26 @@ def _scan(
             (name,),
         )
     }
+    # A flattened catalog reference cannot independently prove each part
+    # of a multi-column constraint. Never turn its pieces into separate joins.
+    table.composite_refs = {
+        row[0]
+        for row in conn.execute(
+            "SELECT [from] FROM pragma_foreign_key_list(?, 'main') WHERE id IN "
+            "(SELECT id FROM pragma_foreign_key_list(?, 'main') WHERE seq>0)",
+            (name, name),
+        )
+    }
+    if table.composite_refs.intersection(table.packet["slots"].values()):
+        table.omit("composite foreign key requires tuple comparison")
+    # Python value equality is binary. Avoid concluding a text key is unique
+    # when the database can use a different comparison, e.g. NOCASE.
+    table.has_collation = bool(
+        conn.execute(
+            "SELECT instr(upper(sql),'COLLATE') FROM main.sqlite_schema WHERE type='table' AND name=?",
+            (name,),
+        ).fetchone()[0]
+    )
     fields = {}
     expressions = []
     for key, col in table.packet["slots"].items():
@@ -155,6 +179,9 @@ def _scan(
         table.facts[key]["type"] = kind or "undeclared"
         if pk:
             table.keys.add(col)
+        if _RESTRICTED.search(col):
+            table.facts[key]["withheld"] = "restricted field"
+            continue
         if any(w in kind.upper() for w in ("BLOB", "BINARY", "UUID")):
             table.omit("unsupported type")
             continue
@@ -188,16 +215,15 @@ def _scan(
             table.omit("unsupported or oversized values")
             continue
         kind = table.facts[slot]["type"]
-        allow = (
-            examples
-            and not _RESTRICTED.search(col)
-            and not _is_excluded_sample_type(kind)
-        )
+        allow = examples and not _is_excluded_sample_type(kind)
         facts = table.facts[slot]
         facts.update(population)
         if _profile(facts, values, allow, dates):
             table.public.add(col)
-        if full and not _RESTRICTED.search(col):
+        if table.has_collation and any(isinstance(v, str) for v in values):
+            facts.pop("distinct", None)
+            facts["comparison"] = "binary observations only"
+        if full:
             table.columns[col] = values
     return len(rows) * len(fields)
 
@@ -206,8 +232,8 @@ def read(
     connector: SQLiteDatabase, tables: dict[str, list[str]], *, examples: bool
 ) -> dict[str, Table]:
     """Read one closed snapshot. Return full columns for local checks only."""
-    if not connector._read_only:
-        raise ValueError("Documentation requires a read-only source")
+    if not connector._read_only or connector._conn.in_transaction:
+        raise ValueError("Documentation requires a dedicated read-only source")
     if len(tables) > MAX_TABLES or sum(map(len, tables.values())) > 4096:
         raise ValueError("Documentation schema budget exceeded")
     result = {}

@@ -12,7 +12,16 @@ from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.semantic.cancellation import is_cancelled
 
 from .rules import add_checks
-from ._snapshot import Edge, Link, MAX_CATEGORIES, Record, Table, Value, read
+from ._snapshot import (
+    Edge,
+    Link,
+    MAX_CATEGORIES,
+    MIN_SUPPORT,
+    Record,
+    Table,
+    Value,
+    read,
+)
 
 _MAX_LINKS = 128
 _MAX_PATHS = 12
@@ -26,6 +35,8 @@ def _edge(tables: dict[str, Table], label: str, link: Link) -> Edge | None:
     left, right = tables[child], tables[parent]
     left.keys.add(fk)
     right.keys.add(pk)
+    if fk in left.composite_refs:
+        return None
     source = left.columns.get(fk)
     target = right.columns.get(pk)
     if source is None or target is None:
@@ -36,6 +47,9 @@ def _edge(tables: dict[str, Table], label: str, link: Link) -> Edge | None:
     kinds = {isinstance(v, str) for vs in (source, target) for v in vs if v is not None}
     if len(kinds) > 1:
         left.omit("mixed key types")
+        return None
+    if True in kinds and (left.has_collation or right.has_collation):
+        left.omit("unsupported text key collation")
         return None
     counts = Counter(target)
     lookup = {v: i for i, v in enumerate(target) if v is not None and counts[v] == 1}
@@ -162,6 +176,11 @@ def _distributions(tables: dict[str, Table], edges: list[Edge]) -> None:
             label = f"D{edge.label[1:]}.{j}"
             name = f"{lookup}.{field}"
             counts = Counter({k: len(rows) for k, rows in groups.items()})
+            if not public and (
+                len(values) < MIN_SUPPORT or min(counts.values()) < MIN_SUPPORT
+            ):
+                tables[child].omit("minimum category support")
+                continue
             info = dict(
                 group=name,
                 via=edge.label,
@@ -191,6 +210,13 @@ def _distributions(tables: dict[str, Table], edges: list[Edge]) -> None:
                                 break
                         if row is not None:
                             reached[cat][row] += 1
+                if (
+                    reached
+                    and not public
+                    and min(map(len, reached.values())) < MIN_SUPPORT
+                ):
+                    tables[end].omit("minimum category support")
+                    continue
                 if reached:
                     key = label + "." + ".".join(e.label for e in joins)
                     tables[end].facts[key] = _linked(

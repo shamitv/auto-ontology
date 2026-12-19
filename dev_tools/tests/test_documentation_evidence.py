@@ -222,3 +222,76 @@ def test_self_link_and_large_null_key_alignment(tmp_path: Path) -> None:
     rel = data["node"]["evidence"]["L0"]
     assert rel["null_child_keys"] == 1 and rel["referenced_parents"] == 2
     assert rel["reference"] == "parent" and rel["target"] == "id"
+
+
+def test_hidden_minorities_and_sampling_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from py_ontology.documentation.evidence import collect
+
+    path = tmp_path / "hidden.sqlite"
+    fields, links = _network(path)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            ALTER TABLE mode ADD COLUMN apiToken;
+            UPDATE mode SET apiToken='unprintable';
+            ALTER TABLE reading ADD COLUMN label;
+            UPDATE reading SET label=CASE mode_ref WHEN 5 THEN 'OK' ELSE 'Outlier' END;
+        """)
+    fields["mode"].append("apiToken")
+    fields["reading"].append("label")
+    monkeypatch.setattr(_snapshot, "is_local", lambda: True)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        queries = []
+        db._conn.set_trace_callback(queries.append)
+        for opt_out in (
+            "distinct_value_probing_enabled",
+            "columns_sample_values_enabled",
+        ):
+            monkeypatch.setattr(
+                _snapshot, "is_flag_enabled", lambda key: key != opt_out
+            )
+            data = collect(db, fields, links, include_examples=True)
+            assert data == collect(db, fields, links, include_examples=False)
+            facts = data["reading"]["evidence"]
+            assert facts["C2"]["mixed_text_shapes"] and "text_shapes" not in facts["C2"]
+            assert not any(
+                k.startswith("D") for t in data.values() for k in t["evidence"]
+            )
+            assert not any(
+                v in json.dumps(data)
+                for v in ["degraded", "unprintable", "Outlier", "Alpha"]
+            )
+            assert len([k for k in facts if k.startswith("L")]) == 2
+        assert "apiToken" not in " ".join(queries)
+
+
+def test_unsupported_collation_and_composite_not_split(tmp_path: Path) -> None:
+    from py_ontology.documentation.evidence import collect
+
+    path = tmp_path / "types.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE region(a,b,UNIQUE(a,b));
+            CREATE TABLE owner(code TEXT COLLATE NOCASE);
+            CREATE TABLE device(x,y,z,FOREIGN KEY(x,y) REFERENCES region(a,b));
+            INSERT INTO region VALUES(1,10),(2,20);
+            INSERT INTO owner VALUES('a'),('A');
+            INSERT INTO device VALUES(1,10,'a'),(2,20,'A');
+        """)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        data = collect(
+            db,
+            {"region": ["a", "b"], "owner": ["code"], "device": ["x", "y", "z"]},
+            [
+                ("device", "x", "region", "a"),
+                ("device", "y", "region", "b"),
+                ("device", "z", "owner", "code"),
+            ],
+            include_examples=True,
+        )
+    facts = data["device"]["evidence"]
+    assert not any(k.startswith("L") for k in facts)
+    assert "unsupported text key collation" in facts["T"]["omissions"]
+    assert "composite foreign key requires tuple comparison" in facts["T"]["omissions"]
+    assert "distinct" not in data["owner"]["evidence"]["C0"]
