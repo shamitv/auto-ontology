@@ -112,6 +112,9 @@ what was said about it before. By default, write one {dialect} SQL query that \
 computes the answer; where the answer is something that was said rather than \
 something stored, submit with sql empty and the answer in response."""
 
+_GROUP_BY = """GROUP BY only the columns the question \
+asks to list or break down; do not add a key or id to it."""
+
 SYSTEM_PROMPT = """\
 {opening}
 
@@ -137,8 +140,7 @@ the error and can keep working.
 Return exactly the requested output fields and no others.
 
 Aggregate, GROUP BY or LIMIT only when the question or its clarifications ask \
-for a total, a breakdown or a top-N. GROUP BY only the columns the question \
-asks to list or break down; do not add a key or id to it.
+for a total, a breakdown or a top-N. {grouping}
 
 Use only tables and columns a retrieve result showed you. A SIMILAR line names \
 tables that hold nearly the same data; compare them with run_sql before you \
@@ -1335,6 +1337,7 @@ def system_prompt_for(
     information_answers: bool = False,
     conversation_answers: bool = False,
     conversation_briefing: bool = False,
+    grouping: str | None = None,
 ) -> str:
     if mode == EpisodeMode.PREDICT:
         return PREDICT_SYSTEM_PROMPT
@@ -1352,7 +1355,9 @@ def system_prompt_for(
     opening = _opening_for(information_answers, conversation_answers)
     dialect = dialect or "SQL"
     prompt = SYSTEM_PROMPT.replace(_SUBMIT_LINES, lines, 1).format(
-        opening=opening.format(dialect=dialect), dialect=dialect
+        opening=opening.format(dialect=dialect),
+        dialect=dialect,
+        grouping=grouping or _GROUP_BY,
     )
     if conversation_briefing and conversation_answers_offered(conversation_answers):
         prompt = f"{prompt}\n\n{_CONVERSATION_READING}"

@@ -1,0 +1,176 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise the packaged SQL review boundary with no external models."""
+
+import json
+from typing import Any
+from unittest.mock import Mock
+
+from langchain_core.messages import AIMessage
+import pytest
+from sqlglot import parse_one
+
+from auto_ontology.retrieval.text_to_sql.react import loop, run_sql, sql_review
+from auto_ontology.retrieval.text_to_sql.react.context import ToolContext
+from auto_ontology.retrieval.text_to_sql.react.review_catalog import RelationshipMap
+from auto_ontology.retrieval.text_to_sql.tests.react_fakes import (
+    FakeCatalog,
+    ScriptedModel,
+    SQLiteConnector,
+    call,
+)
+
+_SCRIPT = """
+CREATE TABLE a (x INTEGER, label TEXT);
+CREATE TABLE b (owner INTEGER, price REAL, n INTEGER);
+CREATE TABLE c (owner INTEGER, tag INTEGER);
+INSERT INTO a VALUES (4,'same'),(9,'same'),(14,'unused');
+INSERT INTO b VALUES (4, 0.25, 2), (4, 0.8, 3),(9, 3.00, 8);
+INSERT INTO c VALUES (4, 10), (4,11), (9,11);
+"""
+_COLUMNS = {"a": ["x", "label"], "b": ["owner", "price", "n"], "c": ["owner", "tag"]}
+_QUERY = "SELECT label, SUM(b.n) AS units FROM b JOIN a ON b.owner=a.x GROUP BY a.x,a.label ORDER BY units DESC"
+_WRONG = "SELECT label, SUM(b.price) AS units FROM b JOIN a ON b.owner=a.x GROUP BY a.x,a.label"
+_OK = sql_review.Verdict(verdict="accept", feedback="")
+_NO = sql_review.Verdict(
+    verdict="revise", feedback="The column is a price. Use b.n for the quantity."
+)
+
+
+@pytest.fixture
+def checked(monkeypatch: pytest.MonkeyPatch) -> tuple[ToolContext, Mock]:
+    db = SQLiteConnector(_SCRIPT)
+    ctx = ToolContext(
+        connectors=[db],
+        question="How many units per individual, highest first?",
+        review=sql_review.Review(object()),
+    )
+    for name, cols in _COLUMNS.items():
+        ctx.show_table(None, name)
+        ctx.seen_tables[name] = dict(
+            name=name,
+            schema_name="main",
+            database_name="shop",
+            columns=[dict(name=k, sample_values=["secret sample"]) for k in cols],
+        )
+    ctx.seen_tables["hidden"] = dict(name="hidden", database_name="other")
+    monkeypatch.setattr(run_sql, "catalog_for", lambda *_: FakeCatalog(_COLUMNS))
+    reviewer = Mock(return_value=_OK)
+    monkeypatch.setattr(sql_review, "safe_invoke_with_structured_output", reviewer)
+    return ctx, reviewer
+
+
+def generator(*queries: str) -> ScriptedModel:
+    return ScriptedModel(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[call("submit", str(i), sql=q, response="guessed answer")],
+            )
+            for i, q in enumerate(queries)
+        ]
+    )
+
+
+def test_two_corrections_with_fresh_messages(checked: tuple[ToolContext, Mock]) -> None:
+    ctx, review = checked
+    review.side_effect = [_NO, _NO, _OK]
+    model = generator(_WRONG, _WRONG, _QUERY)
+    result = loop.run_episode(model, ctx, ctx.question, dialect="sqlite")
+    assert ctx.connectors[0].executed == [_QUERY]
+    assert json.loads(result.submission.db_response.result[0]) == [
+        {"label": "same", "units": 8},
+        {"label": "same", "units": 5},
+    ]
+    assert ctx.review.corrections == 2 and review.call_count == 3
+    assert "Use b.n" in model.seen[1][-1].content
+    for invocation in review.call_args_list:
+        client, msgs, schema = invocation.args
+        assert client is ctx.review.generator and schema is sql_review.Verdict
+        assert len(msgs) == 2
+        body = msgs[1].content
+        assert json.loads(body)["purpose"] == "final"
+        assert all(
+            k not in body
+            for k in ("guessed answer", "secret sample", "hidden", "Use b.n")
+        )
+
+
+def test_repeated_rejection_cannot_exhaust_into_an_answer(
+    checked: tuple[ToolContext, Mock],
+) -> None:
+    ctx, review = checked
+    review.return_value = _NO
+    result = loop.run_episode(
+        generator(_WRONG, _WRONG, _WRONG, _QUERY), ctx, ctx.question
+    )
+    assert result.reason == "sql_review_failed" and result.submission is None
+    assert review.call_count == 3 and ctx.review.corrections == 2
+    assert "Which" in ctx.review.message
+    assert not ctx.connectors[0].executed
+    assert loop.submit(ctx, _QUERY)[1] is None
+    loop._start_follow_up(ctx, "Total amount?")
+    assert not ctx.review.stopped and ctx.review.corrections == 0
+
+
+@pytest.mark.parametrize(
+    "invalid", [None, {"verdict": "accept"}, RuntimeError("secret provider text")]
+)
+def test_unavailable_is_not_a_vote(
+    checked: tuple[ToolContext, Mock], invalid: Any
+) -> None:
+    ctx, review = checked
+    review.side_effect = [invalid]
+    result = loop.run_episode(generator(_QUERY), ctx, ctx.question)
+    assert not result.submission and not ctx.connectors[0].executed
+    assert "reviewer connection" in ctx.review.message
+    assert "secret" not in ctx.review.message and not ctx.review.corrections
+
+
+def test_review_cannot_grant_access(checked: tuple[ToolContext, Mock]) -> None:
+    ctx, review = checked
+    ctx.shown_tables.clear()
+    for sql in ("DROP TABLE b", _QUERY, "SELECT impossible FROM b"):
+        assert not loop.submit(ctx, sql)[1]
+    review.assert_not_called()
+    assert not ctx.connectors[0].executed
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_probe_rechecked_before_cache_or_fallback(
+    checked: tuple[ToolContext, Mock], fallback: bool
+) -> None:
+    ctx, review = checked
+    review.side_effect = [_OK, _NO]
+    run_sql.run_sql(ctx, _WRONG)
+    if fallback:
+        assert loop._submit_draft(ctx, _WRONG, 1, []) is None
+        assert ctx.review.stopped
+    else:
+        assert not loop.submit(ctx, _WRONG)[1]
+    assert ctx.connectors[0].executed == [_WRONG]
+    assert [
+        json.loads(args.args[1][-1].content)["purpose"]
+        for args in review.call_args_list
+    ] == ["exploration", "final"]
+
+
+def test_keys_and_independent_children_are_evidence() -> None:
+    m = RelationshipMap(
+        keys={("b", "owner")}, repeating={("b", "owner"), ("c", "owner")}
+    )
+
+    def hints(sql: str) -> str:
+        return " ".join(sql_review._risks(parse_one(sql), m))
+
+    assert "key" in hints("SELECT SUM(CAST(z.owner AS INTEGER)) FROM b z")
+    assert "multiply" in hints(
+        "SELECT COUNT(*) FROM a JOIN b ON a.x=b.owner JOIN c ON c.owner=a.x"
+    )
+    assert not hints(
+        "SELECT SUM(n) FROM b WHERE EXISTS (SELECT 1 FROM c WHERE c.owner=b.owner)"
+    )
+    assert not hints(
+        "WITH totals AS (SELECT owner, SUM(n) n FROM b GROUP BY owner) SELECT n FROM totals JOIN a ON a.x=totals.owner"
+    )

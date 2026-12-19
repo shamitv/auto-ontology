@@ -19,7 +19,7 @@ from langchain_core.messages import AIMessage
 
 from auto_ontology.dal.session import is_local
 from auto_ontology.retrieval.text_to_sql import governed
-from auto_ontology.retrieval.text_to_sql.react import enforcement
+from auto_ontology.retrieval.text_to_sql.react import enforcement, sql_review
 from auto_ontology.dal.sql_attribute_reviews import incompatible_reviewed_sql
 from auto_ontology.retrieval.text_to_sql.base import BaseAgent, record_thought
 from auto_ontology.retrieval.text_to_sql.models import SQLGenerationModel
@@ -135,7 +135,11 @@ class ReactSQLAgent(BaseAgent):
 
         path_state = dict(state.get("path_state") or {})
         sources = resolve_sources(state)
+        generator = state.get("reasoning_llm") or state["llm"]
         ctx = ToolContext(
+            review=sql_review.Review(generator)
+            if is_local() and sources["calculation"]
+            else None,
             connectors=list(state.get("connectors") or []),
             user_id=state.get("user_id"),
             database_name=path_state.get("target_db"),
@@ -159,7 +163,7 @@ class ReactSQLAgent(BaseAgent):
             ctx.can_run_queries = can_run_queries
         dialect = getattr(connector, "dialect", None)
         result = run_episode(
-            state.get("reasoning_llm") or state["llm"],
+            generator,
             ctx,
             question=get_question_for_processing(state),
             evidence=state.get("evidence"),
@@ -215,6 +219,7 @@ class ReactSQLAgent(BaseAgent):
             self.logger.info("ReAct episode ended without an answer: %s", result.reason)
             path_state["unconstructable_explanation"] = (
                 enforcement.feedback(ctx)
+                or (ctx.review.message if ctx.review else "")
                 or (ctx.join_issue.message if ctx.join_issue else "")
                 or ctx.prediction_refusal
                 or _UNANSWERED

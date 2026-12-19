@@ -393,7 +393,7 @@ def check_query(
     """:func:`check_sql` against *connector*'s catalog, then against what is in view."""
     catalog = catalog_for(ctx, connector)
     dialect = getattr(connector, "dialect", None)
-    if dialect == "postgres" and integration.enabled():
+    if ctx.review or (dialect == "postgres" and integration.enabled()):
         sql = _sanitize_sql_for_dialect(sql, dialect)
     check = check_sql(sql, dialect, catalog)
     if check.problems or check.statement is None:
@@ -409,6 +409,10 @@ def check_query(
     if issue:
         # Give the model a correction when there is one. Repeating the
         # rejected join never makes it eligible for execution.
+        if ctx.review and issue.correction:
+            ctx.join_issue = issue
+            correction = ctx.review.refuse(ctx, issue.correction, issue.message)
+            return CheckResult([correction], check.statement)
         if final and issue == ctx.join_issue:
             issue = local_joins.JoinIssue(issue.message)
         ctx.join_issue = issue
@@ -418,6 +422,11 @@ def check_query(
     decision, problems = enforcement.check(
         ctx, connector, check.statement, sql, final=final
     )
+    if ctx.review and not problems:
+        if refusal := ctx.review.check(
+            ctx, connector, check.statement, decision.sql if decision else sql, final
+        ):
+            problems = [refusal]
     return CheckResult(problems, check.statement, decision)
 
 

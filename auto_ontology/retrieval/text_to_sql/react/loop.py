@@ -53,6 +53,7 @@ from auto_ontology.retrieval.text_to_sql.react import (
     precision,
     prompts,
     replayable,
+    sql_review,
 )
 from auto_ontology.retrieval.text_to_sql.react.context import SubmitStatus, ToolContext
 from auto_ontology.retrieval.text_to_sql.react.conversation import (
@@ -179,6 +180,8 @@ def submit(
             return refusal, None
     sql = (sql or "").strip().rstrip(";")
     if not sql:
+        if ctx.review and ctx.review.message:
+            return ctx.review.message, None
         if ctx.join_issue:
             return ctx.join_issue.message, None
         if ctx.constraint_failure or ctx.protected_versions:
@@ -429,7 +432,10 @@ def _retrieve(
             f"Error: purpose {purpose!r} is not available here. "
             f"Use {offered or 'submit'} instead."
         )
-    return retrieve(ctx, query, kinds)
+    text = retrieve(ctx, query, kinds)
+    if ctx.review and _can_run_queries(ctx):
+        text += ctx.review.retrieve(ctx, connector_for(ctx))
+    return text
 
 
 def _subjects(ctx: ToolContext) -> str:
@@ -536,6 +542,8 @@ def _start_follow_up(ctx: ToolContext, question: str) -> None:
     the follow-up is about the same data, and the conversation still holds it.
     """
     ctx.question = question
+    if ctx.review:
+        ctx.review = sql_review.Review(ctx.review.generator)
     ctx.requirements = None
     ctx.requirements_checked.clear()
     ctx.empty_result_checked.clear()
@@ -763,6 +771,7 @@ def run_episode(
         information_answers=ctx.information_answers,
         conversation_answers=ctx.conversation_answers,
         conversation_briefing=briefing,
+        grouping=sql_review.GENERATION if ctx.review else None,
     )
     if custom_prompts:
         system_prompt = f"{system_prompt}\n\n{custom_prompts}"
@@ -950,6 +959,8 @@ def run_episode(
                 return EpisodeResult(
                     None, "predicted", calls, trajectory, prediction=answer
                 )
+            if ctx.review and ctx.review.stopped:
+                return EpisodeResult(None, "sql_review_failed", calls, trajectory)
             if ctx.join_issue and not ctx.join_issue.correction:
                 # An exploratory query needs the same clarification as a final
                 # submission. Do not let a later tool call invent a mapping.
