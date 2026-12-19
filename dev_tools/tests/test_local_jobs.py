@@ -5,6 +5,7 @@
 
 from contextlib import closing
 from pathlib import Path
+from time import time
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
@@ -157,6 +158,103 @@ def test_chat_stays_available_while_another_source_warms(
         jobs._refresh_chat(replacement.spec.sources)
         current.shutdown.assert_called_once_with(drain=True)
         assert jobs.chat("sales") is replacement
+
+
+def test_reviewer_save_refreshes_only_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    config = settings(tmp_path, "sqlite:///music.sqlite", "sqlite:///sales.sqlite")
+    with (
+        open_storage(tmp_path),
+        closing(Coordinator(config)) as jobs,
+        TestClient(create_app(settings=config)) as client,
+    ):
+        accounts.bootstrap(OWNER, PASSWORD)
+        login(client)
+        jobs.load()
+        jobs._validated = jobs.models
+        client.app.state.coordinator = jobs
+        music, sales = jobs.jobs.values()
+        music.stage = "complete"
+        music.completed = time()
+        music.checkpoint()
+        identities = [j.identity for j in jobs.jobs.values()]
+        sales.process = worker = Mock()
+        jobs.pool = previous = Mock()
+        previous.spec.sources = (music.source,)
+        jobs._next_pool = warming = Mock()
+        warming.spec.sources = (music.source, sales.source)
+        probe = Mock(return_value=models.Probe())
+        monkeypatch.setattr(models, "_probe", probe)
+        pool = Mock(return_value=Mock(available={"music"}))
+        monkeypatch.setattr(_jobs, "ChatPool", pool)
+        body = dict(
+            role="reviewer", revision=0, endpoint="https://judge.example", model="judge"
+        )
+        path = "/api/configurations/models"
+        assert client.put(path, json=body).status_code == 200
+        previous.shutdown.assert_called_once_with(drain=True)
+        warming.shutdown.assert_called_once_with()
+        assert jobs.pool is None
+        assert jobs.models == _runtime.current() == jobs._validated
+        jobs._advance()
+        assert pool.call_args.args[0].models.reviewer == ModelEndpoint(
+            body["endpoint"], "judge"
+        )
+        assert jobs.jobs["sales"] is sales and sales.process is worker
+        assert jobs.jobs["music"] is music and music.stage == "complete"
+        worker.terminate.assert_not_called()
+        probe.assert_called_once_with("reviewer", jobs.models.reviewer)
+        assert client.put(path, json=body).status_code == 409
+        assert jobs.pool is pool.return_value
+        pool.return_value.spec.sources = (music.source,)
+        assert (
+            client.put(path, json=dict(body, revision=1, enabled=False)).status_code
+            == 200
+        )
+        assert jobs.models.reviewer is None and not _runtime.current().reviewer
+        worker.terminate.assert_not_called()
+        sales.process = None
+        jobs.load()
+        assert [j.identity for j in jobs.jobs.values()] == identities
+        assert jobs.jobs["music"].stage == "complete"
+
+
+def test_failed_reviewer_probe_blocks_chat_but_preserves_ingestion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    config = load_settings(
+        data_dir=tmp_path,
+        environ={},
+        reasoning=ENDPOINT,
+        embedding=ENDPOINT,
+        reviewer=ModelEndpoint("https://judge.example", "review", "secret"),
+        sources=["sqlite:///music.sqlite", "sqlite:///sales.sqlite"],
+    )
+    with open_storage(tmp_path), closing(Coordinator(config)) as jobs:
+        jobs.load()
+        music, sales = jobs.jobs.values()
+        music.stage, music.completed = "complete", time()
+        launch, pool = Mock(), Mock(return_value=Mock(available={"music"}))
+        monkeypatch.setattr(sales, "launch", launch)
+        monkeypatch.setattr(_jobs, "ChatPool", pool)
+        monkeypatch.setattr(jobs, "_check_index", Mock())
+        result = models.Probe(dimensions=3)
+        probe = Mock(side_effect=[result, result, RuntimeError("sensitive")])
+        monkeypatch.setattr(models, "_probe", probe)
+        jobs._advance()
+        assert jobs.status()["sources"]["music"] == "reviewer probe failed"
+        assert not jobs.status()["queryable"]
+        assert "sensitive" not in str(jobs.status())
+        pool.assert_not_called()
+        assert launch.call_args.args[0].models.reviewer is None
+        assert probe.call_args.args[0] == "reviewer"
+        jobs.enqueue("music", rebuild=False)
+        probe.side_effect = None
+        probe.return_value = result
+        jobs._advance()
+        assert music.stage == "complete"
+        assert pool.call_args.args[0].models.reviewer == config.reviewer
 
 
 def test_metadata_and_chart_clients_use_current_revision(

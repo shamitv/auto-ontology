@@ -194,6 +194,9 @@ def test_probe_uses_json_mode_and_completes_tool_exchange(
     endpoint = ModelEndpoint(URL + "/chat/completions", MODEL, "test-credential", mode)
     assert _probe("reasoning", endpoint).success
     assert len(calls) == 3
+    calls.clear()
+    assert _probe("reviewer", endpoint).success
+    assert len(calls) == 1 and "tools" not in calls[0]
 
 
 def test_worker_roles_use_local_schema_validation_and_private_continuation(

@@ -7,7 +7,7 @@ from dataclasses import asdict
 import json
 import math
 from threading import Lock
-from typing import Literal
+from typing import get_args, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -22,8 +22,8 @@ from py_ontology.config import ModelEndpoint, Settings, Thinking
 from py_ontology.web.signin import Input
 
 router = APIRouter()
-Role = Literal["reasoning", "non_reasoning", "embedding", "rerank"]
-ROLES = ("reasoning", "non_reasoning", "embedding", "rerank")
+Role = Literal["reasoning", "non_reasoning", "reviewer", "embedding", "rerank"]
+ROLES = get_args(Role)
 _publish = Lock()
 
 
@@ -72,13 +72,16 @@ def inspect_models(request: Request) -> Configuration:
         enabled = bool(value)
         if role == "non_reasoning":
             enabled = role in settings.managed or role in stored
+        if role == "reviewer" and not enabled:
+            # Show the generator, but never suggest an override can reuse its key.
+            value = effective(settings, stored, "reasoning")
         if role == "rerank" and managed(settings, role):
             enabled = settings.rerank_enabled
         url = value.endpoint if value else ""
         roles[role] = Masked(
             endpoint=url.split("?")[0].split("#")[0],
             model=value.model if value else "",
-            has_key=bool(value and value.api_key),
+            has_key=bool(value and value.api_key and (role != "reviewer" or enabled)),
             managed=managed(settings, role),
             enabled=enabled,
             thinking=value.thinking if value else None,
@@ -86,11 +89,11 @@ def inspect_models(request: Request) -> Configuration:
     return Configuration(revision=revision, roles=roles)
 
 
-def _chat(endpoint: ModelEndpoint) -> None:
+def _chat(endpoint: ModelEndpoint, *, tools: bool) -> None:
     if endpoint.deepseek:
         from py_ontology._deepseek import probe
 
-        return probe(endpoint)
+        return probe(endpoint, tools=tools)
     url = endpoint.endpoint.rstrip("/")
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"
@@ -126,6 +129,8 @@ def _chat(endpoint: ModelEndpoint) -> None:
         )
         if json.loads(structured["content"]).get("ok") is not True:
             raise ValueError()
+        if not tools:
+            return
         tool = message(
             "Call check with ok=true.",
             tools=[
@@ -183,7 +188,7 @@ def _probe(role: str, value: ModelEndpoint) -> Probe:
         if not math.isfinite(scores[0]):
             raise ValueError()
     else:
-        _chat(value)
+        _chat(value, tools=role != "reviewer")
     return Probe()
 
 
@@ -195,7 +200,7 @@ def _validate(body: Change, request: Request) -> tuple[dict, Probe]:
     if managed(settings, body.role):
         raise HTTPException(409, "This role is managed at startup")
     if not body.enabled:
-        if body.role not in {"non_reasoning", "rerank"}:
+        if body.role not in {"non_reasoning", "reviewer", "rerank"}:
             raise HTTPException(422, "This model is required")
         stored.pop(body.role, None)
         return stored, Probe()
@@ -212,7 +217,11 @@ def _validate(body: Change, request: Request) -> tuple[dict, Probe]:
                 key = previous.get("api_key")
             if "thinking" not in body.model_fields_set:
                 thinking = previous.get("thinking")
-        if thinking is not None and body.role not in ("reasoning", "non_reasoning"):
+        if thinking is not None and body.role not in (
+            "reasoning",
+            "non_reasoning",
+            "reviewer",
+        ):
             raise ValueError()
         value = ModelEndpoint(url, body.model.strip(), key or None, thinking)
     except ValueError:
@@ -241,7 +250,7 @@ def save_model(body: Change, request: Request) -> Configuration:
     candidate, _ = _validate(body, request)
     from py_ontology._jobs import changing
 
-    with _publish, changing(request):
+    with _publish, changing(request, reviewer_only=body.role == "reviewer"):
         _secrets.save("models", candidate, body.revision)
         if body.role == "embedding":
             runtime.replace_endpoint(ModelEndpoint(**candidate["embedding"]))

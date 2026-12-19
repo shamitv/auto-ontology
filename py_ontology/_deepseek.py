@@ -199,10 +199,12 @@ class _Check(BaseModel, extra="forbid"):
     ok: Literal[True]
 
 
-def probe(endpoint: ModelEndpoint) -> None:
-    """Exercise JSON validation and a full tool round trip on the real adapter."""
+def probe(endpoint: ModelEndpoint, *, tools: bool = True) -> None:
+    """Exercise JSON validation and, for agents, a full tool round trip."""
     chat = client(endpoint, max_tokens=1024)
     chat.with_structured_output(_Check).invoke('Return JSON {"ok": true}.')
+    if not tools:
+        return
     bound = chat.bind_tools(
         [
             {

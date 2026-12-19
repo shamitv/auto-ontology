@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from hashlib import sha256
 import json
@@ -143,6 +143,7 @@ class Coordinator(IntervalScheduler):
         self.models = _runtime.Models()
         self._validated: _runtime.Models | None = None
         self._probe_error = ""
+        self._reviewer_error = ""
         self._dimensions: int | None = None
         self.missing: list[str] = []
         self.compile_enabled = False
@@ -273,10 +274,22 @@ class Coordinator(IntervalScheduler):
             _runtime.install(_runtime.Models())
 
     @contextmanager
-    def change(self) -> Iterator[None]:
+    def change(self, *, reviewer_only: bool = False) -> Iterator[None]:
         # Stop writers *before* reset/delete, outside any SQLite transaction.
         # A stale process can neither recreate rows nor mark a newer job ready.
         with self._lock:
+            if reviewer_only:
+                # Save has already probed the override. Drain in-flight chats and
+                # issue the new snapshot only to future chats. No writer uses it.
+                yield
+                self._refresh_chat(())
+                models = _runtime.Models.resolve(self._settings)
+                if self._validated == self.models:
+                    self._validated = models
+                self._reviewer_error = ""
+                self.models = models
+                _runtime.install(models, tuple(j.source for j in self.jobs.values()))
+                return
             self.close()
             try:
                 yield
@@ -298,6 +311,13 @@ class Coordinator(IntervalScheduler):
                 raise HTTPException(409, "Ingest the source first")
             if self._probe_error and not rebuild:
                 self._probe_error = ""
+                return
+            if (
+                self._reviewer_error
+                and not rebuild
+                and all(j.stage == "complete" and not j.error for j in targets)
+            ):
+                self._validated = None
                 return
             if self.pool and any(j.source in self.pool.spec.sources for j in targets):
                 self._clear_pool()
@@ -332,7 +352,8 @@ class Coordinator(IntervalScheduler):
             if self._validated == models:
                 return True
         dimensions = None
-        for role in ("reasoning", "non_reasoning", "embedding", "rerank"):
+        reviewer_error = ""
+        for role in ("reasoning", "non_reasoning", "embedding", "rerank", "reviewer"):
             endpoint = getattr(models, role)
             if (
                 endpoint is None
@@ -343,6 +364,10 @@ class Coordinator(IntervalScheduler):
             try:
                 result = _probe(role, endpoint)
             except Exception:
+                if role == "reviewer":
+                    # A broken reviewer blocks chat, never source processing.
+                    reviewer_error = "reviewer probe failed"
+                    continue
                 with self._lock:
                     if models == self.models:
                         self._probe_error = role + " probe failed"
@@ -353,6 +378,7 @@ class Coordinator(IntervalScheduler):
             if models != self.models:
                 return False
             self._dimensions = dimensions
+            self._reviewer_error = reviewer_error
             self._validated = models
             for job in self.jobs.values():
                 self._check_index(job)
@@ -388,7 +414,9 @@ class Coordinator(IntervalScheduler):
                     continue
                 job.launch(
                     _worker.Snapshot(
-                        self._settings.data_dir, self.models, (job.source,)
+                        self._settings.data_dir,
+                        replace(self.models, reviewer=None),
+                        (job.source,),
                     )
                 )
                 slots -= 1
@@ -398,7 +426,7 @@ class Coordinator(IntervalScheduler):
                 if j.stage == "complete" and not j.error
             )
             self._draining = [p for p in self._draining if p.busy()]
-            self._refresh_chat(ready)
+            self._refresh_chat(() if self._reviewer_error else ready)
             _runtime.publish_ready(self.pool.available if self.pool else set())
 
     def _refresh_chat(self, ready: tuple[Source, ...]) -> None:
@@ -438,6 +466,8 @@ class Coordinator(IntervalScheduler):
         if job.process:
             return job.stage
         if job.stage == "complete":
+            if self._reviewer_error:
+                return self._reviewer_error
             if self.pool and job.source not in self.pool.spec.sources:
                 if self._next_pool and self._next_pool.failed:
                     return "worker failed"
@@ -513,10 +543,10 @@ class Coordinator(IntervalScheduler):
 
 
 @contextmanager
-def changing(request: Request) -> Iterator[None]:
+def changing(request: Request, *, reviewer_only: bool = False) -> Iterator[None]:
     coordinator = getattr(request.app.state, "coordinator", None)
     if coordinator is None:
         yield
     else:
-        with coordinator.change():
+        with coordinator.change(reviewer_only=reviewer_only):
             yield

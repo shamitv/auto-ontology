@@ -14,7 +14,7 @@ import pytest
 from dev_tools.tests.test_local_web import login, invite_viewer, OWNER, PASSWORD
 from py_ontology._server import create_app
 from py_ontology._storage import open_storage
-from py_ontology.config import load_settings
+from py_ontology.config import ModelEndpoint, load_settings
 from py_ontology.web.accounts import bootstrap
 from auto_ontology.vdb import runtime
 
@@ -136,9 +136,85 @@ def test_model_save(tmp_path: Path, provider):
             )
 
 
+def test_reviewer_override_save_restart_and_reset(tmp_path: Path, provider) -> None:
+    from auto_ontology.utils.llm_invoke import get_llm_client, get_sql_reviewer_client
+    from py_ontology import _runtime
+
+    url, calls = provider
+    generator = ModelEndpoint(
+        "https://api.deepseek.com", "primary", "generator-key", "enabled"
+    )
+    settings = load_settings(
+        environ={}, reasoning=generator, non_reasoning=ModelEndpoint(url, "secondary")
+    )
+    candidate = dict(
+        role="reviewer", revision=0, model="judge", endpoint=url, api_key="review-key"
+    )
+    with open_storage(tmp_path), TestClient(create_app(settings=settings)) as client:
+        bootstrap(OWNER, PASSWORD)
+        login(client)
+        inherited = client.get(PATH).json()["roles"]["reviewer"]
+        assert inherited == dict(
+            enabled=False,
+            managed=False,
+            has_key=False,
+            model="primary",
+            endpoint=generator.endpoint,
+            thinking="enabled",
+        )
+        assert client.post(PATH + "/test", json=candidate).status_code == 200
+        assert client.get(PATH).json()["revision"] == 0
+        result = client.put(PATH, json=candidate)
+        assert result.status_code == 200
+        assert result.json()["roles"]["reviewer"]["has_key"]
+        assert "review-key" not in result.text and "generator-key" not in result.text
+        assert calls == [("/v1/chat/completions", "Bearer review-key")] * 2
+        assert client.put(PATH, json=candidate).status_code == 409
+        candidate.pop("api_key")
+        candidate["revision"] = 1
+        assert client.post(PATH + "/test", json=candidate).status_code == 200
+        assert calls[-1][1] == "Bearer review-key"
+        bad = dict(candidate, endpoint=url + "/other", model="broken")
+        failed = client.put(PATH, json=bad)
+        assert failed.status_code == 422 and "private-error" not in failed.text
+        assert calls[-1][1] is None
+        assert client.get(PATH).json()["revision"] == 1
+        login(client, invite_viewer(client))
+        assert client.put(PATH, json=candidate).status_code == 403
+
+    reset = dict(role="reviewer", revision=1, enabled=False)
+    with open_storage(tmp_path):
+        startup = load_settings(environ={}, reviewer=ModelEndpoint(url, "startup"))
+        with TestClient(create_app(settings=startup)) as client:
+            login(client)
+            role = client.get(PATH).json()["roles"]["reviewer"]
+            assert (
+                role["managed"] and role["model"] == "startup" and not role["has_key"]
+            )
+            assert client.put(PATH, json=reset).status_code == 409
+        with TestClient(create_app(settings=settings)) as client:
+            login(client)
+            assert client.get(PATH).json()["roles"]["reviewer"]["model"] == "judge"
+            try:
+                _runtime.install(_runtime.Models.resolve(settings))
+                generator_client = get_llm_client()
+                reviewer = get_sql_reviewer_client(generator_client)
+                assert reviewer.invoke("test").content == "ok"
+                assert calls[-1][1] == "Bearer review-key"
+                count = len(calls)
+                result = client.put(PATH, json=reset)
+                assert result.json()["roles"]["reviewer"] == inherited
+                assert len(calls) == count
+                _runtime.install(_runtime.Models.resolve(settings))
+                assert get_sql_reviewer_client(generator_client) is generator_client
+            finally:
+                _runtime.install(_runtime.Models())
+    with open_storage(tmp_path):
+        assert _runtime.Models.resolve(settings).reviewer is None
+
+
 def test_local_clients_follow_the_worker_snapshot(tmp_path: Path, provider) -> None:
     from py_ontology import _runtime
-    from py_ontology.config import ModelEndpoint
     from auto_ontology.utils.llm_invoke import (
         get_llm_client,
         get_non_reasoning_llm_client,

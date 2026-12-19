@@ -618,6 +618,7 @@
             "enum": [
               "reasoning",
               "non_reasoning",
+              "reviewer",
               "embedding",
               "rerank"
             ],
