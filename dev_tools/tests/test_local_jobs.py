@@ -157,3 +157,40 @@ def test_chat_stays_available_while_another_source_warms(
         jobs._refresh_chat(replacement.spec.sources)
         current.shutdown.assert_called_once_with(drain=True)
         assert jobs.chat("sales") is replacement
+
+
+def test_metadata_and_chart_clients_use_current_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from auto_ontology.retrieval.entity_coverage import main
+    from auto_ontology.server.metadata import service
+    from auto_ontology.server.chat import router
+
+    monkeypatch.setattr(service, "get_data_objects_retriever", Mock())
+    monkeypatch.setattr(service, "get_semantic_objects_retriever", Mock())
+    monkeypatch.setattr(main, "fetch_custom_analyses", lambda: [])
+    run = Mock(return_value={"path_state": {"final_response": {"coverage": 1}}})
+    monkeypatch.setattr(main, "run", run)
+    analyze = Mock(return_value=[])
+    monkeypatch.setattr(router, "analyze_and_visualize", analyze)
+    monkeypatch.setattr(router, "is_flag_enabled", lambda key: True)
+    monkeypatch.setattr(router, "persist_result_message", Mock())
+    slot = Mock(question="Tracks?")
+    slot.cancelled.is_set.return_value = False
+    with open_storage(tmp_path), closing(Coordinator(settings(tmp_path))) as jobs:
+        jobs.load()
+        for model in ("first", "second"):
+            endpoint = ModelEndpoint(ENDPOINT.endpoint, model)
+            _runtime.install(
+                _runtime.Models(reasoning=endpoint, non_reasoning=endpoint)
+            )
+            _runtime.publish_ready({"music"})
+            assert service.entity_coverage("Tracks?") == {"coverage": 1}
+            state = run.call_args.args[0]
+            assert state["llm"].model_name == model
+            assert state["path_state"]["target_db"] == "music"
+            router._build_charts_event(
+                slot,
+                {"response": "Tracks", "sql_response_from_db": ['[{"tracks":3503}]']},
+            )
+            assert analyze.call_args.kwargs["llm"].model_name == model

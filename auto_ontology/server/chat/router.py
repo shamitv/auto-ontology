@@ -355,10 +355,12 @@ def _build_charts_event(slot: _Slot, answer: dict[str, Any]) -> dict[str, Any] |
     charts: list[dict[str, Any]] | None = None
     llm = _non_reasoning_llm or _reasoning_llm
     # Render governed rows as the result table without sending them to a model.
-    if llm is not None and not governed.is_governed_answer(answer.get("response")):
+    if not governed.is_governed_answer(answer.get("response")):
         try:
-            is_visualization_enabled = is_flag_enabled("visualization_enabled")
-            if is_visualization_enabled:
+            enabled = is_flag_enabled("visualization_enabled")
+            if enabled and session.is_local():
+                llm = get_non_reasoning_llm_client(max_tokens=2048)
+            if enabled and llm is not None:
                 charts = analyze_and_visualize(
                     llm=llm,
                     question=slot.question,
@@ -366,7 +368,8 @@ def _build_charts_event(slot: _Slot, answer: dict[str, Any]) -> dict[str, Any] |
                     sql_response_from_db=sql_response_from_db,
                 )
         except Exception:  # noqa: BLE001 — charts are best-effort
-            logger.exception("Chart generation failed")
+            if not session.is_local():
+                logger.exception("Chart generation failed")
 
     if slot.cancelled.is_set():
         return None

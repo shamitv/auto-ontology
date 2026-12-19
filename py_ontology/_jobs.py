@@ -250,6 +250,7 @@ class Coordinator(IntervalScheduler):
             job.error = "index incomplete"
 
     def _clear_pool(self) -> None:
+        _runtime.publish_ready(set())
         if self._next_pool:
             self._next_pool.shutdown()
             self._next_pool = None
@@ -394,6 +395,7 @@ class Coordinator(IntervalScheduler):
             )
             self._draining = [p for p in self._draining if p.busy()]
             self._refresh_chat(ready)
+            _runtime.publish_ready(self.pool.available if self.pool else set())
 
     def _refresh_chat(self, ready: tuple[Source, ...]) -> None:
         # Keep answering on the previous set while additional sources warm up.

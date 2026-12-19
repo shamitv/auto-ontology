@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 
+from auto_ontology.dal.session import is_local
 from auto_ontology.retrieval.entity_coverage.main import get_coverage_response
 from auto_ontology.retrieval.entity_coverage.main import (
     llm_client as coverage_llm_client,
@@ -48,7 +49,12 @@ def _build_coverage_payload(
 ) -> EntityCoveragePayload:
     """Assemble the payload for the entity-coverage pipeline."""
     connectors = get_connectors()
-    if not connectors:
+    catalog_names = ()
+    if is_local():
+        from py_ontology._runtime import ready_names
+
+        catalog_names = ready_names()
+    if not connectors and not catalog_names:
         raise PredictionFlowError("No database connection is configured.")
     custom_prompts = fetch_custom_prompts()
     return {
@@ -56,6 +62,7 @@ def _build_coverage_payload(
         "data_retriever": get_data_objects_retriever(),
         "semantic_retriever": get_semantic_objects_retriever(),
         "connectors": connectors,
+        "catalog_names": catalog_names,
         "acronyms": fetch_acronyms(),
         "custom_prompts": custom_prompts,
         "max_distance": max_distance,
@@ -70,12 +77,18 @@ def entity_coverage(
 
     Raises :class:`PredictionFlowError` when the flow cannot produce a result.
     """
-    if coverage_llm_client is None:
+    if not is_local() and coverage_llm_client is None:
         raise PredictionFlowError("LLM client is not configured.")
     with _run_lock:
         try:
             return get_coverage_response(
                 _build_coverage_payload(question, max_distance=max_distance)
             )
-        except (ValueError, RuntimeError) as exc:
-            raise PredictionFlowError(str(exc)) from exc
+        except Exception as exc:
+            if is_local():
+                raise PredictionFlowError(
+                    "Check query readiness and model settings."
+                ) from None
+            if isinstance(exc, (ValueError, RuntimeError)):
+                raise PredictionFlowError(str(exc)) from exc
+            raise

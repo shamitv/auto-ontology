@@ -34,7 +34,8 @@ steps = create_steps()
 
 def _build_state(payload: EntityCoveragePayload) -> AgentState:
     connectors = payload.get("connectors", [])
-    if not connectors:
+    catalog_names = payload.get("catalog_names", ())
+    if not connectors and not catalog_names:
         raise ValueError(
             "EntityCoveragePayload is missing required 'connectors'. "
             "Provide a non-empty list of database connectors."
@@ -63,13 +64,15 @@ def _build_state(payload: EntityCoveragePayload) -> AgentState:
     target_db = payload.get("target_db")
     if target_db:
         initial_path_state["target_db"] = target_db
+    elif len(catalog_names) == 1:
+        initial_path_state["target_db"] = catalog_names[0]
     elif len(connectors) == 1:
         connector_db = getattr(connectors[0], "database_name", None)
         if connector_db:
             initial_path_state["target_db"] = connector_db
 
     state: dict[str, Any] = {
-        "llm": llm_client,
+        "llm": get_llm_client() if is_local() else llm_client,
         "initial_question": payload["question"],
         "connectors": connectors,
         "messages": [HumanMessage(content=payload["question"])],
@@ -85,7 +88,7 @@ def _build_state(payload: EntityCoveragePayload) -> AgentState:
 
 def get_coverage_response(payload: EntityCoveragePayload) -> dict:
     """Run the entity-coverage pipeline and return coverage and ranked candidates."""
-    if llm_client is None:
+    if not is_local() and llm_client is None:
         raise RuntimeError("LLM client is not configured.")
 
     state = _build_state(payload)

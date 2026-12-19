@@ -25,6 +25,7 @@ class EntityCoveragePayload(TypedDict):
     semantic_retriever: NotRequired[Retriever]
     path_state: NotRequired[dict]
     connectors: NotRequired[list[SQLDatabase]]
+    catalog_names: NotRequired[tuple[str, ...]]
     acronyms: NotRequired[list[dict[str, str]]]
     custom_prompts: NotRequired[str]
     target_db: NotRequired[str]

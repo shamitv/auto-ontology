@@ -55,10 +55,22 @@ class Models:
 # pools within one worker must all see the same settings.
 _current = Models()
 _sources: dict[str, "Source"] = {}
+_ready: tuple[str, ...] = ()
+
+
+def publish_ready(names: set[str]) -> None:
+    """Let metadata requests scope retrieval without opening warehouse sockets."""
+    global _ready
+    _ready = tuple(sorted(names))
+
+
+def ready_names() -> tuple[str, ...]:
+    return _ready
 
 
 def install(models: Models, sources: tuple["Source", ...] = ()) -> None:
     global _current, _sources
+    publish_ready(set())
     _current = models
     _sources = {source.name: source for source in sources}
 
