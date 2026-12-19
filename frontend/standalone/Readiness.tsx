@@ -4,8 +4,9 @@
 import { useModels } from './useModels';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { semanticCompilationApi } from '@/api/settings';
+import { RelationshipReviews } from './RelationshipReviews';
 
-export const Readiness = () => {
+export const Readiness = ({ showReviews = false }: { showReviews?: boolean }) => {
 	const query = useQuery({
 		queryKey: ['setup-status'],
 		queryFn: semanticCompilationApi.getStatus,
@@ -98,6 +99,11 @@ export const Readiness = () => {
 											)
 										))}
 								</dd>
+								{showReviews && state === 'ready' && (
+									<dd className="col-span-2 min-w-0">
+										<RelationshipReviews source={source} />
+									</dd>
+								)}
 							</div>
 						))}
 						<dt>Compilation</dt>
