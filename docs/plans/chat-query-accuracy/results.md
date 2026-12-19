@@ -7,6 +7,47 @@ SPDX-License-Identifier: Apache-2.0
 
 19 December 2026 · py-ontology 1.4.0 · Linux · Python 3.12.16
 
+**The last build passed 32 of 33 fixture checks, up from 26.** All seven
+earlier misses now produced the reference rows. One of those answers used
+a different country field with identical values. Flash with thinking off
+asked for clarification on customer spending, a previous pass. The final
+run retained 25 of 26 previous passes. No build passed every original
+question and every additional arithmetic check in the same run.
+
+| Build | Qwen | Flash on | Flash off | Total | Clarifications | Arithmetic | Median chat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Approved baseline | 7 | 11 | 8 | 26/33 | 1 | 5/9 | 7.77 s |
+| `71ef5281` | 11 | 10 | 10 | 31/33 | 2 | 6/9 | 12.78 s |
+| `7274ec2b` | 11 | 10 | 11 | 32/33 | 1 | 8/9 | 11.31 s |
+| `9aa1d59f` | 11 | 11 | 10 | 32/33 | 1 | 6/9 | 11.27 s |
+| `04488acd` | 11 | 11 | 11 | 33/33 | 0 | 7/9 | 10.28 s |
+| `a79cd947` | 10 | 11 | 11 | 32/33 | 1 | 9/9 | 11.53 s |
+| `01cf2685` | 11 | 11 | 10 | 32/33 | 1 | 8/9 | 11.53 s |
+
+Each model column is out of 11 questions. The arithmetic column reports
+separate replays of spending, line counts and units after changing quantities.
+It includes no new chat requests. The median excludes server startup.
+
+## Final review and usage
+
+All 130 proposals in the final run reached the dispatcher. It rejected 15
+attempts to access tables outside the retrieved catalog, five unknown table
+names and four multi-statement submissions. The remaining 106 went to
+review, including 73 exploratory and 33 final proposals. All 32 returned
+queries matched accepted final reviews and replayed independently.
+Ten of 11 requests for revision led to changed SQL. The last came at the
+correction limit. No prompt was retried and no provider call failed.
+
+| Configuration | Generator calls | Reviewer calls | Correction turns | Input tokens | Output tokens | Median chat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen | 73 | 35 | 3 | 527,158 | 34,137 | 11.53 s |
+| Flash on | 44 | 38 | 3 | 319,458 | 34,790 | 13.28 s |
+| Flash off | 59 | 33 | 4 | 386,537 | 6,585 | 6.02 s |
+
+Tokens include chat generation and review. They exclude startup, embeddings
+and isolated reviewer experiments. Model configurations ran concurrently
+and shared the local services, so latency includes contention.
+
 ## What failed
 
 The [discovery study](../py-ontology/chinook-discovery-results.md) left the
@@ -115,8 +156,8 @@ Clarifications counted as unanswered.
    The recorded digests cannot establish the exact error. A separate
    regression test reproduced a retry problem. The loop treated a blocked
    query as a completed call even after retrieval brought the missing
-   table into view. The fix allows a fresh check and repeats exact visible
-   identifiers when a name is invalid.
+   table into view. Build `01cf2685` allows a fresh check and repeats exact
+   visible identifiers when a name is invalid.
 
 ### Isolated reviewer checks
 
@@ -153,7 +194,28 @@ reviewer identified an additive quantity and rejected the row count.
 The corrected query summed the quantity field. All three configurations
 returned five units for The Trooper on the original data and ten on the
 in-memory copy. They preserved the counts of 494 and 304 for the two
-billing countries. All nine checks passed.
+billing countries. All nine checks passed on that build.
+
+### What changed on the last run
+
+Qwen recovered the genre question. It used the correct join immediately
+and returned Rock 1,297, Latin 579 and Metal 374. This query needed no
+name correction, so its recovery cannot be attributed to the retry change.
+
+On `01cf2685` Flash off asked for clarification on spending. The reviewer
+rejected two exploratory queries with unweighted price sums. The final query
+then ranked individual bills without grouping by buyer. Review correctly
+flagged the missing aggregation. Its suggestion to add prices directly
+was unreliable. The correction budget was spent and the application
+withheld the result. The missing SQL earns no arithmetic credit.
+
+The other eight queries passed the arithmetic replay. All three models
+summed the actual quantity for question 6. For question 5, Flash off
+grouped by the customer’s country instead of the requested billing country.
+They agree on all 412 bills in this fixture, so the answer passes the
+predefined comparison despite the wrong source field. Qwen also grouped
+artists by name alone on question 1. The 275 artist names are unique here.
+These findings limit what the scores establish about other datasets.
 
 ## Scope and limits
 
@@ -166,8 +228,25 @@ billing countries. All nine checks passed.
 - The tests used one public dataset and a rolling model alias. Empty chat
   histories rule out reuse of earlier local answers. The data itself may
   be recognizable to a model. Model outputs can change between runs.
-- Only the second check changed quantities, and every quantity changed
+- Only the arithmetic replay changed quantities, and every quantity changed
   by the same factor. The [synthetic SQL tests](../../../auto_ontology/retrieval/text_to_sql/tests/test_sql_review.py)
   also use unequal quantities and repeated display labels. The
   [profile tests](../../../auto_ontology/retrieval/text_to_sql/tests/test_review_catalog.py)
   cover hidden columns, duplicate keys, missing values and partial scans.
+
+## Package verification
+
+The final benchmark used the locally built wheel from `01cf2685`, installed
+in an empty Python 3.12 virtual environment. The build verified 168 UI
+assets and the matching `frontend-1.4.0.tar.gz` archive. The wheel rebuilt
+from the source distribution had identical contents. None of the 75
+masked identifiers appeared in the wheel’s Python or JavaScript files.
+
+The Python regression run covered local storage, semantics, vector search,
+text-to-SQL and developer tools. It passed 2,111 tests and skipped 33
+PostgreSQL integration tests because no server was available. Ruff,
+the six standalone UI tests, the installed-wheel browser test and the
+worker lifecycle check passed. Nothing was published.
+
+The tested wheel’s SHA-256 is
+`908394b7e284623951c609b9dacfc236f574b46bcfc043959d22c8c3149909a5`.
