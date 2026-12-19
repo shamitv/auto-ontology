@@ -10,7 +10,8 @@ from pathlib import Path
 import re
 import sqlite3
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import uuid4
 
@@ -124,6 +125,20 @@ def respond(data: dict) -> dict:
 
 class Provider(BaseHTTPRequestHandler):
     unexpected: list[str] = []
+    pause = ""
+    entered = Event()
+    resume = Event()
+
+    @classmethod
+    def hold(cls, stage: str) -> None:
+        cls.entered.clear()
+        cls.resume.clear()
+        cls.pause = stage
+
+    @classmethod
+    def release(cls) -> None:
+        cls.pause = ""
+        cls.resume.set()
 
     def log_message(self, *args: Any) -> None:
         pass
@@ -137,6 +152,16 @@ class Provider(BaseHTTPRequestHandler):
             self.send_error(400)
             return
         data = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        shape = data.get("response_format", {}).get("json_schema", {}).get("name")
+        if (self.pause == "compile" and shape == "RawTableTermsResult") or (
+            self.pause == "chat"
+            and any(t["function"]["name"] == "retrieve" for t in data.get("tools", []))
+        ):
+            # Hold the real worker inside a model call until the owner
+            # terminates it. Do not write back into a dead socket.
+            self.entered.set()
+            self.resume.wait(60)
+            return
         if "input" in data:
             answer = dict(
                 data=[
@@ -192,6 +217,32 @@ def ask(client: httpx.Client, question: str, sql: str, expected: dict) -> str:
     charts = [e["content"] for e in events if e["type"] == "charts"]
     assert len(charts) == 1 and "kpi" in charts[0], charts
     return "/api/conversations/" + conversation
+
+
+def cancel(client: httpx.Client) -> None:
+    conversation = str(uuid4())
+    Provider.hold("chat")
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            pending = pool.submit(
+                client.post,
+                "/api/chat/completions",
+                json=dict(
+                    question="How many tracks are there?",
+                    target_db="music",
+                    prediction=False,
+                    conversation_id=conversation,
+                ),
+            )
+            assert Provider.entered.wait(45)
+            response = client.post(
+                "/api/chat/cancel", params={"conversation_id": conversation}
+            )
+            assert response.raise_for_status().json() == {"cancelled": True}
+            stream = pending.result(timeout=20).raise_for_status().text
+            assert "[DONE]" in stream and '"type": "result"' not in stream
+        finally:
+            Provider.release()
 
 
 def blocked(service: OntologyService, reason: str) -> None:
@@ -286,7 +337,28 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         blocked(service, "music: paused")
         with closing(sqlite3.connect(home / "ontology.sqlite3")) as db:
             assert db.execute("SELECT COUNT(*) FROM catalog_table").fetchone() == (11,)
-        client.put(TOGGLE, json={"enabled": True}).raise_for_status()
+        Provider.hold("compile")
+        try:
+            client.put(TOGGLE, json={"enabled": True}).raise_for_status()
+            assert Provider.entered.wait(45)
+            assert client.get(STATUS).json()["sources"]["music"] == "compilation"
+            service.stop()
+            service.stop()
+        finally:
+            Provider.release()
+
+    with (
+        OntologyService(
+            data_dir=home, port=0, reasoning=model, embedding=model
+        ) as service,
+        closing(login(service)) as client,
+    ):
+        service.wait_until_queryable(timeout=90)
+        with closing(sqlite3.connect(home / "ontology.sqlite3")) as db:
+            assert db.execute(
+                "SELECT COUNT(*),COUNT(DISTINCT name) FROM catalog_table"
+            ).fetchone() == (11, 11)
+        cancel(client)
         service.wait_until_queryable(timeout=90)
         assert client.get("/api/health").json()["queryable"]
         transcript = ask(client, "How many tracks are there?", TRACKS, {"tracks": 3503})
