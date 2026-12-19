@@ -10,6 +10,7 @@ import { Evidence } from './Evidence';
 import { missing, nameOf, needsReview, Review, Status } from './Review';
 
 const running = (source: DocumentationSource) =>
+	source.state.startsWith('pending') ||
 	['ingestion', 'compilation', 'documentation', 'indexing', 'starting chat'].includes(
 		source.state,
 	);
@@ -37,10 +38,12 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 	const decision = useMutation({
 		mutationFn: documentationApi.decide,
 		retry: false,
+		onSuccess: () => client.invalidateQueries({ queryKey: ['quick-view'] }),
 		onSettled: refresh,
 	});
-	const items = dictionary.data?.items ?? [];
-	const run = dictionary.data?.run;
+	// A permission change may leave a previous successful response in the cache.
+	const items = dictionary.isError ? [] : (dictionary.data?.items ?? []);
+	const run = dictionary.isError ? null : dictionary.data?.run;
 	const filters: Record<string, (item: DocumentationItem) => boolean> = {
 		'All entries': () => true,
 		Tables: (item) => item.kind === 'table',
@@ -76,13 +79,19 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 					)}
 					{admin && <span> · {source.enabled ? 'Enabled' : 'Disabled'}</span>}
 				</div>
-				{admin && (
+				{admin && !dictionary.isError && (
 					<Controls source={source} busy={busy || decision.isPending} refresh={refresh} />
 				)}
 			</div>
 			{admin && busy && (
 				<p role="status" className="rounded-lg bg-surface-default px-4 py-2">
 					In progress · {source.state}
+				</p>
+			)}
+			{admin && !busy && source.state !== 'ready' && (
+				<p role="alert" className="text-error-text">
+					Source state · {source.state}. Check the connection and setup status in
+					Settings.
 				</p>
 			)}
 			{admin && run && (
@@ -99,7 +108,9 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 			)}
 			{admin && run?.error && (
 				<p role="alert" className="text-error-text">
-					{run.error}
+					{run.status === 'stale'
+						? 'Source changed. Refresh evidence to check the current definitions.'
+						: run.error.replaceAll('_', ' ')}
 				</p>
 			)}
 			{decision.isError && (
@@ -121,7 +132,11 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 			) : !items.length ? (
 				<div className="rounded-xl border border-divider bg-surface-default p-8 text-center">
 					<h2 className="text-lg font-semibold">
-						{admin ? 'No documentation yet' : 'No approved definitions yet'}
+						{admin
+							? run?.status === 'stale'
+								? 'Awaiting fresh evidence'
+								: 'No documentation yet'
+							: 'No approved definitions yet'}
 					</h2>
 					{admin && !busy && (
 						<p className="mt-2 text-secondary">
@@ -195,7 +210,7 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 							item={current}
 							database={source.name}
 							admin={admin}
-							busy={busy || decision.isPending}
+							busy={source.state !== 'ready' || decision.isPending}
 							submit={(payload) => {
 								setSelected(payload.target_id);
 								decision.mutate(payload);
@@ -230,7 +245,7 @@ const Documentation = ({ admin }: { admin: boolean }) => {
 		staleTime: 0,
 		refetchInterval: (q) => (admin && q.state.data?.sources.some(running) ? 2500 : false),
 	});
-	const all = sources.data?.sources ?? [];
+	const all = sources.isError ? [] : (sources.data?.sources ?? []);
 	const source = all.find((s) => s.name === database) ?? all[0];
 	const client = useQueryClient();
 	return (

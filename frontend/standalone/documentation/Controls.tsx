@@ -163,7 +163,7 @@ export const Controls = ({
 						<button
 							type="button"
 							className={primary}
-							disabled={locked}
+							disabled={locked || source.state !== 'ready'}
 							onClick={() => job.mutate(true)}
 						>
 							{source.enabled ? 'Refresh now' : 'Enable and generate'}

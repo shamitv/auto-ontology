@@ -28,7 +28,9 @@ const states: Record<DocumentationItem['status'], string> = {
 };
 
 export const nameOf = (item: DocumentationItem) =>
-	[item.table, item.column].filter(Boolean).join('.');
+	item.kind === 'rule' && item.column?.startsWith(item.table + '.')
+		? item.column
+		: [item.table, item.column].filter(Boolean).join('.');
 export const needsReview = (item: DocumentationItem) =>
 	!item.decision || item.decision === 'restore' || item.status === 'stale';
 export const missing = (item: DocumentationItem) =>
@@ -105,6 +107,12 @@ const DecisionForm = ({
 			: 'Reject this proposal and keep the current definition?',
 		restore: 'Return to the definition from before your decision?',
 	};
+	const submitLabel: Record<DocumentationAction, string> = {
+		approve: rule ? 'Confirm acknowledgment' : 'Confirm approval',
+		edit: 'Save definition',
+		reject: 'Confirm rejection',
+		restore: 'Confirm restore',
+	};
 	return (
 		<fieldset disabled={busy} className="min-w-0 disabled:opacity-60">
 			<legend className="sr-only">Review {nameOf(item)}</legend>
@@ -154,7 +162,7 @@ const DecisionForm = ({
 							className="rounded-lg bg-action-button px-4 py-2 font-semibold text-on-button hover:bg-action-button-hover disabled:opacity-50"
 							disabled={action === 'edit' && !text.trim()}
 						>
-							Confirm {actions[action].toLowerCase()}
+							{submitLabel[action]}
 						</button>
 						<button
 							type="button"
@@ -231,7 +239,7 @@ export const Review = ({
 							</p>
 						</div>
 					) : (
-						<div className="grid gap-3 xl:grid-cols-2">
+						<div className="grid gap-3 lg:grid-cols-2">
 							<section className="rounded-xl border border-divider p-4">
 								<h3 className="mb-2 font-semibold text-secondary">
 									Original definition

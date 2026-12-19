@@ -1,8 +1,30 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 // SPDX-License-Identifier: Apache-2.0
 
-const label = (key: string) =>
-	key.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+const label = (key: string, value: unknown) => {
+	// Local citation keys are meaningful to the worker. Prefer the actual
+	// binding for readers comparing evidence across several sources.
+	if (value && typeof value === 'object' && /^[TCDLRV][\d.L]*$/.test(key)) {
+		const record = value as Record<string, unknown>;
+		if (record.parent_measure) return 'Calculation · ' + record.parent_measure;
+		if (record.reference)
+			return (
+				'Relationship · ' +
+				record.child +
+				'.' +
+				record.reference +
+				' → ' +
+				record.parent +
+				'.' +
+				record.target
+			);
+		if (record.group) return 'Distribution · ' + record.group;
+		if (record.measure) return 'Row comparison · ' + record.measure;
+		if (record.field) return 'Field · ' + record.field;
+		if (record.table) return 'Table · ' + record.table;
+	}
+	return key.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+};
 
 const summary = (value: unknown) => {
 	if (value == null || value === '') return 'Not recorded';
@@ -45,7 +67,7 @@ export const Evidence = ({ data }: { data: object }) => (
 					}
 				>
 					<dt className={block ? 'mb-1.5 font-medium' : 'text-secondary'}>
-						{label(key)}
+						{label(key, value)}
 					</dt>
 					<dd className={block ? 'border-l-2 border-divider pl-3' : ''}>
 						<EvidenceValue value={value} />
