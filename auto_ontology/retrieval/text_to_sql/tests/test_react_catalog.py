@@ -843,6 +843,9 @@ def test_tables_in_another_database_do_not_use_up_the_limit(
     calls: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(tool.config, "max_tables_per_retrieve", lambda: 1)
+    # Both physical table IDs below are fixtures. Neither has a term in
+    # the test catalog. Do not ask a live Postgres store about them.
+    monkeypatch.setattr(tool, "fetch_semantic_coverage", lambda *_: (set(), set()))
     monkeypatch.setattr(
         tool,
         "_get_candidates_information",
