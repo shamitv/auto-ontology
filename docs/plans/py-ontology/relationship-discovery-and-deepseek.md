@@ -45,7 +45,7 @@ No automatic rediscovery or administrator repair workflow for existing databases
 
 ## Model comparison
 
-DeepSeek's [December 14 release](https://api-docs.deepseek.com/news/news261214/) is V4.1-Flash-1214. The [official API](https://api-docs.deepseek.com/) uses the rolling alias `deepseek-flash`. Record the model served at test time, the mode, usage and cost. The release has been identified from documentation. Live validation is pending.
+DeepSeek's [December 14 release](https://api-docs.deepseek.com/news/news261214/) is V4.1-Flash-1214. The [official API](https://api-docs.deepseek.com/) uses the rolling alias `deepseek-flash`. Record the model served at test time, the mode, usage and cost. Both modes passed live structured-output and tool checks. See the [Chinook benchmark](chinook-discovery-results.md) for the measurements, failures and retests.
 
 | Configuration | Fresh compilations | Independent questions |
 | --- | ---: | ---: |
