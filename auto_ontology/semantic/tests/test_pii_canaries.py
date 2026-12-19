@@ -50,6 +50,7 @@ _SINKS = (
     "store_column_date_formats",
     "clear_column_values",
     "store_empty_column_marks",
+    "set_not_useful_columns",
     "mark_table_as_junction",
     "upsert_table_term",
     "merge_column_attribute",
@@ -225,8 +226,9 @@ def test_canaries_do_move_without_a_pii_tag() -> None:
 
 
 @pytest.mark.parametrize("use_summary", [False, True])
+@pytest.mark.parametrize("local", [False, True])
 def test_real_compiler_prompts_with_and_without_profile_evidence(
-    use_summary: bool, caplog: pytest.LogCaptureFixture
+    use_summary: bool, local: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Exercise the actual prompt formatters, including stale catalog samples."""
     warehouse = _SqliteWarehouse()
@@ -274,6 +276,14 @@ def test_real_compiler_prompts_with_and_without_profile_evidence(
         stack.enter_context(
             patch(f"{_MODULE}.extract_term", return_value=TableTermsResult(terms=[]))
         )
+        stack.enter_context(
+            patch(f"{_MODULE}.write_transaction", side_effect=lambda: nullcontext())
+        )
+        stack.enter_context(
+            patch(
+                "auto_ontology.semantic.local_relationships.enabled", return_value=local
+            )
+        )
         for name in _SINKS:
             if name != "fill_missing_column_descriptions":
                 stack.enter_context(patch(f"{_MODULE}.{name}"))
@@ -316,7 +326,11 @@ def test_real_compiler_prompts_with_and_without_profile_evidence(
             assert "open" not in prompt and "closed" not in prompt
         else:
             assert "Profile evidence" not in prompt
-            assert ("stored-category" if model is fk else "open") in prompt
+            assert (
+                "stored-category" if model is fk and not local else "open"
+            ) in prompt
+            if local:
+                assert "stored-category" not in prompt
         for canary in [CANARY, STALE_CANARY]:
             assert canary not in repr(
                 (prompt, model.return_value, result, write.call_args, caplog.text)
