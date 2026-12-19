@@ -506,3 +506,59 @@ def test_bridge_scope_is_observed_only_on_the_parent() -> None:
     assert grounding.observation("T", facts) == ("", [])
     facts["T"]["table"] = "Coverage"
     assert grounding.observation("T", facts) == ("", [])
+
+
+def test_indirect_groups_do_not_classify_a_lookup_population(tmp_path: Path) -> None:
+    path = tmp_path / "sensors.sqlite"
+    fields = {
+        "Station": ["code", "label"],
+        "Observation": ["station", "mode", "temperature"],
+        "Mode": ["code", "description"],
+    }
+    links = [
+        ("Observation", "station", "Station", "code"),
+        ("Observation", "mode", "Mode", "code"),
+    ]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+          CREATE TABLE Station(code,label);
+          INSERT INTO Station VALUES(1,'north'),(2,'south');
+          CREATE TABLE Mode(code,description);
+          INSERT INTO Mode VALUES(1,'wet'),(2,'dry');
+          CREATE TABLE Observation(station,mode,temperature);
+          INSERT INTO Observation VALUES(1,1,12),(1,2,15);
+        """)
+
+    def read() -> Row:
+        with closing(SQLiteDatabase(str(path), read_only=True)) as source:
+            return evidence.collect(source, fields, links, include_examples=True)[
+                "Station"
+            ]["evidence"]
+
+    facts = read()
+    scope = grounding.context(facts)
+    role = scope["lookup_role"]
+    assert "Station" in role["text"] and "Observation" in role["text"]
+    assert "wet" not in str(role) and "dry" not in str(role)
+    safe = review.Definition(text=role["text"], basis="inferred", refs=[role["link"]])
+    assert not review._problem("T", safe, facts, scope)
+    assert review._problem("T", safe.model_copy(update={"refs": []}), facts, scope)
+    unsafe = safe.model_copy(update={"text": "An entry in a weather registry."})
+    assert review._problem("T", unsafe, facts, scope)
+    assert not review._problem(
+        "C1",
+        review.Definition(text="Station label.", basis="inferred", refs=[]),
+        facts,
+        scope,
+    )
+    assert not review._problem(
+        "T",
+        review.Definition(text="Meaning unknown.", basis="unresolved", refs=[]),
+        facts,
+        scope,
+    )
+    direct = {key: fact for key, fact in facts.items() if not key.startswith("D")}
+    assert "lookup_role" not in grounding.context(direct)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO Observation VALUES(2,1,23)")
+    assert "lookup_role" not in grounding.context(read())

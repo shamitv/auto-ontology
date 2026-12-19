@@ -44,11 +44,49 @@ def context(facts: Row) -> Row:
                 unreferenced.append(key)
             if fact["child"] == table and fact["null_child_keys"]:
                 nullable.append(key)
-    return dict(
+    scope = dict(
         missing_values=missing,
         unknown_presence=unknown,
         parents_without_children=unreferenced,
         nullable_references=nullable,
+    )
+    if role := _lookup_role(table, unreferenced, facts):
+        scope["lookup_role"] = role
+    return scope
+
+
+def _lookup_role(table: str, incoming: list[str], facts: Row) -> Row | None:
+    """Indirect classifications cover only part of this reference population.
+
+    A group can describe a related item without classifying the entity
+    reached through that item. State the checked use of the lookup instead.
+    """
+    links = [k for k in facts if k.startswith("L")]
+    if len(links) != 1 or links != incoming:
+        return None
+    key = links[0]
+    edge = facts[key]
+    child = edge["child"]
+    if (
+        child == table
+        or edge.get("bridge_peer")
+        or not edge.get("matched_child_rows")
+        or not _binding(table, child)
+        or not _binding(edge["reference"], edge["target"])
+    ):
+        return None
+    endpoint = [child, edge["reference"], table, edge["target"]]
+    if not any(
+        k.startswith("D")
+        and f.get("path")
+        and f["path"][-1] == endpoint
+        and f.get("overlapping_groups")
+        for k, f in facts.items()
+    ):
+        return None
+    return dict(
+        text=f"An entry in the {table} lookup that {child} records can reference.",
+        link=key,
     )
 
 
@@ -218,6 +256,9 @@ def population_problem(slot: str, text: str, facts: Row, scope: Row) -> str:
             return "Presence is incomplete or unknown. Describe the role of a value when supplied"
 
     if slot == "T":
+        if text == scope.get("lookup_role", {}).get("text"):
+            # This exact, locally derived role permits an unused entry.
+            return ""
         for name in scope["missing_values"] + scope["unknown_presence"]:
             if _mentions(name, text):
                 return "Define the record itself without listing optional or unverified fields"

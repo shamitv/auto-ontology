@@ -20,7 +20,7 @@ from py_ontology import _runtime
 from py_ontology.documentation import grounding
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-4"
+PROMPT_VERSION = "dictionary-5"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -117,6 +117,15 @@ class Author:
     def ask(self, data: Row, *, review: bool) -> dict[str, Definition]:
         schema = _schema(list(data["slots"]), list(data["evidence"]), review)
         prompt = _REVIEW if review else _AUTHOR
+        if "lookup_role" in data.get("scope", {}) and "T" in data["slots"]:
+            prompt += """
+For T the checked lookup role in scope describes which records can use
+an entry. The linked categories describe those other records. They do
+not establish a domain, profession or subtype for the entry itself.
+For an inferred draft or revision use the supplied lookup_role.text verbatim
+with its link as evidence if supported. Otherwise mark unresolved.
+An acceptance must still have empty text, refs and issue. Leave field
+definitions independent."""
         content = json.dumps(
             data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         )
@@ -176,6 +185,13 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     refs = set(proposal.refs) | {slot}
     if not text or not refs <= facts.keys():
         return "Empty definition or invalid citation"
+    if (
+        slot == "T"
+        and (role := scope.get("lookup_role"))
+        and proposal.basis == "inferred"
+    ):
+        if text != role["text"] or role["link"] not in refs:
+            return "Use the checked lookup role and cite its link. Indirect categories only cover part of the population"
     if re.search(
         r"\b(?:[CDLRV]\d+(?:\.\w+)*|\d+(?:[.,]\d+)*)\b|https?://|@|[<>`]", text
     ):
