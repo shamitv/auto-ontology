@@ -3,28 +3,20 @@
 
 import { useState } from 'react';
 import { Readiness } from './Readiness';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { requests } from '@/api/requests';
 import { field, action } from './Login';
 
-const labels = {
-	reasoning: 'Reasoning',
-	embedding: 'Embeddings',
-	non_reasoning: 'Non-reasoning',
-	rerank: 'Reranking',
-};
-type Role = keyof typeof labels;
-type Masked = {
-	endpoint: string;
-	model: string;
-	has_key: boolean;
-	managed: boolean;
-	enabled: boolean;
-};
-type Models = { revision: number; roles: Record<Role, Masked> };
-const path = 'configurations/models';
-const key = ['model-settings'];
+import {
+	useModels,
+	labels,
+	key,
+	path,
+	type Masked,
+	type Role,
+	type Models as ModelSettings,
+} from './useModels';
 
 const ModelForm = ({ role, revision, value }: { role: Role; revision: number; value: Masked }) => {
 	const cache = useQueryClient();
@@ -64,7 +56,7 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 				setNotice('');
 				const result = test
 					? await requests.post<{ dimensions: number | null }>(path + '/test', candidate)
-					: await requests.put<Models>(path, candidate);
+					: await requests.put<ModelSettings>(path, candidate);
 				setPending(false);
 				if (result.error) {
 					setError(result.message ?? 'Unable to validate settings.');
@@ -183,14 +175,7 @@ const ModelForm = ({ role, revision, value }: { role: Role; revision: number; va
 };
 
 export const Models = () => {
-	const query = useQuery({
-		queryKey: key,
-		queryFn: async () => {
-			const result = await requests.get<Models>(path);
-			if (result.error) throw Error(result.message);
-			return result;
-		},
-	});
+	const query = useModels();
 	const config = query.data;
 	return (
 		<main className="min-h-0 flex-1 overflow-y-auto p-6 md:p-10">

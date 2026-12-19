@@ -22,7 +22,7 @@ export const SemanticNotReady = () => (
 		title="Semantic Layer Not Ready"
 		description={
 			isStandalone()
-				? 'This build supports conversation history. Live answers require the query worker, which is not available yet.'
+				? 'Chat opens automatically when a source is ready. An administrator can check progress in Settings under Connections.'
 				: "The semantic layer hasn't been created yet, so I can't answer questions."
 		}
 	/>

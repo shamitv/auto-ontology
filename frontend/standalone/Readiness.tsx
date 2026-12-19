@@ -1,17 +1,32 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 // SPDX-License-Identifier: Apache-2.0
 
-import { useQuery } from '@tanstack/react-query';
+import { useModels } from './useModels';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { semanticCompilationApi } from '@/api/settings';
 
 export const Readiness = () => {
 	const query = useQuery({
 		queryKey: ['setup-status'],
 		queryFn: semanticCompilationApi.getStatus,
-		refetchInterval: 10000,
+		refetchInterval: 2000,
 		staleTime: 0,
 	});
 	const status = query.data;
+	const config = useModels();
+	const endpoints = [
+		...new Set(
+			Object.values(config.data?.roles ?? {})
+				.filter((value) => value.enabled)
+				.map((value) => value.endpoint),
+		),
+	];
+	const action = useMutation({
+		mutationFn: ({ name, operation }: { name: string; operation: 'retry' | 'reindex' }) =>
+			semanticCompilationApi.run(operation, name),
+		onSuccess: () => query.refetch(),
+	});
+
 	return (
 		<section className="mb-5 rounded-xl border border-divider bg-surface-default p-5 text-sm">
 			<div className="flex items-center justify-between">
@@ -39,8 +54,50 @@ export const Readiness = () => {
 					<dl className="mt-3 grid grid-cols-2 gap-1">
 						{Object.entries(status.sources ?? {}).map(([source, state]) => (
 							<div key={source} className="col-span-2 grid grid-cols-2 gap-1">
-								<dt>{source}</dt>
-								<dd>{state}</dd>
+								<dt className="break-words">{source}</dt>
+								<dd className="flex flex-wrap justify-between gap-2">
+									{state}
+									{!status.missing?.length &&
+										([
+											'ready',
+											'reindex required',
+											'index incomplete',
+											'indexing failed',
+											'indexing timed out',
+										].includes(state) ? (
+											<button
+												type="button"
+												className="text-link"
+												disabled={action.isPending}
+												onClick={() =>
+													action.mutate({
+														name: source,
+														operation: 'reindex',
+													})
+												}
+											>
+												Reindex
+											</button>
+										) : (
+											(state.endsWith(' failed') ||
+												state.endsWith(' timed out')) &&
+											state !== 'configuration failed' && (
+												<button
+													type="button"
+													className="text-link"
+													disabled={action.isPending}
+													onClick={() =>
+														action.mutate({
+															name: source,
+															operation: 'retry',
+														})
+													}
+												>
+													Retry
+												</button>
+											)
+										))}
+								</dd>
 							</div>
 						))}
 						<dt>Compilation</dt>
@@ -48,18 +105,26 @@ export const Readiness = () => {
 						<dt>Live queries</dt>
 						<dd>{status.queryable ? 'Ready' : 'Unavailable'}</dd>
 					</dl>
-					{!status.worker_available && (
-						<p className="mt-3 border-t border-divider pt-3 text-secondary">
-							This development build saves settings and queues changes. Ingestion,
-							compilation and live answers require workers planned for Phase 6.
+					{action.isError && (
+						<p role="alert">
+							Unable to start the job. Check the source and refresh its status.
 						</p>
 					)}
-					{Object.values(status.sources ?? {}).includes('reindex required') && (
+					<div className="mt-3 border-t border-divider pt-3 text-secondary">
 						<p>
-							Stop the instance and run <code>py-ontology reindex</code> with its data
-							directory.
+							Ingestion starts automatically when setup is complete. Model services
+							may receive schema details, sample values, questions and query results.
+							Use trusted endpoints and read-only database accounts.
 						</p>
-					)}
+						{endpoints.length > 0 && (
+							<ul className="mt-2 list-inside list-disc break-all">
+								{endpoints.map((url) => (
+									<li key={url}>{url}</li>
+								))}
+							</ul>
+						)}
+						{config.isError && <p role="alert">Unable to list model endpoints.</p>}
+					</div>
 				</>
 			)}
 		</section>

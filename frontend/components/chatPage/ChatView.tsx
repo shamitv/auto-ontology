@@ -5,6 +5,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isStandalone } from '@/api/browserSession';
 import { ProductSpinner } from '@/common/Spinner';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useChat } from '@/lib/useChat';
@@ -88,16 +89,23 @@ export const ChatView = () => {
 		};
 		void loadSidebar();
 
-		semanticCompilationApi
-			.getStatus()
-			.then((res) => {
-				if (!cancelled) setSemanticReady(res.queryable ?? res.calculated);
-			})
-			.catch(() => {
-				if (!cancelled) setSemanticReady(false);
-			});
+		let timer: ReturnType<typeof setTimeout>;
+		const refreshStatus = () =>
+			semanticCompilationApi
+				.getStatus()
+				.then((res) => {
+					if (!cancelled) setSemanticReady(res.queryable ?? res.calculated);
+				})
+				.catch(() => {
+					if (!cancelled) setSemanticReady(false);
+				})
+				.finally(() => {
+					if (!cancelled && isStandalone()) timer = setTimeout(refreshStatus, 3000);
+				});
+		void refreshStatus();
 		return () => {
 			cancelled = true;
+			clearTimeout(timer);
 		};
 	}, [refreshConversations]);
 

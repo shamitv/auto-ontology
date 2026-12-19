@@ -69,6 +69,12 @@ export const acronymsApi = {
 };
 
 export const semanticCompilationApi = {
+	run: (action: 'retry' | 'reindex', name: string) =>
+		json<{ status: string }>(
+			`/api/semantic-compilation/${action}?database_name=${encodeURIComponent(name)}`,
+			{ method: 'POST' },
+		),
+
 	get: () => json<{ enabled: boolean }>('/api/configurations/semantic-compilation'),
 
 	getStatus: () =>
