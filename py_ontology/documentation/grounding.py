@@ -117,6 +117,24 @@ def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
         return (
             "Use a single inclusive business term without listing subtypes or examples"
         )
+    # One adjective before a schema noun can turn a heterogeneous population
+    # into a single subtype. Check the opening noun phrase, not later mentions
+    # of other entities. Preserve compound table names as a whole.
+    if slot == "T" and any(
+        k.startswith("D")
+        and (
+            f.get("category_count", 0) > 1
+            or len(f.get("distinct_records_by_category", ())) > 1
+        )
+        for k, f in facts.items()
+    ):
+        phrase = re.sub(r"^(?:a|an|one|the)\s+", "", text.strip(), flags=re.I)
+        phrase = re.sub(r"^(?:single|individual)\s+", "", phrase, flags=re.I)
+        table = facts["T"]["table"]
+        if not _mentions(table, " " + phrase, at_start=True):
+            qualifier = re.match(r"[\w-]+", phrase)
+            if qualifier and _mentions(table, phrase[qualifier.end() :], at_start=True):
+                return "Drop the qualifier before the record name. The linked groups do not establish that subtype"
     return ""
 
 
@@ -154,6 +172,28 @@ def binding_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
         return "Omit the calculation. Give only the meaning of the recorded measure"
     if _EQUALITY.search(text):
         return "Omit equality claims. Verified comparisons are shown separately"
+    # Even a perfect pairwise match only describes the referenced subset.
+    # Do not turn a value defined on the parent into an event on the child.
+    # A simple noun phrase needs no special verb. Challenge event-like
+    # wording ("reached in ...") while allowing a neutral storage role.
+    event = re.search(
+        r"\b(?!recorded\b|listed\b|stored\b|specified\b|assigned\b|defined\b)"
+        r"\w+ed\s+(?:for|at|on|to|in|by|when|during|per)\b",
+        text,
+        re.I,
+    )
+    if (
+        field
+        and event
+        and any(
+            key.startswith("V")
+            and fact["measure"] == field
+            and (link := facts.get(fact.get("via"), {})).get("parent") == table
+            and link.get("parents_without_children")
+            for key, fact in facts.items()
+        )
+    ):
+        return "Use the measure recorded on the parent record itself. Related activity is absent for some records"
     for key in refs:
         fact = facts[key]
         if key.startswith("V") and fact["measure"] != field:
@@ -216,10 +256,24 @@ def observation(slot: str, facts: Row) -> tuple[str, list[str]]:
             if (
                 key.startswith("L")
                 and edge["parent"] == table
-                and edge["parents_without_children"]
+                and (edge["parents_without_children"] or edge.get("bridge_peer"))
             ):
                 source = _binding(edge["child"], edge["reference"])
-                if source:
+                peer = edge.get("bridge_peer")
+                if source and peer and _binding(peer["parent"], peer["target"]):
+                    other = peer["parent"]
+                    many = "multiple " if edge["max_children"] > 1 else ""
+                    exceptions = (
+                        " Some records have no matches through this link."
+                        if edge["parents_without_children"]
+                        else ""
+                    )
+                    return (
+                        f"In this snapshot, some records link to {many}{other} records through {edge['child']}."
+                        + exceptions,
+                        [key],
+                    )
+                if source and edge["parents_without_children"]:
                     return (
                         f"Some records have no incoming reference from {source} in this snapshot.",
                         [key],

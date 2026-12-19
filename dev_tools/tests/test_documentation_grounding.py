@@ -440,3 +440,69 @@ def test_measured_qualifications_disappear_after_the_data_changes(
         db.execute("INSERT INTO Reading VALUES (0, 42)")
         db.execute("UPDATE Gauge SET mark='private' WHERE mark IS NULL")
     assert {key: value["text"] for key, value in generate().items()} == roles
+
+
+@pytest.mark.parametrize(
+    ("text", "reject"),
+    [
+        ("A commercial vehicle.", True),
+        ("A vehicle in the fleet.", False),
+        ("One individual vehicle registered with the fleet.", False),
+        ("An asset in the fleet.", False),
+    ],
+)
+def test_mixed_groups_do_not_prove_a_subtype(text: str, reject: bool) -> None:
+    facts = {
+        "T": dict(table="Vehicles"),
+        "D0": dict(group="Role.name", category_count=3),
+    }
+    assert bool(grounding.category_problem("T", text, facts, set())) == reject
+    facts["T"]["table"] = "CommercialVehicles"
+    assert not grounding.category_problem("T", "A commercial vehicle.", facts, set())
+    facts["D0"]["category_count"] = 1
+    assert not grounding.category_problem("T", text, facts, set())
+
+
+def test_shared_measure_does_not_imply_activity() -> None:
+    facts = {
+        "T": dict(table="Meter"),
+        "C1": dict(field="limit_value"),
+        "L0": dict(parent="Meter", child="Reading", parents_without_children=2),
+        "V0": dict(measure="limit_value", via="L0"),
+    }
+    assert grounding.binding_problem("C1", "Limit reached in a reading.", facts, set())
+    assert not grounding.binding_problem("C1", "The meter's limit.", facts, set())
+    assert not grounding.binding_problem(
+        "C1", "Limit recorded for the meter.", facts, set()
+    )
+    facts["T"]["table"] = "Reading"
+    assert not grounding.binding_problem(
+        "C1", "Limit reached in a reading.", facts, set()
+    )
+
+
+def test_bridge_scope_is_observed_only_on_the_parent() -> None:
+    facts = {
+        "T": dict(table="Region"),
+        "L0": dict(
+            parent="Region",
+            child="Coverage",
+            reference="area",
+            max_children=3,
+            parents_without_children=5,
+            bridge_peer=dict(parent="Sensor", reference="device", target="serial"),
+        ),
+    }
+    text, refs = grounding.observation("T", facts)
+    assert (
+        refs == ["L0"]
+        and "multiple Sensor" in text
+        and "through Coverage" in text
+        and "no matches" in text
+    )
+    facts["L0"]["parents_without_children"] = 0
+    assert "no matches" not in grounding.observation("T", facts)[0]
+    facts["L0"]["bridge_peer"]["parent"] = "<unsafe>"
+    assert grounding.observation("T", facts) == ("", [])
+    facts["T"]["table"] = "Coverage"
+    assert grounding.observation("T", facts) == ("", [])
