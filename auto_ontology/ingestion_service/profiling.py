@@ -86,6 +86,15 @@ class _Scope:
 
 def _connection(database: str, stored: Any) -> tuple[str, dict[str, Any]]:
     """Honor ingestion's environment override without bypassing stored filters."""
+    from auto_ontology.dal.session import is_local
+
+    if is_local():
+        from py_ontology._runtime import source_for
+
+        source = source_for(database)
+        if not source or urlsplit(source.url).scheme not in ("postgres", "postgresql"):
+            raise _Skip("connection_unavailable")
+        return source.url, source.options
     if is_vault_configured():
         stored = read_secret(database)
         if not stored:

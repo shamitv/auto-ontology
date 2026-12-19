@@ -26,6 +26,8 @@ RETIRED = {
     "PATCH /api/connections/{database_name}/sso-federation": "Delegated warehouse credentials are deferred.",
 }
 ADDED = {
+    "POST /api/semantic-compilation/reindex": "Rebuild local indexes in the background.",
+    "POST /api/semantic-compilation/retry": "Retry a source job independently.",
     "GET /api/configurations/models": "Inspect masked model configuration.",
     "PUT /api/configurations/models": "Validate and store a model revision.",
     "POST /api/configurations/models/test": "Probe an endpoint without saving credentials.",

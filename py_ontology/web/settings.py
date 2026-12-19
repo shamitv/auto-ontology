@@ -6,7 +6,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
@@ -62,14 +62,24 @@ def set_flag(key: str, enabled: bool) -> None:
                 )
 
 
+def _apply(request: Request, key: str, enabled: bool) -> None:
+    if key == "semantic_compilation_enabled":
+        from py_ontology._jobs import changing
+
+        with changing(request):
+            set_flag(key, enabled)
+    else:
+        set_flag(key, enabled)
+
+
 def _toggle(path: str, key: str) -> None:
     @router.get("/configurations/" + path)
     def read() -> dict[str, bool]:
         return {"enabled": flags.is_flag_enabled(key)}
 
     @router.put("/configurations/" + path)
-    def update(body: Toggle) -> dict[str, bool]:
-        set_flag(key, body.enabled)
+    def update(request: Request, body: Toggle) -> dict[str, bool]:
+        _apply(request, key, body.enabled)
         return {"enabled": body.enabled}
 
 
@@ -93,8 +103,8 @@ def all_flags() -> dict[str, list[Feature]]:
 
 
 @router.put("/configurations/feature-flags")
-def set_feature(body: Feature) -> Feature:
-    set_flag(body.key, body.enabled)
+def set_feature(request: Request, body: Feature) -> Feature:
+    _apply(request, body.key, body.enabled)
     return body
 
 

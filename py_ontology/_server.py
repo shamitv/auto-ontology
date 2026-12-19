@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import replace
 import errno
 import json
@@ -30,8 +32,9 @@ def create_app(
     source_urls: tuple[str, ...] = (),
     *,
     settings: Settings | None = None,
+    workers: bool = False,
 ) -> FastAPI:
-    """Keep the development API independent of model and source clients."""
+    """Start workers only in the process holding the instance lock."""
     from py_ontology.web import (
         catalog,
         history,
@@ -43,7 +46,37 @@ def create_app(
         sources,
     )
 
+    config = settings or load_settings(environ={})
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if not workers:
+            yield
+            return
+        from py_ontology._jobs import Coordinator
+        from auto_ontology.ingestion_service.conversation_graph_scheduler import (
+            ConversationGraphScheduler,
+        )
+        from auto_ontology.ingestion_service.profiling_jobs import ProfilingDispatcher
+
+        jobs = Coordinator(replace(config, admin_email=None, admin_password=None))
+        app.state.coordinator = jobs
+        graphs = ConversationGraphScheduler()
+        profiles = ProfilingDispatcher()
+        await asyncio.to_thread(jobs.load)
+        jobs.start()
+        graphs.start()
+        profiles.start()
+        try:
+            yield
+        finally:
+            await jobs.stop()
+            await asyncio.to_thread(jobs.close)
+            await graphs.stop()
+            await profiles.stop()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Py-Ontology",
         version=__version__,
         openapi_url=None,
@@ -52,7 +85,6 @@ def create_app(
     security.install(app, authority)
     security.register(app, signin.router)
     security.register(app, management.router)
-    config = settings or load_settings(environ={})
     app.state.source_labels = sources.labels(source_urls or config.sources)
     app.state.settings = replace(
         config,
@@ -79,11 +111,13 @@ def create_app(
                 "queryable": False,
                 "detail": "SQLite schema unavailable",
             }
+        coordinator = getattr(app.state, "coordinator", None)
+        ready = bool(coordinator and coordinator.status()["queryable"])
         return {
             "status": "ok",
             "version": __version__,
-            "queryable": False,
-            "detail": QUERY_UNAVAILABLE,
+            "queryable": ready,
+            "detail": "Ready" if ready else QUERY_UNAVAILABLE,
         }
 
     @app.get("/api/version")
@@ -114,6 +148,14 @@ class _Server(uvicorn.Server):
         loop = asyncio.get_running_loop()
 
         def parent_closed() -> None:
+            # The owner's private socket doubles as a readiness channel.
+            # Never expose per-source diagnostics from the public health route.
+            try:
+                if self.control.recv(1) == b"?":
+                    _send(self.control, **self.config.app.state.coordinator.readiness())
+                    return
+            except OSError:
+                pass
             # EOF also handles a parent killed without a chance to call stop().
             loop.remove_reader(self.control)
             self.should_exit = True
@@ -166,6 +208,7 @@ def main(control: socket.socket) -> int:
                 create_app(
                     f"{host}:{listener.getsockname()[1]}",
                     settings=settings,
+                    workers=True,
                 ),
                 log_level=settings.log_level.lower(),
                 access_log=False,

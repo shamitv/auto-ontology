@@ -39,7 +39,7 @@ def _guard_parent() -> None:
 
 
 @contextmanager
-def bind(spec: Snapshot) -> Iterator[list[SQLDatabase]]:
+def bind(spec: Snapshot, *, allow_partial: bool = False) -> Iterator[list[SQLDatabase]]:
     from auto_ontology.dal.session import local_store
     from auto_ontology.vdb.runtime import configure
     from auto_ontology.connectors.registry import local_connectors
@@ -47,9 +47,17 @@ def bind(spec: Snapshot) -> Iterator[list[SQLDatabase]]:
     with ExitStack() as scope:
         scope.enter_context(local_store(spec.directory / "ontology.sqlite3"))
         scope.enter_context(configure(spec.models.embedding))
-        _runtime.install(spec.models)
+        _runtime.install(spec.models, spec.sources)
         scope.callback(_runtime.install, _runtime.Models())
-        sources = [scope.enter_context(closing(s.open())) for s in spec.sources]
+        sources = []
+        for source in spec.sources:
+            try:
+                sources.append(scope.enter_context(closing(source.open())))
+            except Exception:
+                if not allow_partial:
+                    raise
+        if not sources:
+            raise RuntimeError("No accessible sources")
         scope.enter_context(local_connectors(sources))
         yield sources
 
@@ -109,7 +117,7 @@ def chat(requests: mp.Queue, events: mp.Queue, spec: Snapshot) -> None:
     from auto_ontology.server.chat.worker import _worker_loop, _TAG_ERROR
 
     try:
-        with bind(spec):
+        with bind(spec, allow_partial=True):
             _worker_loop(requests, events)
     except Exception:
         events.put((_TAG_ERROR, "Cannot open the local worker settings"))

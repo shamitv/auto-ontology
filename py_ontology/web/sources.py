@@ -27,6 +27,7 @@ from auto_ontology.server.responses import (
     StatusResponse,
 )
 from py_ontology.web.settings import save
+from py_ontology._jobs import changing, PREFIX
 
 router = APIRouter()
 
@@ -116,7 +117,7 @@ def _put(
 ) -> dict[str, Any]:
     revision, row, _ = _check(request, body.connection, name)
     database = row["database"]
-    with write_transaction():
+    with changing(request), write_transaction():
         _secrets.save("source:" + database, row, revision)
         connections.insert_connection(
             database_name=database,
@@ -146,12 +147,16 @@ def remove(database_name: str, request: Request) -> dict[str, Any]:
         row["database"] == database_name for row in connections.list_connections()
     ):
         raise HTTPException(404, "Unknown connection")
-    with write_transaction():
+    with changing(request), write_transaction():
         _secrets.remove("source:" + database_name)
         reset.delete_all_data(database_name)
         config = application.configurations
         store().query_write(
-            config.delete().where(config.c.key == "pending_ingest:" + database_name)
+            config.delete().where(
+                config.c.key.in_(
+                    ["pending_ingest:" + database_name, PREFIX + database_name]
+                )
+            )
         )
     return {"data": {"database_name": database_name}}
 
@@ -166,6 +171,13 @@ class SetupStatus(SemanticStatusResponse):
 
 @router.get("/semantic-compilation/status", response_model=SetupStatus)
 def status(request: Request) -> dict[str, Any]:
+    coordinator = getattr(request.app.state, "coordinator", None)
+    if coordinator:
+        return {
+            **coordinator.status(),
+            "last_success_at": history.get_last_successful_run(),
+            "last_failure_at": history.get_last_failure_if_most_recent(),
+        }
     settings = request.app.state.settings
     missing = []
     try:
@@ -219,9 +231,40 @@ def status(request: Request) -> dict[str, Any]:
 @router.post(
     "/semantic-compilation/reset", response_model=StatusResponse, status_code=202
 )
-def semantic_reset(database_name: str | None = None) -> dict[str, str]:
+def semantic_reset(
+    request: Request, database_name: str | None = None
+) -> dict[str, str]:
     if database_name is not None and not database_name.strip():
         raise HTTPException(422, "Invalid database")
-    reset.delete_semantic_layer(database_name)
-    save("pending_semantic_compile", datetime.now(UTC).isoformat())
+    with changing(request):
+        reset.delete_semantic_layer(database_name)
+        save("pending_semantic_compile", datetime.now(UTC).isoformat())
     return {"status": "accepted"}
+
+
+def _enqueue(
+    request: Request, database_name: str | None, *, rebuild: bool
+) -> dict[str, str]:
+    coordinator = getattr(request.app.state, "coordinator", None)
+    if coordinator is None:
+        raise HTTPException(503, "Worker unavailable")
+    coordinator.enqueue(database_name, rebuild=rebuild)
+    return {"status": "accepted"}
+
+
+@router.post(
+    "/semantic-compilation/reindex", response_model=StatusResponse, status_code=202
+)
+def reindex_source(
+    request: Request, database_name: str | None = None
+) -> dict[str, str]:
+    """Rebuild compatible indexes for one configured source or all idle sources."""
+    return _enqueue(request, database_name, rebuild=True)
+
+
+@router.post(
+    "/semantic-compilation/retry", response_model=StatusResponse, status_code=202
+)
+def retry_source(request: Request, database_name: str) -> dict[str, str]:
+    """Retry a failed stage or refresh a completed source."""
+    return _enqueue(request, database_name, rebuild=False)

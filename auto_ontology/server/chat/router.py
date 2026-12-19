@@ -461,6 +461,11 @@ def _pump(slot: _Slot) -> None:
                 # in `_stream_slot` instead, so there's nothing to buffer.
                 continue
             event = item
+            if session.is_local() and event.get("type") == "error":
+                event = {
+                    "type": "error",
+                    "message": "Agent stream failed. Check the source and model settings.",
+                }
             if event.get("type") == "step":
                 node_name = event.get("node", "")
                 event = {**event, "label": NODE_LABELS.get(node_name, node_name)}
@@ -481,7 +486,8 @@ def _pump(slot: _Slot) -> None:
                     with slot.buffer_lock:
                         slot.buffer.append(charts_event)
     except RuntimeError as exc:
-        logger.exception("Agent stream failed")
+        if not session.is_local():
+            logger.exception("Agent stream failed")
         slot.worker_failed = True
         error_event = {
             "type": "error",
@@ -616,7 +622,8 @@ async def chat_completions(
 
     # Block chat when the semantic layer hasn't been built — no connectors/graph
     # run happens. The chat page gates on the status API; this is the backstop.
-    if not semantic_layer_calculated():
+    coordinator = getattr(http_request.app.state, "coordinator", None)
+    if coordinator is None and not await asyncio.to_thread(semantic_layer_calculated):
         raise HTTPException(status_code=409, detail=_SEMANTIC_MISSING_MSG)
 
     target_db = await asyncio.to_thread(_resolve_chat_target_db, request.target_db)
@@ -636,7 +643,11 @@ async def chat_completions(
         # Never pass the local API key to a warehouse, or start a legacy
         # worker with an unrelated catalog and process environment.
         subject_token = None
-        pool = getattr(http_request.app.state, "chat_pool", None)
+        pool = (
+            await asyncio.to_thread(coordinator.chat, target_db)
+            if coordinator
+            else getattr(http_request.app.state, "chat_pool", None)
+        )
         if pool is None:
             raise HTTPException(503, "The local query worker is unavailable")
     else:

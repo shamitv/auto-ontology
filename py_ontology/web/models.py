@@ -226,7 +226,9 @@ def test_model(body: Change, request: Request) -> Probe:
 @router.put("/configurations/models")
 def save_model(body: Change, request: Request) -> Configuration:
     candidate, _ = _validate(body, request)
-    with _publish:
+    from py_ontology._jobs import changing
+
+    with _publish, changing(request):
         _secrets.save("models", candidate, body.revision)
         if body.role == "embedding":
             runtime.replace_endpoint(ModelEndpoint(**candidate["embedding"]))

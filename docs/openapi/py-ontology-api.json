@@ -19252,6 +19252,73 @@
         }
       }
     },
+    "/api/semantic-compilation/reindex": {
+      "post": {
+        "description": "Rebuild compatible indexes for one configured source or all idle sources.",
+        "operationId": "reindex_source_api_semantic_compilation_reindex_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Database Name"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Reindex Source",
+        "tags": [
+          "semantic-compilation"
+        ],
+        "x-auto-ontology-permissions": {
+          "semanticCompilation": [
+            "manage"
+          ]
+        }
+      }
+    },
     "/api/semantic-compilation/reset": {
       "post": {
         "operationId": "semantic_reset_api_semantic_compilation_reset_post",
@@ -19308,6 +19375,66 @@
           }
         ],
         "summary": "Semantic Reset",
+        "tags": [
+          "semantic-compilation"
+        ],
+        "x-auto-ontology-permissions": {
+          "semanticCompilation": [
+            "manage"
+          ]
+        }
+      }
+    },
+    "/api/semantic-compilation/retry": {
+      "post": {
+        "description": "Retry a failed stage or refresh a completed source.",
+        "operationId": "retry_source_api_semantic_compilation_retry_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": true,
+            "schema": {
+              "title": "Database Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Retry Source",
         "tags": [
           "semantic-compilation"
         ],

@@ -4,7 +4,10 @@
 """Resolve private settings once per worker revision, without modifying os.environ."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from py_ontology._sources import Source
 
 from py_ontology.config import ModelEndpoint, Settings
 from py_ontology import _secrets
@@ -51,11 +54,17 @@ class Models:
 # The service and each spawned worker have private interpreters. Thread
 # pools within one worker must all see the same settings.
 _current = Models()
+_sources: dict[str, "Source"] = {}
 
 
-def install(models: Models) -> None:
-    global _current
+def install(models: Models, sources: tuple["Source", ...] = ()) -> None:
+    global _current, _sources
     _current = models
+    _sources = {source.name: source for source in sources}
+
+
+def source_for(name: str) -> "Source | None":
+    return _sources.get(name)
 
 
 def current() -> Models:

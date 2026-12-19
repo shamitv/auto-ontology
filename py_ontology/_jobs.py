@@ -1,0 +1,413 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""One local scheduler. Only the instance owner may publish worker progress."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timedelta
+from hashlib import sha256
+import json
+import multiprocessing as mp
+from multiprocessing.connection import Connection
+from threading import RLock
+from time import monotonic, time
+from typing import Any
+
+from fastapi import HTTPException, Request
+from sqlalchemy import select
+
+from auto_ontology.dal import connections
+from auto_ontology.dal.application import configurations as config
+from auto_ontology.dal.session import store, write_transaction
+from auto_ontology.infra.feature_flags import is_flag_enabled
+from auto_ontology.ingestion_service.scheduler import IntervalScheduler
+from auto_ontology.vdb import DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION, reindex
+from py_ontology import _runtime, _secrets, _worker
+from py_ontology._pool import ChatPool
+from py_ontology._sources import Source
+from py_ontology.config import Settings
+from py_ontology.web.settings import save
+
+PREFIX = "source_job:"
+REFRESH = timedelta(days=1).total_seconds()
+REQUIRED = {DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION}
+
+
+@dataclass
+class Job:
+    source: Source
+    identity: str
+    stage: str = "ingestion"
+    error: str = ""
+    process: mp.Process | None = None
+    pipe: Connection | None = None
+    started: float = 0
+    completed: float = 0
+    resume: str = "complete"
+
+    def checkpoint(self) -> None:
+        save(
+            PREFIX + self.source.name,
+            json.dumps(
+                dict(
+                    identity=self.identity,
+                    stage=self.stage,
+                    completed=self.completed,
+                    resume=self.resume,
+                )
+            ),
+        )
+
+    def launch(self, spec: _worker.Snapshot) -> None:
+        ctx = mp.get_context("spawn")
+        reader, writer = ctx.Pipe(duplex=False)
+        proc = ctx.Process(
+            target=_worker.run, args=(spec, self.stage, writer), daemon=True
+        )
+        with writer:
+            proc.start()
+        self.process = proc
+        self.pipe = reader
+        self.started = monotonic()
+
+    def stop(self) -> None:
+        if self.process:
+            if self.process.is_alive():
+                self.process.terminate()
+                self.process.join(0.5)
+            if self.process.is_alive():
+                self.process.kill()
+            self.process.join()
+            self.process.close()
+            self.process = None
+        if self.pipe:
+            self.pipe.close()
+            self.pipe = None
+
+    def poll(self) -> None:
+        if not self.pipe or not self.process:
+            return
+        while self.pipe.poll():
+            try:
+                update = self.pipe.recv()
+            except EOFError:
+                break
+            if update == "failed":
+                self.error = self.stage + " failed"
+                self.stop()
+                return
+            if update == "paused":
+                self.stage = "compilation"
+                self.checkpoint()
+                self.stop()
+                return
+            self.stage = update
+            self.started = monotonic()
+            if update == "complete":
+                self.stop()
+                self.stage, self.resume = self.resume, "complete"
+                if self.stage == "complete":
+                    self.completed = time()
+                self.checkpoint()
+                return
+            self.checkpoint()
+        if not self.process.is_alive():
+            self.error = self.stage + " failed"
+            self.stop()
+        elif monotonic() - self.started > (900 if self.stage == "ingestion" else 7200):
+            self.error = self.stage + " timed out"
+            self.stop()
+
+
+class Coordinator(IntervalScheduler):
+    """Drive independent source jobs and a chat pool for the current revision."""
+
+    name = "local sources"
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__(timedelta(seconds=0.4))
+        self._settings = settings
+        self._lock = RLock()
+        self.jobs: dict[str, Job] = {}
+        self.invalid: dict[str, str] = {}
+        self.models = _runtime.Models()
+        self.missing: list[str] = []
+        self.compile_enabled = False
+        self.pool: ChatPool | None = None
+        self._draining: list[ChatPool] = []
+
+    def _sources(self) -> Iterator[Source]:
+        if "sources" in self._settings.managed:
+            for index, url in enumerate(self._settings.sources):
+                try:
+                    yield Source.startup(url)
+                except ValueError:
+                    self.invalid[f"Source {index + 1}"] = "configuration failed"
+            return
+        for row in connections.list_connections():
+            name = row["database"]
+            try:
+                _, data = _secrets.read("source:" + name)
+                yield Source.saved(data)
+            except (ValueError, KeyError, _secrets.LockedSettings):
+                self.invalid[name] = "configuration failed"
+
+    def load(self) -> None:
+        """Read committed settings. Reconcile checkpoints before accepting queries."""
+        self.invalid = {}
+        try:
+            self.models = _runtime.Models.resolve(self._settings)
+            self.missing = self.models.missing
+        except _secrets.LockedSettings:
+            self.models = _runtime.Models()
+            self.missing = ["settings key"]
+        self.compile_enabled = is_flag_enabled("semantic_compilation_enabled")
+        inputs = list(self._sources())
+        if not inputs and not self.invalid:
+            self.missing.append("source")
+        values = {
+            r["key"]: r["value"]
+            for r in store().query_read(select(config.c.key, config.c.value))
+        }
+        jobs = {}
+        seen: dict[str, str] = {}
+        for source in inputs:
+            name = source.name
+            other = seen.setdefault(name.casefold(), name)
+            if other in jobs or other in self.invalid:
+                jobs.pop(other, None)
+                self.invalid[other] = self.invalid[name] = "duplicate source name"
+                continue
+            # Never persist the connection URL, credentials or model keys.
+            identity = sha256(
+                json.dumps(
+                    [
+                        source.url,
+                        source.options,
+                        [
+                            (e.endpoint, e.model) if e else None
+                            for e in (self.models.reasoning, self.models.non_reasoning)
+                        ],
+                    ],
+                    sort_keys=True,
+                ).encode()
+            ).hexdigest()
+            job = jobs[name] = Job(source, identity)
+            record = json.loads(values.get(PREFIX + name, "{}"))
+            if record.get("identity") == identity:
+                job.stage = record["stage"]
+                job.completed = record["completed"]
+                job.resume = record.get("resume", "complete")
+            key = "pending_ingest:" + name
+            if key in values and "sources" not in self._settings.managed:
+                job.stage = "ingestion"
+                job.resume = "complete"
+                with write_transaction():
+                    job.checkpoint()
+                    store().query_write(config.delete().where(config.c.key == key))
+            if job.stage == "complete" and time() - job.completed >= REFRESH:
+                job.stage = "ingestion"
+            if job.stage == "complete" and "pending_semantic_compile" in values:
+                job.stage = "compilation"
+                job.checkpoint()
+            self._check_index(job)
+        if jobs and "pending_semantic_compile" in values:
+            store().query_write(
+                config.delete().where(config.c.key == "pending_semantic_compile")
+            )
+        self.jobs = jobs
+        _runtime.install(self.models, tuple(job.source for job in jobs.values()))
+
+    def _check_index(self, job: Job) -> None:
+        entries = reindex.status({job.source.name})
+        if any(e.state != "ready" for e in entries) and job.stage != "indexing":
+            job.error = "reindex required"
+        elif job.stage == "complete" and not REQUIRED.issubset(
+            {e.collection for e in entries if e.completed}
+        ):
+            job.error = "index incomplete"
+
+    def _clear_pool(self) -> None:
+        if self.pool:
+            self.pool.shutdown()
+            self.pool = None
+        for pool in self._draining:
+            pool.shutdown()
+        self._draining.clear()
+
+    def close(self) -> None:
+        with self._lock:
+            self._clear_pool()
+            for job in self.jobs.values():
+                job.stop()
+            _runtime.install(_runtime.Models())
+
+    @contextmanager
+    def change(self) -> Iterator[None]:
+        # Stop writers *before* reset/delete, outside any SQLite transaction.
+        # A stale process can neither recreate rows nor mark a newer job ready.
+        with self._lock:
+            self.close()
+            try:
+                yield
+            finally:
+                self.load()
+
+    def enqueue(self, database: str | None, *, rebuild: bool) -> None:
+        with self._lock:
+            if database is not None and database not in self.jobs:
+                raise HTTPException(404, "Unknown source")
+            if self.missing:
+                raise HTTPException(409, "Complete setup first")
+            targets = [
+                j for n, j in self.jobs.items() if database is None or database == n
+            ]
+            if not targets or any(j.process for j in targets):
+                raise HTTPException(409, "No idle source selected")
+            if rebuild and any(j.source.name not in reindex.sources() for j in targets):
+                raise HTTPException(409, "Ingest the source first")
+            if self.pool and any(j.source in self.pool.spec.sources for j in targets):
+                self._clear_pool()
+            for job in targets:
+                if rebuild:
+                    # Repairing stale vectors must not bypass a paused or failed stage.
+                    if job.stage != "indexing":
+                        job.resume = job.stage
+                    job.stage = "indexing"
+                elif job.stage == "complete":
+                    job.stage = "ingestion"
+                job.error = ""
+                job.checkpoint()
+
+    async def _run_once(self) -> None:
+        await asyncio.to_thread(self._advance)
+
+    def _advance(self) -> None:
+        with self._lock:
+            if self.missing or self._stop.is_set():
+                return
+            for job in self.jobs.values():
+                if job.process:
+                    job.poll()
+                    if not job.process and not job.error:
+                        self._check_index(job)
+                if (
+                    job.stage == "complete"
+                    and not job.error
+                    and time() - job.completed >= REFRESH
+                ):
+                    job.stage = "ingestion"
+                    job.checkpoint()
+            slots = 2 - sum(j.process is not None for j in self.jobs.values())
+            for job in self.jobs.values():
+                if not slots:
+                    break
+                if job.stage == "complete" or job.error or job.process:
+                    continue
+                if job.stage == "compilation" and not self.compile_enabled:
+                    continue
+                job.launch(
+                    _worker.Snapshot(
+                        self._settings.data_dir, self.models, (job.source,)
+                    )
+                )
+                slots -= 1
+            ready = tuple(
+                j.source
+                for j in self.jobs.values()
+                if j.stage == "complete" and not j.error
+            )
+            self._draining = [p for p in self._draining if p.busy()]
+            if self.pool and self.pool.spec.sources != ready:
+                self.pool.shutdown(drain=True)
+                self._draining.append(self.pool)
+                self.pool = None
+            if ready:
+                if not self.pool:
+                    self.pool = ChatPool(
+                        _worker.Snapshot(self._settings.data_dir, self.models, ready)
+                    )
+                self.pool.poll()
+
+    def _state(self, job: Job) -> str:
+        if job.error:
+            return job.error
+        if job.process:
+            return job.stage
+        if job.stage == "complete":
+            if self.pool and self.pool.failed:
+                return "worker failed"
+            if self.pool and self.pool.available:
+                return (
+                    "ready"
+                    if job.source.name in self.pool.available
+                    else "connection failed"
+                )
+            return "starting chat"
+        if job.stage == "compilation" and not self.compile_enabled:
+            return "paused"
+        return "pending " + job.stage
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            states = self.invalid | {
+                name: self._state(j) for name, j in self.jobs.items()
+            }
+            ready = "ready" in states.values()
+            active = any(j.process for j in self.jobs.values())
+            return dict(
+                sources=states,
+                missing=self.missing,
+                queryable=ready,
+                worker_available=ready,
+                calculated=any(j.stage == "complete" for j in self.jobs.values()),
+                running=active,
+                compilation="paused"
+                if not self.compile_enabled
+                else "running"
+                if active
+                else "compiled"
+                if ready
+                else "pending",
+            )
+
+    def readiness(self) -> dict[str, Any]:
+        status = self.status()
+        if status["queryable"]:
+            return {"ready": True}
+        if status["missing"]:
+            return {"error": "Missing " + ", ".join(status["missing"])}
+        states = status["sources"]
+        detail = ", ".join(f"{name}: {state}" for name, state in states.items())
+        waiting = any(
+            s.startswith("pending")
+            or s in {"ingestion", "compilation", "indexing", "starting chat"}
+            for s in states.values()
+        )
+        return {"waiting" if waiting else "error": detail}
+
+    def chat(self, target: str | None) -> ChatPool:
+        with self._lock:
+            states = self.status()["sources"]
+            if target and states.get(target) != "ready":
+                raise HTTPException(
+                    409, f"{target}: {states.get(target, 'unavailable')}"
+                )
+            if not self.pool or not self.pool.available:
+                raise HTTPException(409, "No source is ready")
+            return self.pool
+
+
+@contextmanager
+def changing(request: Request) -> Iterator[None]:
+    coordinator = getattr(request.app.state, "coordinator", None)
+    if coordinator is None:
+        yield
+    else:
+        with coordinator.change():
+            yield

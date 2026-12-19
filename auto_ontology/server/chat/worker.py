@@ -122,7 +122,11 @@ def _worker_loop(
         return
 
     try:
-        out_q.put((_TAG_READY, None))
+        from auto_ontology.dal.session import is_local
+
+        out_q.put(
+            (_TAG_READY, [c.database_name for c in connectors] if is_local() else None)
+        )
     except Exception:  # noqa: BLE001
         return
 
@@ -250,6 +254,7 @@ class PrewarmedWorker:
         # Set by ``drain_until_ready`` when the subprocess reports an init
         # error or exits before sending READY; ``events()`` raises it.
         self._startup_error: str | None = None
+        self.ready_sources: list[str] = []
         self._proc.start()
 
     def is_alive(self) -> bool:
@@ -319,7 +324,7 @@ class PrewarmedWorker:
                 tag, value = self._out_q.get(timeout=_QUEUE_POLL_S)
             except Empty:
                 if not self._proc.is_alive():
-                    raise RuntimeError("Chat worker stopped") from None
+                    raise RuntimeError(error or "Chat worker stopped") from None
                 yield None
                 continue
             if tag == _TAG_DONE:
@@ -373,6 +378,7 @@ class PrewarmedWorker:
                 else:
                     continue
             if tag == _TAG_READY:
+                self.ready_sources = value or []
                 return True
             if tag == _TAG_ERROR:
                 self._startup_error = str(value)

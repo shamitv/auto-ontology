@@ -10,6 +10,8 @@ import os
 import socket
 import subprocess
 import sys
+from threading import Lock
+from time import monotonic, sleep
 from dataclasses import asdict
 from pathlib import Path
 from types import TracebackType
@@ -19,10 +21,7 @@ from py_ontology.config import ServiceOptions, load_settings
 
 _START_TIMEOUT = 30.0
 _STOP_TIMEOUT = 5.0
-QUERY_UNAVAILABLE = (
-    "Querying is unavailable in this development build. "
-    "Ingestion and chat are not connected yet."
-)
+QUERY_UNAVAILABLE = "Querying is unavailable. Check setup and source status."
 
 
 class BootstrapRequired(RuntimeError):
@@ -41,6 +40,7 @@ class OntologyService:
         self._process: subprocess.Popen[bytes] | None = None
         self._control: socket.socket | None = None
         self._url: str | None = None
+        self._readiness_lock = Lock()
 
     @property
     def url(self) -> str:
@@ -116,9 +116,33 @@ class OntologyService:
             raise
 
     def wait_until_queryable(self, timeout: float | None = None) -> None:
-        """Fail immediately when the installed service cannot run queries."""
-        self._check_running()
-        raise RuntimeError(QUERY_UNAVAILABLE)
+        """Wait for one usable source. Keep private failure details off the public API."""
+        deadline = None if timeout is None else monotonic() + timeout
+        while True:
+            self._check_running()
+            with self._readiness_lock:
+                channel = self._control
+                if channel is None:
+                    raise RuntimeError("Service stopped")
+                try:
+                    channel.sendall(b"?")
+                    with channel.makefile("rb") as reader:
+                        reply = reader.readline()
+                except OSError:
+                    raise RuntimeError("Readiness channel closed") from None
+            if not reply:
+                raise RuntimeError("Service stopped while waiting for readiness")
+            result = json.loads(reply)
+            if result.get("ready"):
+                return
+            if "error" in result:
+                raise RuntimeError("Querying is unavailable. " + result["error"])
+            wait = 0.25
+            if deadline is not None:
+                wait = min(wait, deadline - monotonic())
+                if wait <= 0:
+                    raise TimeoutError("Waiting for " + result["waiting"])
+            sleep(wait)
 
     def wait(self) -> None:
         """Block until stop, treating an unsolicited child exit as a failure."""

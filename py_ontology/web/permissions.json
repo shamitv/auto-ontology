@@ -141,6 +141,8 @@
   "POST /api/rules": "tag:manage",
   "POST /api/search/global-search": "catalog:read",
   "POST /api/search/global-search/count": "catalog:read",
+  "POST /api/semantic-compilation/reindex": "semanticCompilation:manage",
+  "POST /api/semantic-compilation/retry": "semanticCompilation:manage",
   "POST /api/semantic-compilation/reset": "semanticCompilation:manage",
   "POST /api/sql-attributes": "catalog:edit",
   "POST /api/sql-attributes/validate": "catalog:read",
