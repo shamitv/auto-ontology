@@ -28,27 +28,45 @@ _MAX_COLUMNS = 32
 _MAX_CHARS = 12500
 _MAX_ROWS = 20000
 Row = dict[str, Any]
-ProfileCache = dict[tuple[str, str], dict[str, str]]
+
+
+@dataclass
+class _Profile:
+    descriptions: dict[str, str] = field(default_factory=dict)
+    uniform_ones: set[str] = field(default_factory=set)
+    copied_from: dict[str, str] = field(default_factory=dict)
+
+
+ProfileCache = dict[tuple[str, str], _Profile]
 
 
 def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _profiles(connector: SQLDatabase, name: str, columns: list[Row]) -> dict[str, str]:
-    """Aggregate-only diagnostics for numeric fields of a possible detail table.
-
-    Use a bounded subquery. Never make a uniqueness or constancy claim from a
-    prefix. No data values are returned to the caller, only shape and counts.
-    """
-    numeric = [
+def _numeric(columns: list[Row]) -> list[str]:
+    return [
         c["name"]
         for c in columns
         if str(c.get("data_type")).upper()
         in {"INTEGER", "REAL", "FLOAT", "NUMERIC", "DECIMAL", "INT"}
     ][:8]
+
+
+def _profiles(
+    connector: SQLDatabase,
+    name: str,
+    columns: list[Row],
+    approved: list[tuple[str, str, str, list[str]]] | None = None,
+) -> _Profile:
+    """Aggregate-only diagnostics for numeric fields of a possible detail table.
+
+    Use a bounded subquery. Never make a uniqueness or constancy claim from a
+    prefix. No data values are returned to the caller, only shape and counts.
+    """
+    numeric = _numeric(columns)
     if not numeric:
-        return {}
+        return _Profile()
     fields = ["COUNT(*)"]
     for col in numeric:
         q = "p." + _quote(col)
@@ -58,32 +76,62 @@ def _profiles(connector: SQLDatabase, name: str, columns: list[Row]) -> dict[str
             f"MIN({q} = 1)",
             f"MAX({q} != CAST({q} AS INTEGER))",
         ]
-    sql = (
-        f"SELECT {', '.join(fields)} FROM (SELECT * FROM main.{_quote(name)} "
-        f"LIMIT {_MAX_ROWS + 1}) p"
-    )
+
+    def bounded(table: str, names: list[str]) -> str:
+        projection = ", ".join("s." + _quote(n) for n in dict.fromkeys(names))
+        return (
+            f"(SELECT {projection} FROM main.{_quote(table)} s LIMIT {_MAX_ROWS + 1})"
+        )
+
+    comparisons = (approved or [])[:3]
+    ctes = ["p AS " + bounded(name, numeric + [c[0] for c in comparisons])]
+    joins = []
+    matches = []
+    fields.append("(SELECT COUNT(*) FROM p)")
+    for i, (child, parent, key, measures) in enumerate(comparisons):
+        alias = f"r{i}"
+        ctes.append(f"{alias} AS " + bounded(parent, [key, *measures]))
+        joins.append(f"LEFT JOIN {alias} ON p.{_quote(child)} = {alias}.{_quote(key)}")
+        for col in numeric:
+            for measure in measures:
+                fields.append(
+                    f"(SELECT COUNT(*) FROM {alias}) <= {_MAX_ROWS} AND "
+                    f"COUNT(CASE WHEN p.{_quote(col)} = {alias}.{_quote(measure)} THEN 1 END) = COUNT(*)"
+                )
+                matches.append((col, f"{parent}.{measure}"))
+    sql = f"WITH {', '.join(ctes)} SELECT {', '.join(fields)} FROM p {' '.join(joins)}"
     try:
         row = execute_chat_sql(
             connector, sql, kind="SQL review column profile", timeout_s=0.75
         ).iloc[0]
         total = int(row.iat[0])
-        if not 0 < total <= _MAX_ROWS:
-            return {}
-        result = {}
+        # LEFT JOIN preserves all rows. Extra matches would distort every count.
+        if not 0 < total <= _MAX_ROWS or total != row.iat[1 + 4 * len(numeric)]:
+            return _Profile()
+        result = _Profile()
+        varying_repeats = set()
         for i, col in enumerate(numeric):
             count, distinct, ones, fractional = row.iloc[1 + 4 * i : 5 + 4 * i]
+            if 1 < distinct < total:
+                varying_repeats.add(col)
             if count:
                 shape = "fractional values" if fractional else "whole numbers"
                 if ones and count == total:
                     shape = "one on every row"
+                    result.uniform_ones.add(col)
                 elif distinct == total:
                     shape += ", unique per row"
-                result[col] = f"{shape}, {int(distinct)} distinct in {total} rows"
+                result.descriptions[col] = (
+                    f"{shape}, {int(distinct)} distinct in {total} rows"
+                )
+        for i, (col, origin) in enumerate(matches, start=2 + 4 * len(numeric)):
+            if col in varying_repeats and row.iat[i]:
+                result.copied_from.setdefault(col, origin)
         return result
     except Exception:
         # Source drift or a slow diagnostic does not authorize guessing a unit.
         logger.info("Numeric profile unavailable for SQL review")
-        return {}
+        return _Profile()
 
 
 @dataclass
@@ -95,6 +143,8 @@ class RelationshipMap:
     repeating: set[tuple[str, str]] = field(default_factory=set)
     references: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
     measures: dict[tuple[str, str], str] = field(default_factory=dict)
+    uniform_ones: set[tuple[str, str]] = field(default_factory=set)
+    copied_from: dict[tuple[str, str], str] = field(default_factory=dict)
 
     def render(self) -> str:
         return "\n".join(self.tables.values())
@@ -232,6 +282,7 @@ def neighborhood(
     }
     links: dict[str, dict[str, str]] = defaultdict(dict)
     parents: dict[str, set[str]] = defaultdict(set)
+    approved: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
     for r, item in rows:
         a, x, b, y = (
             r[k]
@@ -249,6 +300,8 @@ def neighborhood(
         result.keys.update((source, target_key))
         parents[b].add(y)
         target = f"reference -> {b}.{y}"
+        if item or r.get("is_declared_fk"):
+            approved[a].append((x, b, y))
         if item:
             target += (
                 f" ({item['non_null']} non-null, {item['distinct_values']} distinct)"
@@ -264,6 +317,16 @@ def neighborhood(
         or callable(getattr(connector, "cost_status", None))
         or callable(getattr(connector, "can_run_queries", None))
     )
+
+    def measures(table: str) -> list[Row]:
+        return [
+            c
+            for c in tables[table]["columns"][:_MAX_COLUMNS]
+            if (table, c["name"]) in visible
+            and c["name"] not in links[table]
+            and c["name"] not in parents[table]
+        ]
+
     for n in chosen:
         t = tables.get(n)
         if not t:
@@ -273,21 +336,31 @@ def neighborhood(
             cache[key] = _profiles(
                 connector,
                 n,
+                measures(n),
                 [
-                    c
-                    for c in t["columns"][:_MAX_COLUMNS]
-                    if (n, c["name"]) in visible
-                    and c["name"] not in links[n]
-                    and c["name"] not in parents[n]
+                    (x, b, y, fields)
+                    for x, b, y in approved[n]
+                    if (fields := _numeric(measures(b)))
                 ],
             )
-        line = describe(t, links[n], parents[n], cache.get(key, {}), compact=compact)
+        facts = cache.get(key, _Profile())
+        line = describe(t, links[n], parents[n], facts.descriptions, compact=compact)
         if len(line) <= budget:
             result.tables[n] = line
             for col in t["columns"][:_MAX_COLUMNS]:
                 field_name = col["name"]
-                profile = cache.get(key, {}).get(field_name)
+                profile = facts.descriptions.get(field_name)
                 if profile and (n, field_name) in visible:
+                    pair = (n.lower(), field_name.lower())
+                    if field_name in facts.uniform_ones:
+                        result.uniform_ones.add(pair)
+                    origin = facts.copied_from.get(field_name)
+                    if origin and any(
+                        origin == f"{b}.{c}"
+                        for _, b, _ in approved[n]
+                        for c in _numeric(measures(b))
+                    ):
+                        result.copied_from[pair] = origin
                     result.measures[n.lower(), field_name.lower()] = (
                         f"{profile}. {_description(col)}"
                     )

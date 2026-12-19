@@ -19,14 +19,56 @@ def test_profiles_use_whole_table_without_sending_rows(
     db = SQLiteConnector("""CREATE TABLE "a""b" (v, n, fee, id);
         INSERT INTO "a""b" VALUES (1,1,1.25,20), (1,2,3.25,21), (1,2,0.25,22);""")
     cols = [dict(name=n, data_type="REAL") for n in ("v", "n", "fee", "id")]
-    facts = rc._profiles(db, 'a"b', cols)
+    facts = rc._profiles(db, 'a"b', cols).descriptions
     assert "one on every row" in facts["v"]
     assert "2 distinct" in facts["n"]
     assert "fractional values" in facts["fee"]
     assert "unique per row" in facts["id"]
     assert "3.25" not in str(facts)
     monkeypatch.setattr(rc, "_MAX_ROWS", 2)
-    assert not rc._profiles(db, 'a"b', cols)
+    assert not rc._profiles(db, 'a"b', cols).descriptions
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "none",
+        "duplicate",
+        "missing",
+        "null",
+        "mismatch",
+        "cutoff",
+        "unique",
+        "constant",
+    ],
+)
+def test_parent_matches_require_complete_nonnull_one_to_one_matches(monkeypatch, issue):
+    setup = {
+        "none": "",
+        "duplicate": "INSERT INTO p VALUES (1, 4.25);",
+        "missing": "DELETE FROM p WHERE k=2;",
+        "null": "UPDATE p SET m=NULL WHERE k=2;",
+        "mismatch": "UPDATE p SET m=42 WHERE k=2;",
+        "cutoff": "INSERT INTO p VALUES (3, 5.5), (4, 6.5);",
+        "unique": "DELETE FROM d WHERE rowid=3;",
+        "constant": "UPDATE p SET m=1; UPDATE d SET v=1;",
+    }
+    db = SQLiteConnector(
+        """
+        CREATE TABLE p(k, m);
+        INSERT INTO p VALUES (1, 4.25), (2, 9.5);
+        CREATE TABLE d(x, v);
+        INSERT INTO d VALUES (1, 4.25), (2, 9.5), (1, 4.25);
+    """
+        + setup[issue]
+    )
+    monkeypatch.setattr(rc, "_MAX_ROWS", 3)
+    facts = rc._profiles(
+        db, "d", [dict(name="v", data_type="REAL")], [("x", "p", "k", ["m"])]
+    )
+    assert facts.copied_from == ({"v": "p.m"} if issue == "none" else {})
+    assert "4.25" not in str(facts)
+    assert len(db.executed) == 1
 
 
 def test_association_keys_override_generated_labels(
@@ -163,6 +205,7 @@ def test_explicit_seeds_only_grow_their_component_in_input_order(catalog, monkey
     assert not rc.neighborhood(ctx, db, seeds=["missing"]).tables
     info = rc.neighborhood(ctx, db, seeds=["PRODUCTS", "items", "Products"])
     assert "one on every row" in info.measures["items", "n"]
+    assert info.uniform_ones == {("items", "n")}
     assert list(info.tables) == ["Products", "Items", "Orders"]
     assert info.references == {
         ("items", "a"): ("orders", "id"),
@@ -185,6 +228,40 @@ def test_profile_budget_is_shared_across_retrievals_and_databases(catalog):
             assert ("one on every row" in info.render()) == (database != "four")
     assert list(profiles) == [("one", "Items"), ("two", "Items"), ("three", "Items")]
     assert len(db.executed) == 3
+
+
+def test_copied_field_is_reviewer_only_and_requires_approval(catalog, monkeypatch):
+    ctx, db = catalog
+    db._conn.executescript("""
+        CREATE TABLE Products (Id INTEGER, A INTEGER);
+        INSERT INTO Products VALUES (2,1),(4,2);
+        UPDATE Items SET N=2 WHERE B=4;
+        INSERT INTO Items VALUES (1,2,1);
+    """)
+    before = rc.neighborhood(ctx, db)
+    assert not before.copied_from
+    monkeypatch.setattr(
+        rc.relationship_reviews,
+        "list_reviews",
+        lambda _: [
+            dict(
+                child_id="ItemsB",
+                candidates=[
+                    dict(
+                        status="approved",
+                        attribute_id="Products",
+                        non_null=3,
+                        distinct_values=2,
+                    )
+                ],
+            )
+        ],
+    )
+    info = rc.neighborhood(ctx, db)
+    assert not info.uniform_ones
+    assert info.copied_from == {("items", "n"): "Products.A"}
+    assert "Products.A" not in info.render()
+    assert len(db.executed) == 2
 
 
 def test_retrieval_refreshes_after_an_empty_or_unrelated_result(catalog):
