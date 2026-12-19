@@ -266,3 +266,13 @@ def read(
     finally:
         conn.execute(f"PRAGMA busy_timeout={previous_busy}")
     return result
+
+
+@dataclass(frozen=True)
+class Edge:
+    """Position of the one matched parent for each child in this snapshot."""
+
+    label: str
+    binding: Link
+    parents: list[int | None]
+    population: Record

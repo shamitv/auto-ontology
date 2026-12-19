@@ -123,3 +123,102 @@ def test_disabled_cancelled_and_expired(
         with pytest.raises(InterruptedError):
             _snapshot.read(source, fields, examples=True)
         assert not source._conn.in_transaction
+
+
+def _network(
+    path: Path, reverse: bool = False
+) -> tuple[dict[str, list[str]], list[_snapshot.Link]]:
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+        CREATE TABLE mode(mid,code);
+        CREATE TABLE zone(zid,label);
+        CREATE TABLE probe(pid,label,zid);
+        CREATE TABLE reading(mode_ref,sensor_ref);
+        """)
+        fixtures = {
+            "mode": [(5, "AA"), (9, "degraded")],
+            "zone": [(1, "coast"), (2, "inland")],
+            "probe": [(11, "Alpha", 1), (22, "Zulu", 1), (33, "Bravo", 2)],
+            "reading": [(5, 11)] * 501 + [(5, 22)] * 500 + [(9, 33)],
+        }
+        for table, rows in fixtures.items():
+            db.executemany(
+                f'INSERT INTO "{table}" VALUES ({",".join("?" * len(rows[0]))})',
+                rows[::-1] if reverse else rows,
+            )
+        fields = {
+            name: [r[1] for r in db.execute(f'PRAGMA table_info("{name}")')]
+            for name in fixtures
+        }
+    return fields, [
+        ("reading", "mode_ref", "mode", "mid"),
+        ("reading", "sensor_ref", "probe", "pid"),
+        ("probe", "zid", "zone", "zid"),
+    ]
+
+
+def test_minority_and_direction_across_three_links(tmp_path: Path) -> None:
+    from py_ontology.documentation.evidence import collect
+
+    results = []
+    for reverse in (False, True):
+        path = tmp_path / f"network-{reverse}.sqlite"
+        fields, links = _network(path, reverse)
+        with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+            results.append(collect(db, fields, links, include_examples=True))
+            assert "degraded" not in json.dumps(collect(db, fields, links))
+            unlinked = collect(db, fields, links[1:], include_examples=True)
+            assert "mode.code" not in json.dumps(unlinked["zone"])
+    assert results[0] == results[1]
+    data = results[0]
+    (direct,) = [
+        r for r in data["reading"]["evidence"].values() if r.get("group") == "mode.code"
+    ]
+    assert direct["counts"] == [["AA", 1001], ["degraded", 1]]
+    for hops, name, n, example in [(2, "probe", 2, "Bravo"), (3, "zone", 1, "inland")]:
+        (dist,) = [
+            r for r in data[name]["evidence"].values() if r.get("group") == "mode.code"
+        ]
+        assert dist["path"] == [list(link) for link in links[:hops]]
+        assert dist["linked_examples_for_label"]["degraded"] == [example]
+        assert dict(dist["distinct_records_by_category"]) == {"AA": n, "degraded": 1}
+    assert data["reading"]["evidence"]["T"]["key_pair"]["distinct_pairs"] == 3
+
+
+@pytest.mark.parametrize("invalid", ["orphan", "duplicate", "missing"])
+def test_failed_recheck_never_reaches_context(tmp_path: Path, invalid: str) -> None:
+    from py_ontology.documentation.evidence import collect
+
+    path = tmp_path / "bad.sqlite"
+    fields, links = _network(path)
+    with closing(sqlite3.connect(path)) as db, db:
+        if invalid == "orphan":
+            db.execute("INSERT INTO reading VALUES(4,11)")
+        elif invalid == "duplicate":
+            db.execute("INSERT INTO mode VALUES(5,'critical')")
+        else:
+            fields["mode"].remove("mid")
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        data = collect(db, fields, links[:1], include_examples=True)
+    assert not any(
+        k.startswith(("L", "D", "V", "R")) for r in data.values() for k in r["evidence"]
+    )
+    assert data["reading"]["evidence"]["T"]["omissions"]
+
+
+def test_self_link_and_large_null_key_alignment(tmp_path: Path) -> None:
+    from py_ontology.documentation.evidence import collect
+
+    path = tmp_path / "self.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+        CREATE TABLE node(id,parent);
+        INSERT INTO node VALUES(9007199254740992,NULL),(9007199254740993,9007199254740992),(2,9007199254740993);
+        """)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        data = collect(
+            db, {"node": ["id", "parent"]}, [("node", "parent", "node", "id")]
+        )
+    rel = data["node"]["evidence"]["L0"]
+    assert rel["null_child_keys"] == 1 and rel["referenced_parents"] == 2
+    assert rel["reference"] == "parent" and rel["target"] == "id"
