@@ -71,6 +71,7 @@ def _lookup_role(table: str, incoming: list[str], facts: Row) -> Row | None:
     child = edge["child"]
     if (
         child == table
+        or edge.get("view_link")
         or edge.get("bridge_peer")
         or not edge.get("matched_child_rows")
         or not _binding(table, child)
@@ -185,6 +186,70 @@ def _classified(slot: str, facts: Row, refs: set[str]) -> bool:
     return False
 
 
+def _mixed_children(facts: Row) -> bool:
+    """A child's categories overlap across fully covered parent records."""
+    table = facts["T"]
+    if table.get("coverage") != "full" or not table.get("rows"):
+        return False
+    for key, group in facts.items():
+        if not key.startswith("D") or not group.get("overlapping_groups"):
+            continue
+        path = group.get("path", [])
+        if len(path) != 2 or group.get("distinct_records") != table["rows"]:
+            continue
+        # The two links must start at the same classified record. Do not
+        # transfer the interpretation through a bridge or another ancestor.
+        child, reference, parent, target = path[-1]
+        if parent != table["table"] or path[0][0] != child:
+            continue
+        if any(
+            k.startswith("L")
+            and not edge.get("view_link")
+            and not edge.get("bridge_peer")
+            and (edge["child"], edge["reference"], edge["parent"], edge["target"])
+            == (child, reference, parent, target)
+            for k, edge in facts.items()
+        ):
+            return True
+    return False
+
+
+def reference_guidance(slot: str, facts: Row) -> Row | None:
+    """A generic identifier does not establish how the related party acted."""
+    field = facts[slot]
+    if slot == "T" or field.get("withheld") or not _mixed_children(facts):
+        return None
+    table, name = facts["T"]["table"], field.get("field")
+    links = [
+        (key, edge)
+        for key, edge in facts.items()
+        if key.startswith("L") and (edge["child"], edge["reference"]) == (table, name)
+    ]
+    if len(links) != 1:
+        return None
+    key, edge = links[0]
+    parent = edge["parent"]
+    if (
+        parent == table
+        or edge.get("view_link")
+        or not name
+        or not _binding(parent, name)
+        or edge["target"] != name
+        or not edge.get("matched_child_rows")
+        or not re.fullmatch(rf"{re.escape(parent)}_?(?:id|key)", name, re.I)
+    ):
+        return None
+    return dict(text=f"Identifier of the associated {parent} record.", refs=[key])
+
+
+_CONTEXT = re.compile(
+    r"\b(?:in|within|from|of) (?:the |a |an |this )?(?!(?:the|an?|this) )"
+    r"([\w-]+(?: [\w-]+)?) "
+    r"(?:collection|catalogue?|library|registry|inventory|database|archive)\b",
+    re.I,
+)
+
+
 def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
     if re.search(r'["“”]|(?<!\w)[‘\x27].+?[’\x27](?!\w)', text):
         return "Omit quoted examples and describe the role in plain language"
@@ -201,6 +266,19 @@ def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
         return (
             "Use a single inclusive business term without listing subtypes or examples"
         )
+    # A subtype can also be introduced after the noun, by qualifying
+    # its collection or assigning a more specific role to a linked party.
+    if slot == "T" and (context := _CONTEXT.search(text)) and _mixed_children(facts):
+        table = re.sub(r"([a-z])([A-Z])", r"\1 \2", facts["T"]["table"])
+        if not _mentions(context[1], table.replace("_", " ")):
+            return "Describe the grouping without narrowing its domain. Linked classifications overlap"
+    if hint := reference_guidance(slot, facts):
+        parent = facts[hint["refs"][0]]["parent"]
+        for match in re.finditer(r"\b(?:the|its|an?|this) ([\w-]+)\b", text, re.I):
+            if match[1].lower() in {"associated", "linked", "referenced", "related"}:
+                continue
+            if _mentions(parent, text[match.end() :], at_start=True):
+                return "The identifier supports an association. Omit the unverified specialization of the referenced record"
     # One adjective before a schema noun can turn a heterogeneous population
     # into a single subtype. Check the opening noun phrase, not later mentions
     # of other entities. Preserve compound table names as a whole.

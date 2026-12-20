@@ -465,6 +465,102 @@ def test_mixed_groups_do_not_prove_a_subtype(text: str, reject: bool) -> None:
     assert not grounding.category_problem("T", text, facts, set())
 
 
+def test_mixed_child_roles_do_not_establish_a_domain_or_parent_specialty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "archive.db"
+    fields = {
+        "Folder": ["code", "AgentId"],
+        "Document": ["folder", "kind", "serial"],
+        "Kind": ["code", "name"],
+        "Agent": ["AgentId"],
+    }
+    links = [
+        ("Document", "folder", "Folder", "code"),
+        ("Document", "kind", "Kind", "code"),
+        ("Folder", "AgentId", "Agent", "AgentId"),
+    ]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE Agent(AgentId);
+            INSERT INTO Agent VALUES(1);
+            CREATE TABLE Folder(code,AgentId);
+            INSERT INTO Folder VALUES(1,1),(2,1);
+            CREATE TABLE Kind(code,name);
+            INSERT INTO Kind VALUES(1,'case'),(2,'survey');
+            CREATE TABLE Document(folder,kind,serial);
+            INSERT INTO Document VALUES(1,1,101),(1,2,102),(2,2,103);
+        """)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as source:
+        packet = evidence.collect(source, fields, links, include_examples=True)[
+            "Folder"
+        ]
+    facts = pipeline._model_packet(packet)["evidence"]
+    claims = {
+        "T": "A folder in the legal archive, grouping documents.",
+        "C1": "Identifier linking the folder to its reviewing agent.",
+    }
+    # A generic collection is compatible with heterogeneous documents.
+    assert not grounding.category_problem(
+        "T", "A folder in the archive grouping documents.", facts, set()
+    )
+    assert not grounding.category_problem(
+        "C1", "Identifier of the agent linked to the folder.", facts, set()
+    )
+    for key, text in claims.items():
+        assert grounding.category_problem(key, text, facts, set())
+
+    def ask(data: Row, *, review: bool) -> Row:
+        from py_ontology.documentation.review import Definition, Verdict
+
+        if review:
+            return {
+                key: Verdict(
+                    decision="accept", basis="inferred", refs=[], issue="", text=""
+                )
+                for key in data["slots"]
+            }
+        return {
+            key: Definition(text=claims[key], basis="inferred", refs=[])
+            for key in data["slots"]
+        }
+
+    author = review.Author()
+    monkeypatch.setattr(author, "ask", ask)
+    result = review.describe(
+        author, {"slots": {"T": "", "C1": "AgentId"}, "evidence": facts}
+    )
+    assert author.usage["local_accepted"] == 2
+    assert "document" in result["T"]["text"].lower()
+    assert "legal" not in result["T"]["text"]
+    assert result["C1"]["text"] == "Identifier of the associated Agent record."
+    assert facts[result["C1"]["refs"][-1]]["parent"] == "Agent"
+
+    # Preserve a qualifier explicitly present in the reference. A
+    # partial path or a bridge also falls outside this check.
+    ref = next(
+        v for k, v in facts.items() if k.startswith("L") and v["child"] == "Folder"
+    )
+    ref["view_link"] = True
+    assert grounding.reference_guidance("C1", facts) is None
+    del ref["view_link"]
+    child = next(
+        v for k, v in facts.items() if k.startswith("L") and v["parent"] == "Folder"
+    )
+    for label in ("bridge_peer", "view_link"):
+        child[label] = True
+        assert not grounding.category_problem("T", claims["T"], facts, set())
+        del child[label]
+    ref["reference"] = facts["C1"]["field"] = "ReviewingAgentId"
+    assert not grounding.category_problem("C1", claims["C1"], facts, set())
+    group = next(v for k, v in facts.items() if k.startswith("D"))
+    group["distinct_records"] -= 1
+    assert not grounding.category_problem("T", claims["T"], facts, set())
+    group["distinct_records"] += 1
+    group["overlapping_groups"] = False
+    assert not grounding.category_problem("T", claims["T"], facts, set())
+
+
 def test_shared_measure_does_not_imply_activity() -> None:
     facts = {
         "T": dict(table="Meter"),
@@ -540,6 +636,9 @@ def test_indirect_groups_do_not_classify_a_lookup_population(tmp_path: Path) -> 
     facts = read()
     scope = grounding.context(facts)
     role = scope["lookup_role"]
+    facts[role["link"]]["view_link"] = True
+    assert "lookup_role" not in grounding.context(facts)
+    del facts[role["link"]]["view_link"]
     assert "Station" in role["text"] and "Observation" in role["text"]
     assert "wet" not in str(role) and "dry" not in str(role)
     safe = review.Definition(text=role["text"], basis="inferred", refs=[role["link"]])
