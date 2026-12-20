@@ -156,6 +156,20 @@ def role_links(facts: Row) -> list[str]:
     return [k for k in incoming + outgoing if _named_reference(facts[k])]
 
 
+def _assignment(noun: str, edge: Row) -> str | None:
+    """Offer the named role on a local key, without inferring an action."""
+    name = _noun(edge["reference"])
+    label, _, suffix = name.rpartition(" ")
+    if suffix not in {"id", "key", "identifier"} or not label:
+        return None
+    if label.split()[-1] in {"by", "to", "for", "from", "of", "via", "with"}:
+        return None
+    parent = _record(edge["parent"])
+    if not parent or parent == noun or label in {noun, parent}:
+        return None
+    return f"One {noun} with an assigned {label}."
+
+
 def row_alternative(facts: Row, scope: Row) -> Row | None:
     """Shorten a disputed table draft using only checked direct bindings."""
     if (role := scope.get("lookup_role")) and not facts[role["link"]].get("view_link"):
@@ -163,7 +177,14 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
     root = facts["T"]
     table, rows = root["table"], root.get("rows")
     noun = _record(table)
-    if not noun or not rows or root.get("coverage") != "full" or role_links(facts):
+    if not noun or not rows or root.get("coverage") != "full":
+        return None
+    if named := role_links(facts):
+        # Only the referencing record assigns a role. A name on an
+        # incoming edge does not establish what the target did.
+        if len(named) == 1 and facts[named[0]]["child"] == table:
+            if text := _assignment(noun, facts[named[0]]):
+                return dict(text=text, refs=named)
         return None
     parents = {
         key: _record(edge["parent"])

@@ -321,7 +321,9 @@ def test_named_references_preserve_the_direction_of_both_roles(auditors: Row) ->
         null_child_keys=0,
     )
     assert roles.role_links(auditors) == ["L2"]
-    assert not roles.row_alternative(auditors, {})
+    assert roles.row_alternative(auditors, {}) == dict(
+        text="One auditor with an assigned mentor.", refs=["L2"]
+    )
     for refs in (["L1", "L2"], ["L2"]):
         assert grounding.role_problem(
             "An auditor who schedules inspections and has a mentor.",
@@ -338,6 +340,56 @@ def test_named_references_preserve_the_direction_of_both_roles(auditors: Row) ->
     )
     auditors["L2"]["matched_child_rows"] = 1
     assert not roles.role_links(auditors)
+
+
+@pytest.mark.parametrize("accept", [True, False])
+def test_disputed_outgoing_assignment_gets_a_fresh_binary_review(
+    auditors: Row, monkeypatch: pytest.MonkeyPatch, accept: bool
+) -> None:
+    auditors.pop("L0")
+    auditors["L1"]["reference"] = "AuditorID"
+    auditors["L2"] = dict(
+        child="Auditors",
+        reference="FieldMentorId",
+        parent="Staff",
+        target="StaffId",
+        child_rows=2,
+        matched_child_rows=2,
+        null_child_keys=0,
+    )
+    calls = []
+    author = review.Author()
+    bad = review.Definition(
+        text="An auditor who schedules inspections.", basis="inferred", refs=["L1"]
+    )
+    verdict = review.Verdict(
+        decision="accept", basis="inferred", refs=[], text="", issue=""
+    )
+
+    def ask(data: Row, *, review: bool) -> Row:
+        calls.append(data)
+        if not review:
+            return {"T": bad}
+        if data.get("verify") and not accept:
+            return {"T": verdict.model_copy(update=dict(decision="withhold"))}
+        return {"T": verdict}
+
+    monkeypatch.setattr(author, "ask", ask)
+    item = review.describe(author, dict(slots={"T": "Auditors"}, evidence=auditors))[
+        "T"
+    ]
+    _, first, retry = calls
+    assert first["conflicts"]["T"]
+    assert retry["verify"] and not retry["conflicts"]
+    assert retry["draft"]["T"]["text"] == "One auditor with an assigned field mentor."
+    if accept:
+        assert item["status"] == "reviewed" and item["refs"] == ["T", "L2"]
+    else:
+        assert item["status"] == "withheld" and not item["text"]
+    for label in ("MentoredBy", "ReviewedById", "Staff_Id", "Field<mentor>Id"):
+        auditors["L2"]["reference"] = label
+        hint = roles.row_alternative(auditors, {})
+        assert not hint or "assigned" not in hint["text"]
 
 
 def test_named_role_cannot_assign_work_to_a_third_party(auditors: Row) -> None:
