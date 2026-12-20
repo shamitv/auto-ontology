@@ -143,3 +143,72 @@ def test_budget_is_checked_before_call(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(r.BudgetExceeded):
         r.describe(r.Author(tokens_left=10), PACKET)
     mock.invoke.assert_not_called()
+
+
+def test_explicit_quantity_guides_both_calls_without_assuming_a_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    packet = {
+        "slots": {"C0": "Bytes"},
+        "evidence": {
+            "C0": dict(
+                field="Bytes", coverage="full", rows=30, integral=True, nonnegative=True
+            ),
+            "T": {"table": "Message"},
+        },
+    }
+    mock = client(monkeypatch, answer("Size of this message in bytes."), OK)
+    out = r.describe(r.Author(), packet)["C0"]
+    prompts = [
+        json.loads(call.args[0][-1].content) for call in mock.invoke.call_args_list
+    ]
+    assert prompts[0]["suggestions"] == prompts[1]["suggestions"]
+    assert prompts[0]["suggestions"]["C0"] == dict(
+        text="Size of the data for this message, in bytes.",
+        refs=["C0"],
+        basis="inferred",
+    )
+    assert (
+        out["status"] == "reviewed" and out["text"] == "Size of this message in bytes."
+    )
+    vague = r.Definition(text="Byte count recorded here.", basis="inferred", refs=[])
+    assert "size" in r._problem("C0", vague, packet["evidence"], prompts[0]["scope"])
+    assert not r._problem(
+        "C0",
+        vague.model_copy(update={"basis": "unresolved"}),
+        packet["evidence"],
+        prompts[0]["scope"],
+    )
+
+
+def test_bound_wording_keeps_its_evidence_when_the_author_omits_a_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    packet = {
+        "slots": {"C0": "group_no"},
+        "evidence": {
+            "T": dict(table="Region", coverage="full", rows=16),
+            "C0": dict(
+                field="group_no",
+                coverage="full",
+                rows=16,
+                distinct=16,
+                nulls=0,
+                blanks=0,
+            ),
+            "L1": dict(
+                child="Inspection",
+                reference="group_no",
+                parent="Region",
+                target="group_no",
+                parent_rows=16,
+                parents_without_children=3,
+                null_child_keys=0,
+                matched_child_rows=50,
+            ),
+        },
+    }
+    mock = client(monkeypatch, answer("Identifier of this region record."), OK)
+    item = r.describe(r.Author(), packet)["C0"]
+    assert item["refs"] == ["C0", "L1"]
+    assert mock.invoke.call_count == 2

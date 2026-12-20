@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from auto_ontology.utils.llm_invoke import get_llm_client
 from py_ontology import _runtime
-from py_ontology.documentation import grounding
+from py_ontology.documentation import grounding, quantities, roles
 
 Row = dict[str, Any]
 PROMPT_VERSION = "dictionary-6"
@@ -117,6 +117,13 @@ class Author:
     def ask(self, data: Row, *, review: bool) -> dict[str, Definition]:
         schema = _schema(list(data["slots"]), list(data["evidence"]), review)
         prompt = _REVIEW if review else _AUTHOR
+        if data.get("suggestions"):
+            prompt += """
+Suggestions are short interpretations derived from this slot's evidence.
+Check them independently. Prefer a supported suggestion to guessing a subtype,
+requiring a related record or repeating a name. Preserve its evidence IDs
+when used. For measurements explain the quantity as well as its unit.
+An inferred size need not assert a particular format or storage location."""
         if review and data.get("issues"):
             prompt += """
 The issues refer to a previous attempt. Evaluate the new draft independently.
@@ -190,6 +197,8 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     refs = set(proposal.refs) | {slot}
     if not text or not refs <= facts.keys():
         return "Empty definition or invalid citation"
+    if proposal.basis == "inferred" and (why := quantities.problem(slot, text, facts)):
+        return why
     if (
         slot == "T"
         and (role := scope.get("lookup_role"))
@@ -249,14 +258,33 @@ def _withhold(reason: str) -> Row:
     return dict(text="", status="withheld", basis="unresolved", issue=reason, refs=[])
 
 
+def _suggestions(
+    slots: dict[str, str], facts: Row, scope: Row
+) -> dict[str, Definition]:
+    """Keep only alternatives that pass the same checks as a generated draft."""
+    options = {}
+    for slot in slots:
+        hint = quantities.guidance(slot, facts) or roles.guidance(slot, facts)
+        if hint:
+            proposal = Definition(**hint, basis="inferred")
+            if not _problem(slot, proposal, facts, scope):
+                options[slot] = proposal
+    return options
+
+
 def _batch(
     author: Author, slots: dict[str, str], facts: Row, scope: Row
 ) -> dict[str, Row]:
     """Retry only disputed items. Every corrected draft receives a fresh verdict."""
     out = {}
     disputes = {}
+    options = _suggestions(slots, facts, scope)
     for attempt in range(2):
         data = dict(slots=slots, evidence=facts, scope=scope)
+        if options:
+            data["suggestions"] = {
+                s: value.model_dump() for s, value in options.items()
+            }
         if attempt:
             author.usage["retried_slots"] += len(disputes)
             data["issues"] = disputes
@@ -312,6 +340,10 @@ def _batch(
                 author.usage["changed"] += 1
             text, refs = item.text, item.refs
             if item.basis == "inferred":
+                # Retain the exact proof of a locally derived definition even
+                # if the model omitted an otherwise implicit supporting ID.
+                if s in options and _normalize(text) == _normalize(options[s].text):
+                    refs = [*refs, *options[s].refs]
                 note, support = grounding.observation(s, facts)
                 if note and len(text) + len(note) + 2 <= 500:
                     text = text.rstrip(".") + ". " + note
@@ -327,6 +359,7 @@ def _batch(
         if not disputes:
             break
         slots = {s: slots[s] for s in disputes}
+        options = {s: options[s] for s in slots if s in options}
     return out
 
 
