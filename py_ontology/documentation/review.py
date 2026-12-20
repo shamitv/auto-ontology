@@ -147,6 +147,11 @@ definitions independent."""
             or self.calls_left <= 0
             or self.tokens_left < volume + MAX_OUTPUT
         ):
+            if data.get("suggestions") and self.calls_left > 0:
+                # Optional wording must not crowd out the evidence or verdict.
+                # Recheck the smaller request before spending a call.
+                required = {k: v for k, v in data.items() if k != "suggestions"}
+                return self.ask(required, review=review)
             raise BudgetExceeded
         model = get_llm_client(max_tokens=MAX_OUTPUT)
         self.calls_left -= 1

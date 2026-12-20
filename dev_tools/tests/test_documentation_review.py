@@ -146,6 +146,33 @@ def test_budget_is_checked_before_call(monkeypatch: pytest.MonkeyPatch) -> None:
     mock.invoke.assert_not_called()
 
 
+@pytest.mark.parametrize("review", [False, True])
+def test_optional_wording_cannot_displace_required_evidence(
+    monkeypatch: pytest.MonkeyPatch, review: bool
+) -> None:
+    data = dict(PACKET, issues={"C0": "Omit calculations"})
+    if review:
+        data.update(draft=json.loads(GOOD.content), conflicts={})
+    response = OK if review else GOOD
+    reference = client(monkeypatch, response)
+    r.Author().ask(data, review=review)
+    baseline = reference.invoke.call_args.args[0]
+    hint = {"C0": dict(text="Identifier.", refs=[], basis="inferred")}
+    # Leave room only for the original request, without optional guidance.
+    limit = sum(len(m.content.encode()) for m in baseline)
+    monkeypatch.setattr(r, "MAX_INPUT_BYTES", limit)
+    mock = client(monkeypatch, response)
+    author = r.Author(calls_left=1)
+    author.ask(dict(data, suggestions=hint), review=review)
+    mock.invoke.assert_called_once()
+    assert mock.invoke.call_args.args[0] == baseline
+    assert author.calls_left == 0
+    monkeypatch.setattr(r, "MAX_INPUT_BYTES", limit - 1)
+    with pytest.raises(r.BudgetExceeded):
+        r.Author().ask(dict(data, suggestions=hint), review=review)
+    mock.invoke.assert_called_once()
+
+
 def test_explicit_quantity_guides_both_calls_without_assuming_a_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
