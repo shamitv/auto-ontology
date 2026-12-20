@@ -11,7 +11,14 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
-**[Delivery recipient results](recipient-role/results.md).**
+**[Billing postal results](postal-role/results.md).**
+Both wheels passed the three fresh Qwen billing checks. In controlled
+replays the [revised correction path](postal-role/investigation.md)
+resolved all seven earlier misses and preserved 77 clear billing and
+shipping descriptions. The revised wheel had complete base coverage
+and passed 69/69 reviewed definition checks on each database.
+
+**[Earlier delivery recipient results](recipient-role/results.md).**
 Qwen identified the recipient and both projections in all three fresh
 Northwind comparisons on both wheels. [Controlled replays](recipient-role/investigation.md)
 confirmed that the final wheel blocks the earlier ambiguous wording.
