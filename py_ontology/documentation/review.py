@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from auto_ontology.utils.llm_invoke import get_llm_client
 from py_ontology import _runtime
 from py_ontology.documentation import (
+    concept_review,
     grounding,
     measures,
     quantities,
@@ -26,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-7"
+PROMPT_VERSION = "dictionary-8"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -128,8 +129,8 @@ class Author:
     def ask(self, data: Row, *, review: bool) -> dict[str, Definition]:
         schema = _schema(list(data["slots"]), list(data["evidence"]), review)
         prompt = _REVIEW if review else _AUTHOR
-        if "view" in data:
-            prompt = view_review.PROMPT
+        if "view" in data or "concepts" in data:
+            prompt = concept_review.PROMPT if "concepts" in data else view_review.PROMPT
             schema["properties"] = {s: {"type": "boolean"} for s in data["slots"]}
         if data.get("suggestions"):
             prompt += """
@@ -200,7 +201,13 @@ definitions independent."""
         tokens = usage.get("total_tokens") or volume + MAX_OUTPUT
         self.usage["reserved_tokens"] += tokens
         self.tokens_left -= tokens
-        stage = "view" if "view" in data else ("review" if review else "author")
+        stage = (
+            "concept"
+            if "concepts" in data
+            else "view"
+            if "view" in data
+            else ("review" if review else "author")
+        )
         self.usage[stage + "_input_tokens"] += usage.get("input_tokens", 0)
         self.usage[stage + "_output_tokens"] += usage.get("output_tokens", 0)
         if not isinstance(result.content, str):
@@ -208,9 +215,9 @@ definitions independent."""
         obj = json.loads(result.content, object_pairs_hook=_unique)
         if not isinstance(obj, dict) or obj.keys() != data["slots"].keys():
             raise ValueError("Missing or unknown binding")
-        if "view" in data:
+        if "view" in data or "concepts" in data:
             if any(type(v) is not bool for v in obj.values()):
-                raise ValueError("Invalid view decision")
+                raise ValueError("Invalid review decision")
             return {
                 s: Verdict(
                     text="",

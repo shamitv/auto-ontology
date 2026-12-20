@@ -1008,3 +1008,29 @@ def import_provenance(
                 index_elements=[other.c.database_id], set_={"entries": entries}
             )
         )
+
+
+def record_concept_check(
+    run_id: str, table_id: str, key: str, votes: list[bool], usage: Row
+) -> None:
+    """Commit review costs and votes together, bound to one immutable batch."""
+    with write_transaction():
+        run, _ = _live(run_id)
+        where = (_batches.c.run_id == run_id) & (_batches.c.table_id == table_id)
+        rows = store().query_read(
+            select(_batches.c.evidence, _batches.c.usage).where(where)
+        )
+        if run["status"] != "running" or not rows:
+            raise Conflict("The documentation run changed.")
+        batch = rows[0]
+        evidence = batch["evidence"]
+        checks = evidence.setdefault("_concept_checks", {})
+        if key in checks:
+            return
+        checks[key] = votes
+        costs = batch["usage"]
+        for role, amount in usage.items():
+            costs[role] = costs.get(role, 0) + amount
+        store().query_write(
+            _batches.update().where(where).values(evidence=evidence, usage=costs)
+        )

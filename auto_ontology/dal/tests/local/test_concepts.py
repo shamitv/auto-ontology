@@ -5,6 +5,8 @@
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch, Mock
+from py_ontology.documentation.review import Author
 
 import pytest
 
@@ -70,8 +72,18 @@ def _generate(text: str = "A record of a scheduled event.") -> None:
             },
             rules=[],
         )
-    generate("example", run["id"])
-    generate("example", run["id"])
+    author = Author()
+
+    def review(packet: dict, *, review: bool):
+        assert review and packet["concepts"] and "private" not in str(packet)
+        author.usage["reviews"] += 1
+        return {k: Mock(decision="accept") for k in packet["slots"]}
+
+    with patch.object(author, "ask", side_effect=review) as ask:
+        generate("example", run["id"], author)
+        generate("example", run["id"], author)
+        assert ask.call_count == 1
+        assert docs.read("example")["run"]["usage"]["reviews"] == 1
     docs.finish(run["id"])
 
 

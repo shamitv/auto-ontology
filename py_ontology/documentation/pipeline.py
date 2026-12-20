@@ -148,7 +148,7 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
             rules=rules,
             usage=usage,
         )
-    generate_concepts(connector.database_name, run["id"])
+    generate_concepts(connector.database_name, run["id"], author)
     if author.usage["budget_gaps"] or previous.get("budget_gaps"):
         return "model_budget"
     return "withheld_definitions" if gaps or run["usage"].get("withheld") else None

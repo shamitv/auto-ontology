@@ -13,10 +13,13 @@ from __future__ import annotations
 from collections import defaultdict
 import re
 from time import monotonic
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from auto_ontology.dal import concepts, documentation as docs
 from py_ontology.documentation.provider import Scope
+
+if TYPE_CHECKING:
+    from .review import Author
 
 Row = dict[str, Any]
 
@@ -215,7 +218,9 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
     return result
 
 
-def generate(database_name: str, run_id: str) -> None:
+def generate(database_name: str, run_id: str, author: Author) -> None:
+    from .concept_review import verify
+
     started = monotonic()
     value = docs.read(database_name)
     if (
@@ -225,8 +230,10 @@ def generate(database_name: str, run_id: str) -> None:
     ):
         raise docs.Conflict("The documentation run changed.")
     scope = docs.catalog(database_name)
+    drafts = candidates(scope, value["tables"])
+    verify(author, run_id, drafts, value["tables"])
     concepts.checkpoint(
         run_id,
-        candidates(scope, value["tables"]),
+        drafts,
         round(1000 * (monotonic() - started)),
     )
