@@ -181,6 +181,11 @@ def _check_view_lineage() -> None:
     view = analyze(objects, {"v": sql})["v"]
     assert view.facts["status"] == "resolved" and view.facts["grain"] == "group"
     assert view.field("total")["origins"] == [objects["a"].reference("amount")]
+    union = analyze(
+        objects, {"v": sql + " UNION ALL SELECT site, amount FROM reading"}
+    )["v"]
+    assert union.facts["status"] == "resolved"
+    assert union.field("total")["operation"].startswith("union")
     hidden = analyze({"v": objects["v"]}, {"v": sql})["v"]
     assert (
         hidden.facts["status"] == "unresolved" and not hidden.field("total")["origins"]
