@@ -58,12 +58,48 @@ def test_sibling_labels_survive_wide_schema_without_values(
     hint = addresses.guidance("C0", batch)
     assert hint and not addresses.problem("C0", hint["text"], batch)
     assert not addresses.problem("C0", "Province where the site is located.", batch)
-    assert addresses.problem("C0", "Province of the plot.", batch)
-    assert addresses.problem("C0", "Province code in the site address.", batch)
+    assert "geographic" in addresses.problem("C0", "Province of this site.", batch)
+    for text in (
+        "Province code in the site address.",
+        "State or province code of the site address.",
+        "Abbreviation for the state or province of the site address.",
+        "Province code in the site address, sometimes missing.",
+    ):
+        assert "format" in addresses.problem("C0", text, batch)
+    for text in (
+        "Province name or code of the site address.",
+        "Province of the site address as an abbreviation or a full name.",
+    ):
+        assert not addresses.problem("C0", text, batch)
     assert not addresses.problem("C0", "State or province of the site address.", batch)
     assert "no value" in grounding.observation("C0", batch)[0]
     assert addresses.guidance("T", batch) is None
     assert not addresses.problem("T", "A plot in the survey.", batch)
+
+
+def test_qualified_address_roles_cannot_be_exchanged() -> None:
+    names = [
+        prefix + field
+        for prefix in ("Bill", "Ship")
+        for field in ("District", "City", "Country", "PostalCode")
+    ]
+    facts = dict(T=dict(coverage="full"))
+    for index in (0, 4):
+        facts[f"C{index}"] = dict(
+            field=names[index],
+            coverage="full",
+            rows=10,
+            text_shapes={"long string": 10},
+        )
+    table = Table(dict(slots={f"C{i}": n for i, n in enumerate(names)}, evidence=facts))
+    addresses.annotate({"plot": table}, _scope(names))
+    for slot, other, qualifier in (("C0", "C4", "billing"), ("C4", "C0", "shipping")):
+        hint = addresses.guidance(slot, facts)
+        assert hint
+        for text in (hint["text"], f"District of the {qualifier} address."):
+            assert not addresses.problem(slot, text, facts)
+            assert "qualifier" in addresses.problem(other, text, facts)
+        assert "qualifier" in addresses.problem(slot, "District of the address.", facts)
 
 
 @pytest.mark.parametrize("decision", ["accept", "withhold"])

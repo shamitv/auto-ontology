@@ -16,6 +16,11 @@ _COMPANIONS = (
     {"country", "country code"},
     {"address", "street address", "postal code", "postcode", "zip code"},
 )
+_SHORT_FORM = r"(?:codes?|abbreviations?)"
+_FORMAT_ALTERNATIVES = re.compile(
+    rf"\b(?:{_SHORT_FORM} or (?:a )?(?:full )?names?|"
+    rf"(?:full )?names? or (?:an? )?{_SHORT_FORM})\b"
+)
 
 
 def _label(name: str) -> str:
@@ -87,7 +92,11 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
 
 def guidance(slot: str, facts: Record) -> Record | None:
     if slot.startswith("C") and facts[slot].get("address_role"):
-        return dict(text="Geographic subdivision of the recorded address.", refs=[])
+        prefix, _, _ = _label(facts[slot]["field"]).rpartition(" ")
+        return dict(
+            text=f"Geographic subdivision of the {prefix or 'recorded'} address.",
+            refs=[],
+        )
     return None
 
 
@@ -95,17 +104,23 @@ def problem(slot: str, text: str, facts: Record) -> str:
     """A mix of spelling formats limits format claims, not the address role."""
     if not facts[slot].get("address_role"):
         return ""
-    words = set(re.findall(r"[a-z]+", text.casefold()))
+    prose = " ".join(re.findall(r"[a-z]+", text.casefold()))
+    words = set(prose.split())
     profile = facts[slot]
-    # A short uppercase string need not be a code. Do not prescribe a
-    # single representation when observed shapes differ.
-    if (
-        (profile.get("mixed_text_shapes") or len(profile.get("text_shapes", {})) > 1)
-        and words & {"code", "codes", "abbreviation", "abbreviations"}
-        and not words & {"or", "may", "sometimes", "some", "varies"}
+    prefix, _, label = _label(profile["field"]).rpartition(" ")
+    # Preserve the address qualifier even when its siblings are in another
+    # batch. Allow the last verb to be spelled out (e.g. bill -> billing).
+    if prefix and not re.search(
+        rf"\b{re.escape(prefix)}(?:{prefix[-1]}?ing)?\b", prose
     ):
+        return "Keep the address qualifier from the field and its companions"
+    # A short uppercase string need not be a code. Do not prescribe a
+    # single representation when observed shapes differ. An alternative
+    # between subdivisions does not express a choice between formats.
+    if (
+        profile.get("mixed_text_shapes") or len(profile.get("text_shapes", {})) > 1
+    ) and re.search(rf"\b{_SHORT_FORM}\b", _FORMAT_ALTERNATIVES.sub("", prose)):
         return "Describe the geographic subdivision without claiming a uniform format"
-    label = _label(profile["field"]).split()[-1]
     subdivisions = words & _SUBDIVISIONS
     if not (
         (subdivisions or words & {"subdivision", "division", "area"})
