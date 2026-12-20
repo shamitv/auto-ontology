@@ -118,3 +118,29 @@ yes-or-no decision. Qwen verified it six times. Only the final votes in
 this diagnostic were live model calls. The [automated tests](../../../../dev_tools/tests/test_documentation_addresses.py)
 also exercise an incorrect reviewer rewrite, a negative final vote,
 insufficient evidence and a geographic subdivision in the same address.
+
+## The adjacent address failure in the intermediate wheel
+
+We ran one fresh pair against intermediate build `1ff13df0`. Chinook
+passed 23/23 reviewed definition checks. Northwind passed 22/23 and
+102/102 view field descriptions. The recipient and both projections
+were clear, but `Orders.ShipAddress` was withheld. Its last proposed
+wording still added an address subtype absent from the restricted
+identifier. We stopped that build after this pair and retained the
+outcome here. It is separate from the three final comparisons.
+
+The original [restricted-field retry](../../../../py_ontology/documentation/roles.py)
+could simplify an unqualified address, but it had no equivalent for a
+qualified destination. After a dispute the model could again supply
+an unsupported subtype. The final package gives a restricted address
+in an eligible recipient group the matching field names as context.
+If its first review fails, a local alternative preserves the delivery
+role without specifying an address subtype. It still requires a fresh
+verdict. A postal code, address from another group or field with no
+matching recipient evidence does not receive this alternative.
+
+We reran the six recipient replays on the final package with the same
+outcome. Three further tests injected an unsupported residential, home
+or street address and an accepting reviewer. All three failed the
+local check. Qwen verified “Delivery address for this order.” on each
+new vote. None of these tests required reading a restricted value.
