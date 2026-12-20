@@ -94,7 +94,9 @@ def _draft(slot: str, fact: Record, role: str = "") -> str:
         return fact["view"]["row"]
     info = fact["lineage"]
     expression = info["expression"]
-    if info["operation"] == "projection":
+    if info.get("group_key"):
+        description = f"Value of {expression} used to group the source records."
+    elif info["operation"] == "projection":
         description = (
             f"{role} (from {expression})."
             if role

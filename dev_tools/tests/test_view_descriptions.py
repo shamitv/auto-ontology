@@ -293,3 +293,29 @@ def test_key_join_does_not_guarantee_uniqueness_under_sqlite_coercion(
         "Type coercion" in prompt.content and "at most one result" not in prompt.content
     )
     assert '"key_join_source":"files"' in content.content
+
+
+def test_source_row_wording_stops_at_a_change_in_grain(tmp_path: Path) -> None:
+    from py_ontology.documentation import view_review
+
+    tables = observe(
+        tmp_path / "stages.db",
+        """
+        CREATE TABLE event(batch INTEGER, weight REAL);
+        CREATE VIEW batches AS SELECT batch, sum(weight) AS total FROM event GROUP BY batch;
+        CREATE VIEW codes AS SELECT DISTINCT batch FROM event;
+        CREATE VIEW report AS SELECT batch AS batch_number FROM batches;
+        CREATE VIEW nested AS WITH c AS (SELECT DISTINCT batch FROM event)
+          SELECT batch FROM c;
+    """,
+    )
+    wording = "Identifier of the batch this individual event belongs to."
+    for name in ("batches", "codes", "report", "nested"):
+        facts = tables[name]
+        field = facts["C0"]
+        (origin,) = field["lineage"]["origins"]
+        assert origin["column"] == "batch" and origin["table"] == "event"
+        assert not view_review.projection_roles(
+            facts, {origin["column_id"]: (origin, wording)}
+        )
+    assert "used to group" in view_review._draft("C0", tables["batches"]["C0"])

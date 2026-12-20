@@ -495,6 +495,14 @@ def _project(
             for k in sources[anchor].keys
             if set(k) <= fields.keys()
         )
+    if grain in ("group", "aggregate", "distinct"):
+        # An unchanged SQL value need not have the same row context.
+        # Do not carry source-row prose past a grain change, including
+        # through a later view or CTE projecting the grouping key.
+        for output in outputs.values():
+            output.pop("direct", None)
+            if output["operation"] == "projection" and output["expression"] in group:
+                output["group_key"] = True
     if grain in ("group", "aggregate"):
         computed = [
             o["expression"]
