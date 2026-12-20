@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Address context must stay local to one scoped address family."""
+
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+import sqlite3
+
+import pytest
+
+from auto_ontology.connectors.sqlite import SQLiteDatabase
+from py_ontology.documentation import addresses, evidence, grounding, provider, review
+from py_ontology.documentation._snapshot import Table
+
+
+def _scope(fields: list[str], **extra: object) -> provider.Scope:
+    relation = dict(
+        id="plot", name="Plots", columns=[dict(id=f, name=f) for f in fields], **extra
+    )
+    return provider.Scope.from_catalog(
+        dict(
+            database_name="survey", fingerprint="revision", tables=[relation], links=[]
+        )
+    )
+
+
+@pytest.mark.parametrize("examples", [False, True])
+def test_sibling_labels_survive_wide_schema_without_values(
+    tmp_path: Path, examples: bool
+) -> None:
+    path = tmp_path / "survey.sqlite"
+    fillers = [f"label{i}" for i in range(review.MAX_FIELDS)]
+    siblings = ["site_city", "site_country", "site_address"]
+    fields = ["site_province", *fillers, *siblings]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE Plots (" + ", ".join(f + " TEXT" for f in fields) + ")"
+        )
+        db.executemany(
+            "INSERT INTO Plots(site_province,site_city,site_country,site_address) VALUES(?,?,?,?)",
+            [
+                (v, "secret locality", "secret country", "secret address")
+                for v in ["AB", "Long name", None] * 12
+            ],
+        )
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        packet = evidence.for_scope(
+            provider.SQLiteProvider(db), _scope(fields), include_examples=examples
+        )["plot"]
+    field = packet["evidence"]["C0"]
+    assert field["address_role"] == dict(
+        role="geographic subdivision", companions=siblings
+    )
+    assert len(field["text_shapes"]) == 2 and field["nulls"] == 12
+    batch = {"T": packet["evidence"]["T"], "C0": field}
+    hint = addresses.guidance("C0", batch)
+    assert hint and not addresses.problem("C0", hint["text"], batch)
+    assert not addresses.problem("C0", "Province where the site is located.", batch)
+    assert addresses.problem("C0", "Province of the plot.", batch)
+    assert addresses.problem("C0", "Province code in the site address.", batch)
+    assert not addresses.problem("C0", "State or province of the site address.", batch)
+    assert "no value" in grounding.observation("C0", batch)[0]
+    assert addresses.guidance("T", batch) is None
+    assert not addresses.problem("T", "A plot in the survey.", batch)
+
+
+def test_foreign_key_role_precedes_address_inference(tmp_path: Path) -> None:
+    path = tmp_path / "survey.sqlite"
+    fields = ["site", "district", "town", "country", "postal_code"]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE Plots(site TEXT PRIMARY KEY, district TEXT REFERENCES Plots(site),
+                               town TEXT, country TEXT, postal_code TEXT);
+            INSERT INTO Plots VALUES ('west', 'west', 'a', 'b', 'c'),
+                                     ('east', 'west', 'd', 'e', 'f');
+        """)
+    link = ("Plots", "district", "Plots", "site")
+    scope = replace(_scope(fields), links=(link,), declared=frozenset([link]))
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        facts = evidence.for_scope(
+            provider.SQLiteProvider(db), scope, include_examples=True
+        )["plot"]["evidence"]
+    assert facts["L0"]["matched_child_rows"] == 2
+    assert not addresses.guidance("C1", facts)
+    assert not addresses.problem("C1", "Area code for the operations group.", facts)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        ["region", "city", "country", "postalCode"],
+        ["DepotDistrict", "DepotTown", "DepotCountry", "DepotAddress"],
+    ],
+)
+def test_ambiguous_or_unverified_subdivisions_are_left_open(fields: list[str]) -> None:
+    def check(
+        names: list[str], *, keys=(), kind="table", failed=False, **overrides: object
+    ) -> bool:
+        profile = dict(
+            field=names[0],
+            coverage="full",
+            rows=10,
+            text_shapes={"short uppercase string": 10},
+        )
+        profile.update(overrides)
+        facts = dict(T=dict(coverage="full", failed_checks=failed), C0=profile)
+        table = Table(
+            dict(slots={f"C{i}": n for i, n in enumerate(names)}, evidence=facts)
+        )
+        addresses.annotate(
+            {"plot": table}, _scope(names, pk=list(keys), table_type=kind)
+        )
+        return bool(addresses.guidance("C0", facts))
+
+    assert check(fields)
+    assert not check(fields[:-1])
+    assert not check(["SalesRegion", *fields[1:]])
+    assert not check([fields[0] + "Id", *fields[1:]])
+    assert not check([*fields, "state" if fields[0] == "region" else "DepotState"])
+    assert not check(fields, keys=[fields[0]])
+    assert not check(fields, failed=True)
+    assert not check(fields, kind="view")
+    assert not check(fields, coverage="sample")
+    assert not check(fields, withheld="restricted field")
+    assert not check(fields, mixed_storage=True)
+    assert not check(fields, nulls=10)
+    assert not check(fields, measure={"role": "count"})
