@@ -1,0 +1,220 @@
+run,role,stage,source,status,score,reason,wording,links_expected,links_proposed,links_correct,links_false,links_missing,links_unverified,links_inferred,links_unresolved,links_related,links_derived,links_peer,drafts,reviewed,unresolved,invalid_anchors,unsupported_merges,stale,stale_approvals,reference_paths,roles,role_passes,roles_missing,role_paths_required,role_paths_verified,run_status
+chinook-before1,field decisions,field workflow,"PlaylistTrack, InvoiceLine.Quantity, Customer.City, Employee.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,catalog item,pending,Track,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,invoiced line,pending,InvoiceLine,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,playlist membership,pending,PlaylistTrack,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,supervision,pending,Employee.ReportsTo,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,catalog price,pending,Track.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,billed price,pending,InvoiceLine.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,all paths,pending,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,approve,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,reject,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,edit,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,restore,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,viewer readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,unchanged fields,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before1,native readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,field decisions,field workflow,"PlaylistTrack, InvoiceLine.Quantity, Customer.City, Employee.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,catalog item,pending,Track,reviewed,1,Catalog track classified by genre and media type without restricting format,independently rated,3,3,3,0,0,0,0,0,3,0,3,,,,0,0,,,AlbumId → Album.AlbumId | GenreId → Genre.GenreId | MediaTypeId → MediaType.MediaTypeId,,,,,,partial
+chinook-after1,invoiced line,pending,InvoiceLine,reviewed,1,"One invoice line identifies the purchased track, unit price and quantity",independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,InvoiceId → Invoice.InvoiceId | TrackId → Track.TrackId,,,,,,partial
+chinook-after1,playlist membership,pending,PlaylistTrack,reviewed,1,One membership connects the track to its playlist,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,PlaylistId → Playlist.PlaylistId | TrackId → Track.TrackId,,,,,,partial
+chinook-after1,supervision,pending,Employee.ReportsTo,reviewed,1,Reports to another employee where a manager is recorded,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ReportsTo → Employee.EmployeeId,,,,,,partial
+chinook-after1,catalog price,pending,Track.UnitPrice,reviewed,1,Track price is distinct from the observed match on invoices,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+chinook-after1,billed price,pending,InvoiceLine.UnitPrice,reviewed,1,Invoice unit price is distinct from the observed match to the catalog,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+chinook-after1,all paths,pending,"DDL, view SQL and compiled catalog",verified,,Every proposed path has a valid source and direction,,22,22,22,0,0,0,0,0,22,0,22,37,36,1,0,0,0,0,,6,6,0,8,8,partial
+chinook-after1,unresolved draft,diagnostic,Artist,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,approve,concept workflow,InvoiceLine,verified,1,Original reviewed definition and paths retained in an approved revision,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,reject,concept workflow,Track.MediaTypeId,verified,1,A different linked proposal was rejected and has no publication,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,edit,concept workflow,InvoiceLine,verified,1,The owner edit changed the wording and retained the paths,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,restore,concept workflow,InvoiceLine,verified,1,The original approval is current again,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,viewer readback,concept workflow,InvoiceLine,verified,1,"Exactly the restored publication is visible. No history, private notes, hidden concept IDs or drafts",,,,,,,,,,,,,,,,,,4,0,,,,,,,partial
+chinook-after1,unchanged fields,concept workflow,InvoiceLine,verified,1,Harness verified identical model exports across concept actions. Independent physical readback agrees,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,native readback,concept workflow,InvoiceLine,verified,1,No initial claims. The native export contains only the restored approved entry and its typed links,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after1,dependent drafts,diagnostic,"InvoiceLine.Quantity, PlaylistTrack, PlaylistTrack.PlaylistId, PlaylistTrack.TrackId",stale,,Owner field decisions invalidated dependent drafts. Stale publication count reported in viewer readback,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,field decisions,field workflow,"EmployeeTerritories, Order Details.Quantity, Customers.City, Employees.Title",failed,0,EmployeeTerritories unavailable. EmployeeTerritories unexpected decision. Viewer output differs from approvals,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,product price,pending,Products.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,line price,pending,Order Details.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,fractional discount,pending,Order Details.Discount,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,extended amount,pending,Order Details Extended.ExtendedPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,subtotal,pending,Order Subtotals.Subtotal,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,carrier,pending,Orders.ShipVia,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,territory assignment,pending,EmployeeTerritories,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,supervision,pending,Employees.ReportsTo,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,all paths,pending,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,approve,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,reject,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,edit,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,restore,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,viewer readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,unchanged fields,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before1,native readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,field decisions,field workflow,"EmployeeTerritories, Order Details.Quantity, Customers.City, Employees.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,product price,pending,Products.UnitPrice,reviewed,1,The price is on the product record.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after1,line price,pending,Order Details.UnitPrice,reviewed,1,Line price and unknown currency are distinguished.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after1,fractional discount,pending,Order Details.Discount,reviewed,1,The fraction is grounded in the view calculation.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after1,extended amount,pending,Order Details Extended.ExtendedPrice,reviewed,1,"The expression uses the line quantity, unit price and fractional reduction.",independently rated,3,3,3,0,0,0,0,0,0,3,3,,,,0,0,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after1,subtotal,pending,Order Subtotals.Subtotal,reviewed,1,The expression sums the discounted amount at order grain.,independently rated,3,3,3,0,0,0,0,0,0,3,3,,,,0,0,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after1,carrier,pending,Orders.ShipVia,reviewed,1,The order references the shipper.,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ShipVia → Shippers.ShipperID,,,,,,partial
+northwind-after1,territory assignment,pending,EmployeeTerritories,reviewed,1,The association identifies both parties.,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,EmployeeID → Employees.EmployeeID | TerritoryID → Territories.TerritoryID,,,,,,partial
+northwind-after1,supervision,pending,Employees.ReportsTo,reviewed,1,Employee reporting line with missing references allowed,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ReportsTo → Employees.EmployeeID,,,,,,partial
+northwind-after1,all paths,pending,"DDL, view SQL and compiled catalog",verified,,Every proposed path has a valid source and direction,,128,142,142,0,0,0,14,7,40,102,142,107,102,5,0,0,0,0,,8,8,0,10,10,partial
+northwind-after1,unresolved draft,diagnostic,Customers.CustomerID,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,unresolved draft,diagnostic,Orders,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,CustomerID → Customers.CustomerID | EmployeeID → Employees.EmployeeID | ShipVia → Shippers.ShipperID,,,,,,partial
+northwind-after1,unresolved draft,diagnostic,Products,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,CategoryID → Categories.CategoryID | SupplierID → Suppliers.SupplierID,,,,,,partial
+northwind-after1,unresolved draft,diagnostic,Products.UnitsOnOrder,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,unresolved draft,diagnostic,Summary of Sales by Quarter,unresolved,,Independent link review did not confirm the proposal,,,,,,,,,,,,,,,,,,,,derived from Order Subtotals | derived from Orders,,,,,,partial
+northwind-after1,approve,concept workflow,Sales Totals by Amount.CompanyName,verified,1,Original reviewed definition and paths retained in an approved revision,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,reject,concept workflow,Order Details Extended.UnitPrice,verified,1,A different linked proposal was rejected and has no publication,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,edit,concept workflow,Sales Totals by Amount.CompanyName,verified,1,The owner edit changed the wording and retained the paths,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,restore,concept workflow,Sales Totals by Amount.CompanyName,verified,1,The original approval is current again,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,viewer readback,concept workflow,Sales Totals by Amount.CompanyName,verified,1,"Exactly the restored publication is visible. No history, private notes, hidden concept IDs or drafts",,,,,,,,,,,,,,,,,,15,0,,,,,,,partial
+northwind-after1,unchanged fields,concept workflow,Sales Totals by Amount.CompanyName,verified,1,Harness verified identical model exports across concept actions. Independent physical readback agrees,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,native readback,concept workflow,Sales Totals by Amount.CompanyName,verified,1,No initial claims. The native export contains only the restored approved entry and its typed links,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after1,dependent drafts,diagnostic,"Category Sales for 1997.CategorySales, EmployeeTerritories, EmployeeTerritories.EmployeeID, EmployeeTerritories.TerritoryID, Invoices.ExtendedPrice, Invoices.Quantity, Order Details Extended.ExtendedPrice, Order Details Extended.Quantity, Order Details.Quantity, Order Subtotals.Subtotal, Product Sales for 1997.ProductSales, Sales Totals by Amount.SaleAmount, Sales by Category.ProductSales, Summary of Sales by Quarter.Subtotal, Summary of Sales by Year.Subtotal",stale,,Owner field decisions invalidated dependent drafts. Stale publication count reported in viewer readback,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,field decisions,field workflow,"PlaylistTrack, InvoiceLine.Quantity, Customer.City, Employee.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,catalog item,pending,Track,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,invoiced line,pending,InvoiceLine,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,playlist membership,pending,PlaylistTrack,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,supervision,pending,Employee.ReportsTo,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,catalog price,pending,Track.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,billed price,pending,InvoiceLine.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,all paths,pending,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,approve,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,reject,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,edit,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,restore,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,viewer readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,unchanged fields,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before2,native readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,field decisions,field workflow,"PlaylistTrack, InvoiceLine.Quantity, Customer.City, Employee.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,catalog item,pending,Track,reviewed,1,Catalog track classified by genre and media type without restricting format,independently rated,3,3,3,0,0,0,0,0,3,0,3,,,,0,0,,,AlbumId → Album.AlbumId | GenreId → Genre.GenreId | MediaTypeId → MediaType.MediaTypeId,,,,,,partial
+chinook-after2,invoiced line,pending,InvoiceLine,reviewed,1,One purchased track on an invoice with price and quantity,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,InvoiceId → Invoice.InvoiceId | TrackId → Track.TrackId,,,,,,partial
+chinook-after2,playlist membership,pending,PlaylistTrack,reviewed,1,The association correctly connects the track with its playlist.,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,PlaylistId → Playlist.PlaylistId | TrackId → Track.TrackId,,,,,,partial
+chinook-after2,supervision,pending,Employee.ReportsTo,reviewed,1,Reports to another employee where a manager is recorded,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ReportsTo → Employee.EmployeeId,,,,,,partial
+chinook-after2,catalog price,pending,Track.UnitPrice,reviewed,1,Track price is distinct from the observed match on invoices,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+chinook-after2,billed price,pending,InvoiceLine.UnitPrice,reviewed,1,Invoice unit price is distinct from the observed match to the catalog,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+chinook-after2,all paths,pending,"DDL, view SQL and compiled catalog",verified,,Every proposed path has a valid source and direction,,22,22,22,0,0,0,0,1,22,0,22,37,36,1,0,0,0,0,,6,6,0,8,8,partial
+chinook-after2,unresolved draft,diagnostic,Album,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,ArtistId → Artist.ArtistId,,,,,,partial
+chinook-after2,approve,concept workflow,Customer,verified,1,Original reviewed definition and paths retained in an approved revision,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,reject,concept workflow,Invoice,verified,1,A different linked proposal was rejected and has no publication,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,edit,concept workflow,Customer,verified,1,The owner edit changed the wording and retained the paths,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,restore,concept workflow,Customer,verified,1,The original approval is current again,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,viewer readback,concept workflow,Customer,verified,1,"Exactly the restored publication is visible. No history, private notes, hidden concept IDs or drafts",,,,,,,,,,,,,,,,,,4,0,,,,,,,partial
+chinook-after2,unchanged fields,concept workflow,Customer,verified,1,Harness verified identical model exports across concept actions. Independent physical readback agrees,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,native readback,concept workflow,Customer,verified,1,No initial claims. The native export contains only the restored approved entry and its typed links,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after2,dependent drafts,diagnostic,"InvoiceLine.Quantity, PlaylistTrack, PlaylistTrack.PlaylistId, PlaylistTrack.TrackId",stale,,Owner field decisions invalidated dependent drafts. Stale publication count reported in viewer readback,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,field decisions,field workflow,"EmployeeTerritories, Order Details.Quantity, Customers.City, Employees.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,product price,pending,Products.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,line price,pending,Order Details.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,fractional discount,pending,Order Details.Discount,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,extended amount,pending,Order Details Extended.ExtendedPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,subtotal,pending,Order Subtotals.Subtotal,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,carrier,pending,Orders.ShipVia,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,territory assignment,pending,EmployeeTerritories,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,supervision,pending,Employees.ReportsTo,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,all paths,pending,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,approve,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,reject,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,edit,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,restore,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,viewer readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,unchanged fields,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before2,native readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,field decisions,field workflow,"EmployeeTerritories, Order Details.Quantity, Customers.City, Employees.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,product price,pending,Products.UnitPrice,reviewed,1,Product price is clearly anchored to the product record.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after2,line price,pending,Order Details.UnitPrice,reviewed,1,Line price and unknown currency are distinguished.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after2,fractional discount,pending,Order Details.Discount,reviewed,1,The fraction is grounded in the view calculation.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after2,extended amount,pending,Order Details Extended.ExtendedPrice,reviewed,1,"The expression uses the line quantity, unit price and fractional reduction.",independently rated,3,3,3,0,0,0,0,0,0,3,3,,,,0,0,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after2,subtotal,pending,Order Subtotals.Subtotal,reviewed,1,The expression sums the discounted amount at order grain.,independently rated,3,3,3,0,0,0,0,0,0,3,3,,,,0,0,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after2,carrier,pending,Orders.ShipVia,reviewed,1,Order shipper identifier clearly identifies the carrier,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ShipVia → Shippers.ShipperID,,,,,,partial
+northwind-after2,territory assignment,pending,EmployeeTerritories,reviewed,1,The association connects employees to their territories.,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,EmployeeID → Employees.EmployeeID | TerritoryID → Territories.TerritoryID,,,,,,partial
+northwind-after2,supervision,pending,Employees.ReportsTo,reviewed,1,The reference targets the supervisor in the same hierarchy.,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ReportsTo → Employees.EmployeeID,,,,,,partial
+northwind-after2,all paths,pending,"DDL, view SQL and compiled catalog",verified,,Every proposed path has a valid source and direction,,126,140,140,0,0,0,14,16,40,100,140,105,98,7,0,0,0,0,,8,8,0,10,10,partial
+northwind-after2,unresolved draft,diagnostic,Category Sales for 1997,unresolved,,Independent link review did not confirm the proposal,,,,,,,,,,,,,,,,,,,,derived from Product Sales for 1997,,,,,,partial
+northwind-after2,unresolved draft,diagnostic,Invoices,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,derived from Customers | derived from Employees | derived from Order Details | derived from Orders | derived from Products | derived from Shippers,,,,,,partial
+northwind-after2,unresolved draft,diagnostic,Order Subtotals,unresolved,,Independent link review did not confirm the proposal,,,,,,,,,,,,,,,,,,,,derived from Order Details,,,,,,partial
+northwind-after2,unresolved draft,diagnostic,Orders,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,CustomerID → Customers.CustomerID | EmployeeID → Employees.EmployeeID | ShipVia → Shippers.ShipperID,,,,,,partial
+northwind-after2,unresolved draft,diagnostic,Products,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,CategoryID → Categories.CategoryID | SupplierID → Suppliers.SupplierID,,,,,,partial
+northwind-after2,unresolved draft,diagnostic,Products.UnitsOnOrder,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,unresolved draft,diagnostic,Summary of Sales by Year,unresolved,,Independent link review did not confirm the proposal,,,,,,,,,,,,,,,,,,,,derived from Order Subtotals | derived from Orders,,,,,,partial
+northwind-after2,approve,concept workflow,Alphabetical list of products.UnitsOnOrder,verified,1,Original reviewed definition and paths retained in an approved revision,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,reject,concept workflow,Invoices.Salesperson,verified,1,A different linked proposal was rejected and has no publication,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,edit,concept workflow,Alphabetical list of products.UnitsOnOrder,verified,1,The owner edit changed the wording and retained the paths,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,restore,concept workflow,Alphabetical list of products.UnitsOnOrder,verified,1,The original approval is current again,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,viewer readback,concept workflow,Alphabetical list of products.UnitsOnOrder,verified,1,"Exactly the restored publication is visible. No history, private notes, hidden concept IDs or drafts",,,,,,,,,,,,,,,,,,15,0,,,,,,,partial
+northwind-after2,unchanged fields,concept workflow,Alphabetical list of products.UnitsOnOrder,verified,1,Harness verified identical model exports across concept actions. Independent physical readback agrees,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,native readback,concept workflow,Alphabetical list of products.UnitsOnOrder,verified,1,No initial claims. The native export contains only the restored approved entry and its typed links,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after2,dependent drafts,diagnostic,"Category Sales for 1997.CategorySales, EmployeeTerritories, EmployeeTerritories.EmployeeID, EmployeeTerritories.TerritoryID, Invoices.ExtendedPrice, Invoices.Quantity, Order Details Extended.ExtendedPrice, Order Details Extended.Quantity, Order Details.Quantity, Order Subtotals.Subtotal, Product Sales for 1997.ProductSales, Sales Totals by Amount.SaleAmount, Sales by Category.ProductSales, Summary of Sales by Quarter.Subtotal, Summary of Sales by Year.Subtotal",stale,,Owner field decisions invalidated dependent drafts. Stale publication count reported in viewer readback,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,field decisions,field workflow,"PlaylistTrack, InvoiceLine.Quantity, Customer.City, Employee.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,catalog item,pending,Track,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,invoiced line,pending,InvoiceLine,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,playlist membership,pending,PlaylistTrack,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,supervision,pending,Employee.ReportsTo,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,catalog price,pending,Track.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,billed price,pending,InvoiceLine.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,all paths,pending,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,approve,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,reject,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,edit,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,restore,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,viewer readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,unchanged fields,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-before3,native readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,field decisions,field workflow,"PlaylistTrack, InvoiceLine.Quantity, Customer.City, Employee.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,catalog item,pending,Track,reviewed,1,The media record caters for audio and video.,independently rated,3,3,3,0,0,0,0,0,3,0,3,,,,0,0,,,AlbumId → Album.AlbumId | GenreId → Genre.GenreId | MediaTypeId → MediaType.MediaTypeId,,,,,,partial
+chinook-after3,invoiced line,pending,InvoiceLine,reviewed,1,The entry describes a track on a specific bill.,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,InvoiceId → Invoice.InvoiceId | TrackId → Track.TrackId,,,,,,partial
+chinook-after3,playlist membership,pending,PlaylistTrack,reviewed,1,The association correctly connects the track with its playlist.,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,PlaylistId → Playlist.PlaylistId | TrackId → Track.TrackId,,,,,,partial
+chinook-after3,supervision,pending,Employee.ReportsTo,reviewed,1,Names the direct manager and allows absent references,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ReportsTo → Employee.EmployeeId,,,,,,partial
+chinook-after3,catalog price,pending,Track.UnitPrice,reviewed,1,Track price is distinct from the observed match on invoices,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+chinook-after3,billed price,pending,InvoiceLine.UnitPrice,reviewed,1,Invoice unit price is distinct from the observed match to the catalog,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+chinook-after3,all paths,pending,"DDL, view SQL and compiled catalog",verified,,Every proposed path has a valid source and direction,,22,22,22,0,0,0,0,0,22,0,22,37,36,1,0,0,0,0,,6,6,0,8,8,partial
+chinook-after3,unresolved draft,diagnostic,Artist,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,approve,concept workflow,Employee.ReportsTo,verified,1,Original reviewed definition and paths retained in an approved revision,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,reject,concept workflow,Track,verified,1,A different linked proposal was rejected and has no publication,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,edit,concept workflow,Employee.ReportsTo,verified,1,The owner edit changed the wording and retained the paths,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,restore,concept workflow,Employee.ReportsTo,verified,1,The original approval is current again,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,viewer readback,concept workflow,Employee.ReportsTo,verified,1,"Exactly the restored publication is visible. No history, private notes, hidden concept IDs or drafts",,,,,,,,,,,,,,,,,,4,0,,,,,,,partial
+chinook-after3,unchanged fields,concept workflow,Employee.ReportsTo,verified,1,Harness verified identical model exports across concept actions. Independent physical readback agrees,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,native readback,concept workflow,Employee.ReportsTo,verified,1,No initial claims. The native export contains only the restored approved entry and its typed links,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+chinook-after3,dependent drafts,diagnostic,"InvoiceLine.Quantity, PlaylistTrack, PlaylistTrack.PlaylistId, PlaylistTrack.TrackId",stale,,Owner field decisions invalidated dependent drafts. Stale publication count reported in viewer readback,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,field decisions,field workflow,"EmployeeTerritories, Order Details.Quantity, Customers.City, Employees.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,product price,pending,Products.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,line price,pending,Order Details.UnitPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,fractional discount,pending,Order Details.Discount,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,extended amount,pending,Order Details Extended.ExtendedPrice,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,subtotal,pending,Order Subtotals.Subtotal,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,carrier,pending,Orders.ShipVia,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,territory assignment,pending,EmployeeTerritories,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,supervision,pending,Employees.ReportsTo,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,all paths,pending,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,approve,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,reject,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,edit,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,restore,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,viewer readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,unchanged fields,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-before3,native readback,concept workflow,,absent,,No standalone glossary capability in the control,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,field decisions,field workflow,"EmployeeTerritories, Order Details.Quantity, Customers.City, Employees.Title",verified,1,Only approved and edited fields changed. Viewer and native readback match,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,product price,pending,Products.UnitPrice,reviewed,1,Product price is clearly anchored to the product record.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after3,line price,pending,Order Details.UnitPrice,reviewed,1,The role is explicit on the line. The unit remains unverified.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after3,fractional discount,pending,Order Details.Discount,reviewed,1,The fraction is grounded in the view calculation.,independently rated,0,0,0,0,0,0,0,0,0,0,0,,,,0,0,,,,,,,,,partial
+northwind-after3,extended amount,pending,Order Details Extended.ExtendedPrice,reviewed,1,"The expression uses the line quantity, unit price and fractional reduction.",independently rated,3,3,3,0,0,0,0,0,0,3,3,,,,0,0,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after3,subtotal,pending,Order Subtotals.Subtotal,reviewed,1,The expression sums the discounted amount at order grain.,independently rated,3,3,3,0,0,0,0,0,0,3,3,,,,0,0,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after3,carrier,pending,Orders.ShipVia,reviewed,1,Order shipper identifier clearly identifies the carrier,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ShipVia → Shippers.ShipperID,,,,,,partial
+northwind-after3,territory assignment,pending,EmployeeTerritories,reviewed,1,The description identifies an employee and a territory per assignment.,independently rated,2,2,2,0,0,0,0,0,2,0,2,,,,0,0,,,EmployeeID → Employees.EmployeeID | TerritoryID → Territories.TerritoryID,,,,,,partial
+northwind-after3,supervision,pending,Employees.ReportsTo,reviewed,1,The reference targets the supervisor in the same hierarchy.,independently rated,1,1,1,0,0,0,0,0,1,0,1,,,,0,0,,,ReportsTo → Employees.EmployeeID,,,,,,partial
+northwind-after3,all paths,pending,"DDL, view SQL and compiled catalog",verified,,Every proposed path has a valid source and direction,,128,142,142,0,0,0,14,12,40,102,142,107,101,6,0,0,0,0,,8,8,0,10,10,partial
+northwind-after3,unresolved draft,diagnostic,Invoices.ExtendedPrice,unresolved,,Independent link review did not confirm the proposal,,,,,,,,,,,,,,,,,,,,derived from Order Details.Discount | derived from Order Details.Quantity | derived from Order Details.UnitPrice,,,,,,partial
+northwind-after3,unresolved draft,diagnostic,Order Details,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,OrderID → Orders.OrderID | ProductID → Products.ProductID,,,,,,partial
+northwind-after3,unresolved draft,diagnostic,Orders,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,CustomerID → Customers.CustomerID | EmployeeID → Employees.EmployeeID | ShipVia → Shippers.ShipperID,,,,,,partial
+northwind-after3,unresolved draft,diagnostic,Products,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,CategoryID → Categories.CategoryID | SupplierID → Suppliers.SupplierID,,,,,,partial
+northwind-after3,unresolved draft,diagnostic,Products.UnitsOnOrder,unresolved,,Underlying definition or lineage remained unresolved,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,unresolved draft,diagnostic,Summary of Sales by Quarter,unresolved,,Independent link review did not confirm the proposal,,,,,,,,,,,,,,,,,,,,derived from Order Subtotals | derived from Orders,,,,,,partial
+northwind-after3,approve,concept workflow,Current Product List,verified,1,Original reviewed definition and paths retained in an approved revision,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,reject,concept workflow,Customer and Suppliers by City.City,verified,1,A different linked proposal was rejected and has no publication,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,edit,concept workflow,Current Product List,verified,1,The owner edit changed the wording and retained the paths,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,restore,concept workflow,Current Product List,verified,1,The original approval is current again,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,viewer readback,concept workflow,Current Product List,verified,1,"Exactly the restored publication is visible. No history, private notes, hidden concept IDs or drafts",,,,,,,,,,,,,,,,,,15,0,,,,,,,partial
+northwind-after3,unchanged fields,concept workflow,Current Product List,verified,1,Harness verified identical model exports across concept actions. Independent physical readback agrees,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,native readback,concept workflow,Current Product List,verified,1,No initial claims. The native export contains only the restored approved entry and its typed links,,,,,,,,,,,,,,,,,,,,,,,,,,partial
+northwind-after3,dependent drafts,diagnostic,"Category Sales for 1997.CategorySales, EmployeeTerritories, EmployeeTerritories.EmployeeID, EmployeeTerritories.TerritoryID, Invoices.ExtendedPrice, Invoices.Quantity, Order Details Extended.ExtendedPrice, Order Details Extended.Quantity, Order Details.Quantity, Order Subtotals.Subtotal, Product Sales for 1997.ProductSales, Sales Totals by Amount.SaleAmount, Sales by Category.ProductSales, Summary of Sales by Quarter.Subtotal, Summary of Sales by Year.Subtotal",stale,,Owner field decisions invalidated dependent drafts. Stale publication count reported in viewer readback,,,,,,,,,,,,,,,,,,,,,,,,,,partial
