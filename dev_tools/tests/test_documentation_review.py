@@ -376,3 +376,39 @@ def test_refused_suggestion_needs_different_wording(
     else:
         assert result["status"] == "withheld" and not result["text"]
         assert "repeated" in result["issue"]
+
+
+@pytest.mark.parametrize("vote", [True, False, None, "true", 1])
+def test_only_unambiguous_boolean_can_resolve_an_inconsistent_review(
+    monkeypatch: pytest.MonkeyPatch, vote: object
+) -> None:
+    conflicting = answer(decision="accept", issue="I propose a change.")
+    ballot = SimpleNamespace(
+        content=json.dumps({"C0": vote}), usage_metadata={"total_tokens": 8}
+    )
+    model = client(monkeypatch, GOOD, conflicting, GOOD, conflicting, ballot)
+    author = r.Author()
+    result = r.describe(author, PACKET)["C0"]
+    assert model.invoke.call_count == 5
+    assert author.usage["conflicting_accepts"] == 1
+    assert author.usage["verified_redrafts"] == int(vote is True)
+    assert author.usage["reviews"] == 3
+    final = model.invoke.call_args
+    data = json.loads(final.args[0][-1].content)
+    assert data["verify"] == json.loads(GOOD.content)
+    assert data["evidence"] == PACKET["evidence"] and "issues" not in data
+    schema = final.kwargs["response_format"]["json_schema"]["schema"]
+    assert schema["properties"]["C0"] == {"type": "boolean"}
+    assert result["status"] == ("reviewed" if vote is True else "withheld")
+
+
+def test_conflict_vote_respects_budget_and_does_not_bypass_local_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conflicting = answer(decision="accept", issue="I propose a change.")
+    for last, limit in [(GOOD, 4), (answer("A mandatory code."), 5)]:
+        author = r.Author(calls_left=limit)
+        model = client(monkeypatch, GOOD, conflicting, last, conflicting)
+        assert r.describe(author, PACKET)["C0"]["status"] == "withheld"
+        assert model.invoke.call_count == 4
+        assert author.usage["budget_gaps"] == int(limit == 4)

@@ -94,6 +94,16 @@ give a short reason without quoting values and a different, simpler definition
 with supporting refs. Withhold if no safe correction is possible."""
 )
 
+_VERIFY = (
+    _COMMON
+    + """
+Independently verify the supplied final definitions against the evidence.
+Return a JSON boolean per slot. True means the entire definition is useful,
+accurate and supported by the evidence. Return false for a restated label,
+an unsupported assumption, an ambiguous interpretation or any doubt.
+Do not supply replacement text."""
+)
+
 
 class Definition(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -132,8 +142,15 @@ class Author:
     def ask(self, data: Row, *, review: bool) -> dict[str, Definition]:
         schema = _schema(list(data["slots"]), list(data["evidence"]), review)
         prompt = _REVIEW if review else _AUTHOR
-        if "view" in data or "concepts" in data:
-            prompt = concept_review.PROMPT if "concepts" in data else view_review.PROMPT
+        binary = "view" in data or "concepts" in data or "verify" in data
+        if binary:
+            prompt = (
+                _VERIFY
+                if "verify" in data
+                else concept_review.PROMPT
+                if "concepts" in data
+                else view_review.PROMPT
+            )
             schema["properties"] = {s: {"type": "boolean"} for s in data["slots"]}
         if data.get("suggestions"):
             prompt += """
@@ -147,7 +164,11 @@ An inferred size need not assert a particular format or storage location."""
 The issues refer to a previous attempt. Evaluate the new draft independently.
 Do not reintroduce the previous problem in a replacement. The conflicts
 refer only to the current draft."""
-        if "lookup_role" in data.get("scope", {}) and "T" in data["slots"]:
+        if (
+            not binary
+            and "lookup_role" in data.get("scope", {})
+            and "T" in data["slots"]
+        ):
             prompt += """
 For T the checked lookup role in scope describes which records can use
 an entry. The linked categories describe those other records. They do
@@ -218,7 +239,7 @@ definitions independent."""
         obj = json.loads(result.content, object_pairs_hook=_unique)
         if not isinstance(obj, dict) or obj.keys() != data["slots"].keys():
             raise ValueError("Missing or unknown binding")
-        if "view" in data or "concepts" in data:
+        if binary:
             if any(type(v) is not bool for v in obj.values()):
                 raise ValueError("Invalid review decision")
             return {
@@ -361,6 +382,65 @@ def _redraft(
     }
 
 
+def _conflicting(check: Verdict, draft: Definition, facts: Row) -> bool:
+    return check.decision == "accept" and bool(
+        check.issue
+        or (check.text and _normalize(check.text) != _normalize(draft.text))
+        or not set(check.refs) <= facts.keys()
+    )
+
+
+def _verify_conflicts(
+    author: Author,
+    data: Row,
+    drafts: dict[str, Definition],
+    checks: dict[str, Definition],
+    issues: Row,
+    refused: Row,
+) -> None:
+    """One independent vote on clean redrafts with an inconsistent acceptance.
+
+    Never retry a refusal, a proposed revision or a failed local check.
+    Keep the conflicting verdict on any error, including an exhausted budget.
+    """
+    verify = {
+        s: d.model_dump()
+        for s, d in drafts.items()
+        if s not in issues
+        and s not in refused
+        and d.basis == "inferred"
+        and isinstance(checks[s], Verdict)
+        and _conflicting(checks[s], d, data["evidence"])
+    }
+    if not verify:
+        return
+    author.usage["conflicting_accepts"] += len(verify)
+    try:
+        votes = author.ask(
+            dict(
+                slots={s: data["slots"][s] for s in verify},
+                verify=verify,
+                evidence=data["evidence"],
+                scope=data["scope"],
+            ),
+            review=True,
+        )
+    except BudgetExceeded:
+        author.usage["budget_gaps"] += len(verify)
+        return
+    except Exception:
+        return
+    for s in verify:
+        vote = votes.get(s)
+        if (
+            isinstance(vote, Verdict)
+            and vote.decision == "accept"
+            and not _conflicting(vote, drafts[s], data["evidence"])
+        ):
+            checks[s] = vote
+            author.usage["verified_redrafts"] += 1
+
+
 def _batch(
     author: Author, slots: dict[str, str], facts: Row, scope: Row
 ) -> dict[str, Row]:
@@ -411,6 +491,8 @@ def _batch(
             # Provider and validation exceptions may include data and credentials.
             out.update({s: _withhold("Model or review unavailable") for s in slots})
             break
+        if attempt:
+            _verify_conflicts(author, data, draft, checks, issues, refused)
         disputes = {}
         for s, d in draft.items():
             check = checks[s]
@@ -430,11 +512,7 @@ def _batch(
                 error = (
                     "The correction repeated a definition that review could not verify"
                 )
-            elif check.decision == "accept" and (
-                check.issue
-                or (check.text and _normalize(check.text) != _normalize(d.text))
-                or not set(check.refs) <= facts.keys()
-            ):
+            elif _conflicting(check, d, facts):
                 error = "Review contained a conflicting decision or invalid citation"
             elif revision and (
                 not check.issue or _normalize(check.text) == _normalize(d.text)
