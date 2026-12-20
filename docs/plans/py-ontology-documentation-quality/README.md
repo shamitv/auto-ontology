@@ -11,7 +11,14 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
-**[Inventory direction results](stock-direction/results.md).**
+**[Delivery recipient results](recipient-role/results.md).**
+Qwen identified the recipient and both projections in all three fresh
+Northwind comparisons on both wheels. [Controlled replays](recipient-role/investigation.md)
+confirmed that the final wheel blocks the earlier ambiguous wording.
+It passed 69/69 reviewed definition checks on each database. One
+unscored Chinook postal field remained unresolved in one run.
+
+**[Earlier inventory direction results](stock-direction/results.md).**
 With the [new evidence checks](stock-direction/investigation.md), Qwen
 supported a qualified replenishment interpretation in all three fresh
 Northwind runs. Reviewed definition scores rose from 66/69 to 68/69.
