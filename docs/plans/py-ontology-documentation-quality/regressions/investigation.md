@@ -63,10 +63,18 @@ tables. This confirms the failure modes on a new application store.
   that suggestion. Finally, a SQLite join between an integer and a text
   key can match several spellings of the integer. The reviewer receives
   evidence about joined key columns without a uniqueness guarantee.
+- A subsequent diagnostic found that 77 records shared just 49 pairs
+  of related parents. Repeated pairs rule out treating the pair as the
+  record identity. The two fully matched references still support an
+  association for a record with its own attributes. The revised fallback
+  preserves those associations and differentiates a simple lookup from
+  a parent grouping many children. Bare table labels trigger another
+  review when a checked alternative is available. Wide tables keep
+  supporting fields in the same bounded batch as the row definition.
 - The direction of units on order remains an owner decision when the
   source cannot distinguish supply from demand. The scoring rubric still
   counts an unresolved definition as a miss.
 
 All fixture checks and expected counts remain outside the package.
-The dictionary revision changed from `dictionary-8` to `dictionary-9`.
+The dictionary revision changed from `dictionary-8` to `dictionary-10`.
 This comparison uses new stores and does not change prior owner decisions.

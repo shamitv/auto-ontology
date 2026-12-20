@@ -11,10 +11,10 @@ the wheel hashes because the local builds both carry version 1.4.0.
 
 | Artifact | Control | Revised |
 | --- | --- | --- |
-| Git revision in UI manifest | `a9f5d309d202317cdac7061c7c182dd8ad5d83b4` | `c76e5a27cf4fc96f27ef2e51e0de89456ccee216` |
-| Wheel SHA-256 | `9b0b9aad15976fdaf2ca040aef31d587259533641b175509364d488316104d6c` | `10f6967097ffad6a4e6112625ff4c3d0d96c2e944fe993f6005ebc7fa7fb752b` |
-| Python source distribution SHA-256 | `9a09cac96043528e21ba5fce4e234e20285d9c7f6a4ccbd7584ddaa4e33805a9` | `0253aecac25e5664ee9f7febf297cf5c30cd55471d1b9d122a84462aecaa2cd9` |
-| Dictionary version | `dictionary-8` | `dictionary-9` |
+| Git revision in UI manifest | `a9f5d309d202317cdac7061c7c182dd8ad5d83b4` | `41599ecca8a299e6abc02e8ed7e7b0500e3d3eea` |
+| Wheel SHA-256 | `9b0b9aad15976fdaf2ca040aef31d587259533641b175509364d488316104d6c` | `27338dba18347e32b0943499b49417d523bb63ed2dc3d22e400a68553fcc91d5` |
+| Python source distribution SHA-256 | `9a09cac96043528e21ba5fce4e234e20285d9c7f6a4ccbd7584ddaa4e33805a9` | `fc46ab4ba1f81c9036e36c2847257135c506785030527263c6035f6f6157dc4d` |
+| Dictionary version | `dictionary-8` | `dictionary-10` |
 
 The UI source SHA-256 stayed
 `df84bbc395ccc37599c953dfb8d123f883ab83ca1809648a9dbfa33f0bc9780b`.
@@ -26,7 +26,7 @@ previous build byte for byte.
 ## Verification outside the live comparison
 
 - Ran `python -m pytest -q dev_tools/tests auto_ontology/dal/tests/local`
-  in the clean checkout. All 408 tests passed. The test client emitted one
+  in the clean checkout. All 411 tests passed. The test client emitted one
   Starlette deprecation warning. Ruff checks and formatting passed on the
   affected Python code and tests.
 - Ran the [wheel](../../../../dev_tools/check_wheel.py) and
@@ -57,15 +57,17 @@ catalog, prompt answers or decisions are supplied to either arm.
 
 This follow-up measures documentation quality. The two databases shared
 the model services and their schedules overlapped. The first controls
-ran before the fixes. Rebuilding the candidate moved the first candidate
-pair to the end. Pair numbers identify repetitions. Treat the recorded
-elapsed times as diagnostics because service load and execution order
-varied. Three repetitions on these two sources cannot establish a
-general accuracy rate.
+ran before the fixes. Pair numbers identify repetitions. The controls ran
+in repetition order and the candidates ran in the order 3, 1, 2 for each
+database. Treat elapsed times as diagnostics because service load and
+execution order varied. Three repetitions on these two sources cannot
+establish a general accuracy rate.
 
 The first Chinook candidate attempt failed its embedding probe during
-another instance's reindex. It generated no dictionary. Both completed
-diagnostic runs of the intermediate build `ace91062` were also excluded
-after the additional safeguards described in the
-[investigation](investigation.md). Replacement runs start from new copies.
-The earlier captures remain separate from the scored set.
+another instance's reindex. It generated no dictionary. Two intermediate
+builds, `ace91062` and `c76e5a27`, each generated a diagnostic capture
+on each source. The former exposed overbroad classification suggestions.
+The latter withheld a parent table because the pair of references repeated.
+After the [additional fixes](investigation.md), all affected candidate runs
+started again from new copies. Those four earlier captures remain separate
+from the scored set.
