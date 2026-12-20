@@ -12,6 +12,7 @@ from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.semantic.cancellation import is_cancelled
 
 from .provider import Provider, Scope
+from . import measures
 from .rules import add_checks
 from ._snapshot import (
     Edge,
@@ -265,6 +266,7 @@ def for_scope(
         labels[t.label] = table
         fields[t.label] = list(t.columns)
     _checks(labels, fields, list(scope.links))
+    measures.annotate(data, scope)
     return {ident: table.packet for ident, table in data.items()}
 
 

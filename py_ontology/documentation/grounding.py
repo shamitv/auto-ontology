@@ -242,11 +242,11 @@ def binding_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
             key.startswith("V")
             and fact["measure"] == field
             and (link := facts.get(fact.get("via"), {})).get("parent") == table
-            and link.get("parents_without_children")
+            and (link.get("parents_without_children") or fact.get("mismatched"))
             for key, fact in facts.items()
         )
     ):
-        return "Use the measure recorded on the parent record itself. Related activity is absent for some records"
+        return "Use the measure recorded on the parent record itself. Linked values or participation can differ"
     for key in refs:
         fact = facts[key]
         if key.startswith("V") and fact["measure"] != field:

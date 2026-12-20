@@ -17,7 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from auto_ontology.utils.llm_invoke import get_llm_client
 from py_ontology import _runtime
-from py_ontology.documentation import grounding, quantities, roles, view_review
+from py_ontology.documentation import (
+    grounding,
+    measures,
+    quantities,
+    roles,
+    view_review,
+)
 
 Row = dict[str, Any]
 PROMPT_VERSION = "dictionary-7"
@@ -52,6 +58,11 @@ table. Assume no required fields. Parents without children still belong to
 their table. Nullable references leave some children unlinked.
 R and V compare aggregates and individual values respectively. Calculations, matches and
 exceptions are displayed separately. Define only the recorded role.
+When measure.source is "view expression", use its scale explicitly and
+scope the meaning to that calculation. A fraction differs from percentage
+points. Keep recorded prices separate from actual charges. Mark unresolved
+when measure.uncertainty needs owner input. Distinguish the person or entity
+a name belongs to. Preserve each field's specific role from its name.
 For a measure shared across records, distinguish the two roles. On the
 parent use "measure recorded for the local record" with the actual measure
 and record names. Its value exists even without related activity. A value
@@ -228,6 +239,8 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     refs = set(proposal.refs) | {slot}
     if not text or not refs <= facts.keys():
         return "Empty definition or invalid citation"
+    if proposal.basis == "inferred" and (why := measures.problem(slot, text, facts)):
+        return why
     if proposal.basis == "inferred" and (why := quantities.problem(slot, text, facts)):
         return why
     if (
@@ -295,7 +308,11 @@ def _suggestions(
     """Keep only alternatives that pass the same checks as a generated draft."""
     options = {}
     for slot in slots:
-        hint = quantities.guidance(slot, facts) or roles.guidance(slot, facts)
+        hint = (
+            quantities.guidance(slot, facts)
+            or measures.guidance(slot, facts)
+            or roles.guidance(slot, facts)
+        )
         if hint:
             proposal = Definition(**hint, basis="inferred")
             if not _problem(slot, proposal, facts, scope):
@@ -419,6 +436,8 @@ def _batch(
                 # if the model omitted an otherwise implicit supporting ID.
                 if s in options and _normalize(text) == _normalize(options[s].text):
                     refs = [*refs, *options[s].refs]
+                if "measure" in facts[s]:
+                    refs = [*refs, *facts[s]["measure"].get("comparisons", [])]
                 note, support = grounding.observation(s, facts)
                 if note and len(text) + len(note) + 2 <= 500:
                     text = text.rstrip(".") + ". " + note
@@ -447,6 +466,33 @@ def describe(author: Author, packet: Row) -> dict[str, Row]:
     scope = grounding.context(facts)
     output = {}
     for keys in itertools.batched(slots, MAX_FIELDS):
-        subset = {k: v for k, v in facts.items() if not k.startswith("C") or k in keys}
+        fields = {slots[k] for k in keys}
+        subset = {}
+        for k, v in facts.items():
+            if k.startswith("C") and k not in keys:
+                continue
+            if k.startswith("V") and v["measure"] not in fields:
+                continue
+            if (
+                k.startswith("R")
+                and "T" not in keys
+                and v.get("parent_measure") not in fields
+                and not any(
+                    fields.intersection(a.get("factors", []))
+                    for a in v.get("alternatives", [])
+                )
+            ):
+                continue
+            subset[k] = v
         output.update(_batch(author, {k: slots[k] for k in keys}, subset, scope))
+    for key, item in output.items():
+        uncertainty = facts[key].get("measure", {}).get("uncertainty")
+        if uncertainty:
+            item.update(
+                status="unresolved",
+                basis="unresolved",
+                issue=uncertainty,
+                text=uncertainty,
+                refs=[key],
+            )
     return output

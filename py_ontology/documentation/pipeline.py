@@ -14,7 +14,7 @@ from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.dal import documentation as dal
 from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.cancellation import is_cancelled
-from py_ontology.documentation import evidence, provider, review
+from py_ontology.documentation import evidence, measures, provider, review
 from py_ontology.documentation.policy import Policy
 from py_ontology.documentation.concepts import generate as generate_concepts
 
@@ -85,7 +85,7 @@ def _model_packet(packet: Row) -> Row:
                     and entry["coverage_complete"]
                 ],
             )
-        facts[k] = row
+        facts[k] = measures.for_model(row)
     return dict(slots=packet["slots"], evidence=facts)
 
 

@@ -1,0 +1,150 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Use SQL operators and record roles to resolve measures in a neutral schema."""
+
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+
+import pytest
+
+from auto_ontology.connectors.sqlite import SQLiteDatabase
+from py_ontology.documentation import evidence, grounding, pipeline, provider, review
+
+
+def collect(path: Path, expression: str) -> dict:
+    with closing(sqlite3.connect(path)) as c:
+        c.executescript(f"""
+        CREATE TABLE plan(id INTEGER PRIMARY KEY, posted_price REAL, size_per_unit TEXT, pending_units INTEGER);
+        CREATE TABLE booking(plan_ref INTEGER, posted_price REAL, delta REAL);
+        INSERT INTO plan VALUES (1, 10, 'small', 2),(2, 20,'large',3);
+        INSERT INTO booking VALUES(1,10,.2),(1,15,.1),(2,19,.1);
+        CREATE VIEW payable AS SELECT {expression} AS net FROM booking;
+        """)
+        tables = []
+        for name, kind in c.execute(
+            "SELECT name,type FROM sqlite_schema WHERE type IN ('table','view')"
+        ):
+            cols = c.execute(
+                "SELECT name FROM pragma_table_info(?)", (name,)
+            ).fetchall()
+            tables.append(
+                dict(
+                    id=name,
+                    name=name,
+                    table_type=kind,
+                    columns=[
+                        dict(id=f"{name}{i}", name=k) for i, (k,) in enumerate(cols)
+                    ],
+                )
+            )
+    scope = provider.Scope.from_catalog(
+        dict(
+            database_name="data",
+            fingerprint="revision",
+            tables=tables,
+            links=[dict(child_id="booking0", parent_id="plan0")],
+        )
+    )
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        return evidence.for_scope(
+            provider.SQLiteProvider(db), scope, include_examples=True
+        )
+
+
+@pytest.mark.parametrize(
+    ("expression", "scale"),
+    [
+        ("posted_price*(1-delta)", "fraction"),
+        ("posted_price*(1-(delta/100))", "percentage points"),
+        ("posted_price-delta", "same unit as minuend"),
+        ("posted_price*(1-delta/0)", None),
+        ("posted_price*delta", None),
+    ],
+)
+def test_derive_scale_only_from_verified_usage(
+    tmp_path: Path, expression: str, scale: str | None
+) -> None:
+    result = collect(tmp_path / "data.sqlite", expression)
+    column = result["booking"]["evidence"]["C2"]
+    if scale is None:
+        assert "measure" not in column
+        return
+    assert column["measure"]["unit"] == scale
+    assert column["measure"]["uses"][0]["output"]["column_id"] == "payable0"
+    facts = pipeline._model_packet(result["booking"])["evidence"]
+    assert "column_id" not in json.dumps(facts)
+    context = grounding.context(facts)
+    suggestion = review._suggestions({"C2": "delta"}, facts, context)["C2"]
+    assert not review._problem("C2", suggestion, facts, context)
+    weaker = review.Definition(
+        text="An amount applied here."
+        if scale != "same unit as minuend"
+        else "A rate.",
+        refs=[],
+        basis="inferred",
+    )
+    assert review._problem("C2", weaker, facts, context)
+
+
+def test_all_parents_used_does_not_prove_the_recorded_price_was_charged(
+    tmp_path: Path,
+) -> None:
+    result = collect(tmp_path / "data.sqlite", "posted_price-delta")
+    parent = pipeline._model_packet(result["plan"])["evidence"]
+    line = pipeline._model_packet(result["booking"])["evidence"]
+    assert parent["L0"]["parents_without_children"] == 0
+    comparison = parent["V0.0"]
+    assert (
+        comparison["compared"] == 3
+        and comparison["mismatched"] == 2
+        and comparison["excluded"] == 0
+    )
+    assert parent["C1"]["measure"]["side"] == "parent record"
+    assert line["C1"]["measure"]["side"] == "child record"
+    claim = review.Definition(
+        text="The posted price a customer paid.", basis="inferred", refs=[]
+    )
+    assert review._problem("C1", claim, parent, grounding.context(parent))
+    assert not review._problem("C1", claim, line, grounding.context(line))
+    assert "incoming" in parent["C3"]["measure"]["uncertainty"]
+    assert review._problem("C3", claim, parent, grounding.context(parent))
+
+
+def test_a_reviewer_cannot_remove_the_verified_scale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = collect(tmp_path / "data.sqlite", "posted_price*(1-delta)")
+    packet = pipeline._model_packet(result["booking"])
+    packet["slots"] = {"C2": "delta"}
+    author = review.Author()
+    requests = []
+
+    def ask(data, *, review: bool):
+        from py_ontology.documentation.review import Definition, Verdict
+
+        requests.append(data)
+        if review:
+            return {
+                "C2": Verdict(
+                    text="Adjustment applied here.",
+                    basis="inferred",
+                    refs=[],
+                    decision="revise",
+                    issue="Shorter.",
+                )
+            }
+        return {
+            "C2": Definition(
+                text="Adjustment as a fraction.", basis="inferred", refs=[]
+            )
+        }
+
+    monkeypatch.setattr(author, "ask", ask)
+    entry = review.describe(author, packet)["C2"]
+    assert entry["status"] == "withheld"
+    assert len(requests) == 3
+    assert all(q["evidence"]["C2"]["measure"]["unit"] == "fraction" for q in requests)
+    assert author.usage["blocked_revisions"] == 2
