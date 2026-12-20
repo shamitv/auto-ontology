@@ -322,6 +322,40 @@ _EQUALITY = re.compile(
 )
 
 
+def role_problem(text: str, facts: Row, refs: set[str], links: list[str]) -> str:
+    """Keep the business role on the participants of a named direct link."""
+    if refs.isdisjoint(links):
+        return "Explain the business role and cite the supporting direct link in role_links"
+    participants = {facts[k][part] for k in links for part in ("child", "parent")}
+    labels = [
+        re.sub(r"([a-z])([A-Z])", r"\1 \2", label).replace("_", " ")
+        for label in participants | {facts[k]["reference"] for k in links}
+    ]
+    others = set()
+    for key, fact in facts.items():
+        if key.startswith("L") and key not in links:
+            if key in refs:
+                return "Cite only the named role. A generic reference does not establish who acted"
+            others.update((fact["child"], fact["parent"]))
+        elif key.startswith("D"):
+            for child, _, parent, _ in fact.get("path", []):
+                others.update((child, parent))
+    for other in others - participants:
+        if _mentions(other, text) and not any(
+            _mentions(other, label) for label in labels
+        ):
+            return "Explain only the named role. Omit activities and parties from other paths"
+    # A second actor can also be invented without appearing anywhere in
+    # the schema. Require a direct endpoint for explicit agency claims.
+    for claim in re.finditer(r"\b\w+ed\s+by\b", text, re.I):
+        if not any(
+            _mentions(label, text[claim.end() :], at_start=True)
+            for label in participants
+        ):
+            return "Omit the unsupported actor. Describe just the named role"
+    return ""
+
+
 def binding_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
     table, field = facts["T"]["table"], facts[slot].get("field")
     for claim in _DIRECT.finditer(text):

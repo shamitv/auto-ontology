@@ -151,8 +151,9 @@ def role_links(facts: Row) -> list[str]:
             outgoing.append(key)
     if len(incoming) != 1 or len(outgoing) > 1:
         return []
-    links = incoming + outgoing
-    return links if any(_named_reference(facts[k]) for k in links) else []
+    # An ordinary copy of the target key proves an association, but says
+    # nothing about who initiated an activity on the other record.
+    return [k for k in incoming + outgoing if _named_reference(facts[k])]
 
 
 def row_alternative(facts: Row, scope: Row) -> Row | None:

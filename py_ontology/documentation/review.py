@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-15"
+PROMPT_VERSION = "dictionary-16"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -191,12 +191,14 @@ definitions independent."""
             and data.get("scope", {}).get("role_links")
         ):
             prompt += """
-For T use the reference names and direction in scope.role_links to explain
-the business role in plain English. What does this entity provide or receive,
-and for whom or for what? Cite the supporting L IDs in refs. A repeated
-label or grouping of related records is insufficient. Describe purpose
-without claiming an event happened or participation is mandatory. Apply
-this to drafts and revisions of T only."""
+For T explain only the business role named by scope.role_links. Use one
+short phrase about the two endpoints and cite the supporting L in refs.
+When this row holds the reference, describe which role is assigned to it.
+When this row is the target, explain its function for the referencing
+records in ordinary language. Do not add a second action, other parties,
+or claims about who initiated an event. Generic references and indirect
+paths cannot establish that. A label or grouping alone is insufficient.
+Apply this to drafts and revisions of T only."""
         content = json.dumps(
             data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         )
@@ -300,8 +302,9 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     if slot == "T" and proposal.basis == "inferred":
         if roles.restates_label(text, facts, scope):
             return "Explain the role of this record. A repeated name or catalog label alone is insufficient"
-        if (links := scope.get("role_links")) and refs.isdisjoint(links):
-            return "Explain the business role and cite the supporting direct link in role_links"
+        if links := scope.get("role_links"):
+            if why := grounding.role_problem(text, facts, refs, links):
+                return why
     if proposal.basis == "inferred" and (why := measures.problem(slot, text, facts)):
         return why
     if proposal.basis == "inferred" and (why := quantities.problem(slot, text, facts)):

@@ -320,10 +320,70 @@ def test_named_references_preserve_the_direction_of_both_roles(auditors: Row) ->
         matched_child_rows=2,
         null_child_keys=0,
     )
-    assert roles.role_links(auditors) == ["L1", "L2"]
+    assert roles.role_links(auditors) == ["L2"]
     assert not roles.row_alternative(auditors, {})
+    for refs in (["L1", "L2"], ["L2"]):
+        assert grounding.role_problem(
+            "An auditor who schedules inspections and has a mentor.",
+            auditors,
+            set(refs),
+            ["L2"],
+        )
+    assert not grounding.role_problem(
+        "An auditor with a designated staff mentor.", auditors, {"L2"}, ["L2"]
+    )
+    auditors["L1"]["child"] = "Staff"
+    assert not grounding.role_problem(
+        "An auditor mentored by a staff member.", auditors, {"L2"}, ["L2"]
+    )
     auditors["L2"]["matched_child_rows"] = 1
     assert not roles.role_links(auditors)
+
+
+def test_named_role_cannot_assign_work_to_a_third_party(auditors: Row) -> None:
+    assert grounding.role_problem(
+        "An auditor who reviews inspections arranged by interns.",
+        auditors,
+        {"L1"},
+        ["L1"],
+    )
+    auditors["D0"] = dict(
+        path=[
+            ("Inspections", "supervisor", "Managers", "id"),
+            ("Inspections", "reviewedBy", "Auditors", "id"),
+        ]
+    )
+    assert grounding.role_problem(
+        "An auditor responsible for managers' inspections.", auditors, {"L1"}, ["L1"]
+    )
+    assert not grounding.role_problem(
+        "An auditor who reviews inspections.", auditors, {"L1"}, ["L1"]
+    )
+
+
+def test_unsupported_reviewer_action_is_rechecked(
+    auditors: Row, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    author = review.Author()
+    draft = review.Definition(
+        text="An auditor who reviews inspections.", basis="inferred", refs=["L1"]
+    )
+    replacement = review.Verdict(
+        decision="revise",
+        text="An auditor reviewing inspections scheduled by trainees.",
+        issue="Explain the role.",
+        basis="inferred",
+        refs=["L1"],
+    )
+
+    def ask(data: Row, *, review: bool) -> Row:
+        return {"T": replacement if review else draft}
+
+    monkeypatch.setattr(author, "ask", ask)
+    result = review.describe(author, dict(slots={"T": "Auditors"}, evidence=auditors))
+    assert result["T"]["status"] == "withheld"
+    assert "unsupported actor" in result["T"]["issue"]
+    assert author.usage["blocked_revisions"] == 2
 
 
 @pytest.mark.parametrize(
