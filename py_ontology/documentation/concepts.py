@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 import re
+from time import monotonic
 from typing import Any
 
 from auto_ontology.dal import concepts, documentation as docs
@@ -215,6 +216,7 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
 
 
 def generate(database_name: str, run_id: str) -> None:
+    started = monotonic()
     value = docs.read(database_name)
     if (
         not value["run"]
@@ -223,4 +225,8 @@ def generate(database_name: str, run_id: str) -> None:
     ):
         raise docs.Conflict("The documentation run changed.")
     scope = docs.catalog(database_name)
-    concepts.checkpoint(run_id, candidates(scope, value["tables"]))
+    concepts.checkpoint(
+        run_id,
+        candidates(scope, value["tables"]),
+        round(1000 * (monotonic() - started)),
+    )

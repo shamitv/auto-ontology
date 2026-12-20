@@ -79,7 +79,7 @@ def _bindings(scope: Row) -> dict[str, str]:
     }
 
 
-def checkpoint(run_id: str, candidates: list[Row]) -> None:
+def checkpoint(run_id: str, candidates: list[Row], elapsed_ms: int = 0) -> None:
     """Atomically bind checked candidates to the source revision used to draft them."""
     with write_transaction():
         run, scope = docs._live(run_id)
@@ -88,7 +88,9 @@ def checkpoint(run_id: str, candidates: list[Row]) -> None:
         database_id = scope["database_id"]
         heads = _heads(database_id)
         current = _events(database_id, versions={h["version"] for h in heads.values()})
+        imports = {e["id"]: e for e in imported(database_id)}
         hashes = _bindings(scope)
+        usage = defaultdict(lambda: dict(concept_reviewed=0, concept_unresolved=0))
         keys = {identity(database_id, c["anchor"]) for c in candidates}
         for candidate in candidates:
             key = identity(database_id, candidate["anchor"])
@@ -110,6 +112,22 @@ def checkpoint(run_id: str, candidates: list[Row]) -> None:
                 status=candidate["status"],
                 evidence=candidate["evidence"],
             )
+            # Local revision history always takes priority. External wording
+            # can only be offered as an unresolved proposal, and every path
+            # must also be independently recoverable from current evidence.
+            external = imports.get(key)
+            if external and not prior and _supported(external, payload):
+                draft.update(
+                    status="unresolved",
+                    payload={k: v for k, v in external.items() if k != "id"},
+                    evidence=dict(
+                        candidate["evidence"],
+                        basis="untrusted import",
+                        warnings=["Imported wording requires local review."],
+                    ),
+                )
+            table_id = candidate["evidence"]["table_id"]
+            usage[table_id]["concept_" + draft["status"]] += 1
             # A resumed run cannot overwrite a decision. A refresh producing the
             # same evidence and wording should not reopen a settled proposal.
             signature = docs._digest(draft)
@@ -128,6 +146,37 @@ def checkpoint(run_id: str, candidates: list[Row]) -> None:
                 ),
                 head.get("published_version"),
             )
+
+        batches = app.documentation_batches
+        for batch in store().query_read(
+            select(batches.c.table_id, batches.c.usage).where(
+                batches.c.run_id == run_id
+            )
+        ):
+            key = batch["table_id"]
+            stats = dict(batch["usage"], **usage[key], concept_ms=elapsed_ms)
+            elapsed_ms = 0
+            store().query_write(
+                batches.update()
+                .where(batches.c.run_id == run_id, batches.c.table_id == key)
+                .values(usage=stats)
+            )
+
+
+def _supported(external: Row, payload: Row) -> bool:
+    for link in external["links"]:
+        local = [
+            other
+            for other in payload["links"]
+            if _path(other) == _path(link)
+            and link["via"] == other["via"]
+            and link["role"] == other["role"]
+        ]
+        if not local or (
+            link["concept_id"] and local[0]["concept_id"] != link["concept_id"]
+        ):
+            return False
+    return True
 
 
 def _live(event: Row, scope: Row, hashes: dict[str, str]) -> bool:
@@ -348,3 +397,133 @@ def decide(
             ),
             head["published_version"],
         )
+
+
+def _path(link: Row) -> tuple[str, str, str | None]:
+    return link["schema"], link["table"], link["column"]
+
+
+def validate_glossary(glossary: Row, native: Row) -> None:
+    """Validate the entire portable graph before starting the model merge."""
+    entries = glossary["concepts"]
+    if (
+        type(glossary["version"]) is not int
+        or glossary["version"] != 1
+        or not isinstance(entries, list)
+    ):
+        raise ValueError("Unsupported glossary version")
+    [database] = native["data_layer"]["databases"]
+    lookup = {}
+    for schema in database["schemas"]:
+        for table in schema["tables"]:
+            lookup[schema["name"], table["name"], None] = table["id"]
+            for col in table["columns"]:
+                lookup[schema["name"], table["name"], col["name"]] = col["id"]
+    pairs = {
+        (rel["child_ids"][0], rel["parent_ids"][0])
+        for rel in native["semantic_layer"]["documentation"]["structure"][
+            "relationships"
+        ]
+        if len(rel["child_ids"]) == len(rel["parent_ids"]) == 1
+    }
+    anchors = {item["id"]: _path(item["links"][0]) for item in entries if item["links"]}
+    if len(anchors) != len(entries) or len(set(anchors.values())) != len(entries):
+        raise ValueError("Invalid glossary anchors")
+    for item in entries:
+        if set(item) != {
+            "id",
+            "name",
+            "definition",
+            "grain",
+            "unit",
+            "links",
+        } or not isinstance(item["links"], list):
+            raise ValueError("Unexpected glossary metadata")
+        for key in ("id", "name", "definition", "grain", "unit"):
+            value = item[key]
+            if (
+                not isinstance(value, str)
+                or not value.strip()
+                or len(value) > 16384
+                or "\x00" in value
+            ):
+                raise ValueError("Invalid glossary wording")
+        source = anchors[item["id"]]
+        for i, link in enumerate(item["links"]):
+            if set(link) != {"role", "schema", "table", "column", "via", "concept_id"}:
+                raise ValueError("Invalid glossary path")
+            target = _path(link)
+            peer = link["concept_id"]
+            if target not in lookup or (
+                peer is not None and (anchors.get(peer) != target or peer == item["id"])
+            ):
+                raise ValueError("Invalid concept reference")
+            role, via = link["role"], link["via"]
+            if i == 0:
+                if role != "recorded_in" or peer is not None or via is not None:
+                    raise ValueError("Invalid glossary anchor")
+            elif role == "related_to" and via and source[2] in (None, via):
+                if (lookup[source[0], source[1], via], lookup[target]) not in pairs:
+                    raise ValueError("Invalid relationship")
+            elif role != "derived_from" or via is not None:
+                raise ValueError("Invalid glossary link")
+
+
+def stage_import(database_ids: list[str], glossary: Row) -> None:
+    """Remap validated paths by qualified name. Never import approvals or replace a draft."""
+    from auto_ontology.dal import schema as s
+
+    if len(database_ids) != 1 or not glossary["concepts"]:
+        return
+    [database_id] = database_ids
+    schema, table, col = s.catalog_schema, s.catalog_table, s.catalog_column
+    paths = {}
+    for row in store().query_read(
+        select(
+            schema.c.name.label("schema"),
+            table.c.name,
+            table.c.id,
+            col.c.name.label("field"),
+            col.c.id.label("child"),
+        )
+        .select_from(schema.join(table).outerjoin(col))
+        .where(schema.c.database_id == database_id)
+    ):
+        paths[row["schema"], row["name"], None] = row["id"]
+        if row["child"]:
+            paths[row["schema"], row["name"], row["field"]] = row["child"]
+    entries = glossary["concepts"]
+    if any(_path(link) not in paths for item in entries for link in item["links"]):
+        return
+    ids = {
+        item["id"]: identity(database_id, paths[_path(item["links"][0])])
+        for item in entries
+    }
+    staged = [
+        dict(
+            item,
+            id=ids[item["id"]],
+            links=[
+                dict(link, concept_id=ids.get(link["concept_id"]))
+                for link in item["links"]
+            ],
+        )
+        for item in entries
+    ]
+    target = app.concept_imports
+    store().query_write(
+        insert(target)
+        .values(database_id=database_id, entries=staged)
+        .on_conflict_do_update(
+            index_elements=[target.c.database_id], set_={"entries": staged}
+        )
+    )
+
+
+def imported(database_id: str) -> list[Row]:
+    """Untrusted assertions. Require a live local checkpoint to offer them for review."""
+    target = app.concept_imports
+    rows = store().query_read(
+        select(target.c.entries).where(target.c.database_id == database_id)
+    )
+    return rows[0]["entries"] if rows else []
