@@ -60,7 +60,7 @@ first. There is one request per cell. No decisions are saved to a catalog.
 | Previous | Accept | Accept | Accept | Accept | Decline | Decline |
 | Revised | Accept | Accept | Accept | Accept | Accept | Accept |
 
-All five siblings passed every time. The released code chooses the third
+All five siblings passed every time. The revised code chooses the third
 position for this schema, with identical input for the two earlier runs
 whose drafts matched. The experiment reproduces sensitivity to position
 and tests the revised evidence and instructions together. It cannot
@@ -89,8 +89,8 @@ grain.
 
 A distinctive reference name now prompts the author to explain the role
 and cite a checked link. This applies to an unambiguous base record with
-one incoming relationship and at most one outgoing relationship. The
-checks require complete observed matches. They exclude view-only paths,
+one incoming relationship and at most one outgoing relationship.
+The checks require complete observed matches. They exclude view-only paths,
 self-links, bridges, ambiguous paths and partial coverage. Ordinary
 classification and grouping remain available. A matching identifier alone
 does not supply a named business role.
@@ -108,3 +108,34 @@ the frozen lists. A shipper must provide transport or delivery for orders.
 A customer must have a meaningful role such as buying, being billed or
 receiving support. Repeating the name or grouping records is insufficient.
 The existing category and credit checks remain separate as well.
+
+## A second error appeared in the intermediate build
+
+The [four intermediate captures](intermediate.csv) used revision
+`ae661f8b733cc7d0e6f84059f9a1428016c4c775`, wheel SHA-256
+`4953f64a462c401852d0aed69961677d1d98da8513e252595d82921bf8b64fba`.
+Both repetitions passed every required glossary role. Both table
+descriptions passed once and failed once. The initial author request
+for each table had the same hash across repetitions.
+
+The second Customer draft said that a customer “places invoices.”
+The invoice reference does not identify the person who issues an
+invoice. The second Shippers draft described orders “placed by
+employees.” Nothing in the cited carrier relationship establishes
+that. Qwen accepted both drafts. The earlier check required a real link
+but allowed a sentence to introduce another participant or action.
+
+The final build limits role evidence to distinctive reference names.
+It asks who fills the role on an outgoing reference or what function
+the target serves on an incoming one. The [local validator](../../../../py_ontology/documentation/grounding.py)
+checks the citation, other relationships and explicit passive actor
+phrases. It applies to reviewer changes as well as drafts. This check
+covers common wording and can miss paraphrases. The ordinary links
+remain available for field descriptions and
+the relationship graph.
+
+Another intermediate result lost the geographic context of
+`Customers.Region` once. The first author request was identical to
+the first control's. The reviewer shortened the wording to “Region of
+the customer.” This is a separate field, outside the named role path.
+It received no credit in the first intermediate run.

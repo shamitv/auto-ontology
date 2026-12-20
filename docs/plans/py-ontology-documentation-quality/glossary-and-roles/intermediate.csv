@@ -1,0 +1,5 @@
+run,status,proposal_primary,proposal_additional,proposal_coverage,row_meaning,view_prose,field_lineage,glossary_passes,role,passed,description,reason
+chinook-intermediate1,complete,9,14,75,,,,6,Customer,1,"A customer record, each associated with a support representative employee and with invoices.",The customer is linked to the employee providing support as well as to invoices.
+northwind-intermediate1,partial,8,13,100,16,102,102,8,Shippers,1,A shipping company that handles delivery for orders.,Identifies the shipping company and its role delivering orders.
+chinook-intermediate2,complete,9,14,75,,,,6,Customer,0,A customer who places invoices and is assigned a support representative.,The customer receives invoices. Attributing invoice placement to the customer reverses that billing role despite the support relationship.
+northwind-intermediate2,partial,9,13,100,16,102,102,8,Shippers,0,One shipping company that delivers orders placed by employees.,The employee reference does not establish that employees place the orders the carrier delivers.
