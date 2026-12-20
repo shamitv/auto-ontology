@@ -21,6 +21,7 @@ from py_ontology.documentation import (
     addresses,
     concept_review,
     grounding,
+    inventory,
     measures,
     quantities,
     roles,
@@ -28,7 +29,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-20"
+PROMPT_VERSION = "dictionary-21"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -143,8 +144,16 @@ class Author:
     def ask(self, data: Row, *, review: bool) -> dict[str, Definition]:
         schema = _schema(list(data["slots"]), list(data["evidence"]), review)
         prompt = _REVIEW if review else _AUTHOR
-        binary = "view" in data or "concepts" in data or "verify" in data
-        if binary:
+        inventory_review = "inventory_review" in data
+        binary = (
+            inventory_review or "view" in data or "concepts" in data or "verify" in data
+        )
+        if inventory_review:
+            prompt = inventory.REVIEW
+            schema["properties"] = {
+                s: inventory.Assessment.model_json_schema() for s in data["slots"]
+            }
+        elif binary:
             prompt = (
                 _VERIFY
                 if "verify" in data
@@ -286,6 +295,10 @@ assuming that any specific event took place. Keep the function if revising."""
         obj = json.loads(result.content, object_pairs_hook=_unique)
         if not isinstance(obj, dict) or obj.keys() != data["slots"].keys():
             raise ValueError("Missing or unknown binding")
+        if inventory_review:
+            for slot, value in obj.items():
+                check = inventory.Assessment.model_validate(value)
+                obj[slot] = check.supports_replenishment
         if binary:
             if any(type(v) is not bool for v in obj.values()):
                 raise ValueError("Invalid review decision")
@@ -645,6 +658,59 @@ def _batch(
     return out
 
 
+def _review_inventory(author: Author, slot: str, facts: Row) -> Row:
+    """Check a qualified inference once, with all of its cross-batch evidence."""
+    field = facts[slot]
+    pattern = field["replenishment"]
+    via = pattern["via"]
+    refs = [slot, pattern["stock"], pattern["threshold"], via]
+    draft = Definition(text=inventory.DESCRIPTION, basis="inferred", refs=refs)
+    # Keep only the profiles needed for this judgment. In particular, never
+    # copy examples or ranges from siblings into a new request.
+    evidence = {"T": {"table": facts["T"]["table"]}, via: facts[via]}
+    for ref in refs[:-1]:
+        evidence[ref] = {
+            k: facts[ref][k]
+            for k in ("field", "rows", "coverage", "nulls", "nonnegative", "integral")
+        }
+    evidence[slot]["replenishment"] = pattern
+    if not _problem(slot, draft, facts, grounding.context(facts)):
+        try:
+            result = author.ask(
+                dict(
+                    slots={slot: field["field"]},
+                    evidence=evidence,
+                    draft={slot: draft.model_dump()},
+                    inventory_review=True,
+                ),
+                review=True,
+            )
+        except BudgetExceeded:
+            author.usage["budget_gaps"] += 1
+        except Exception:
+            author.usage["inventory_review_unavailable"] += 1
+        else:
+            vote = result.get(slot)
+            if (
+                isinstance(vote, Verdict)
+                and vote.decision == "accept"
+                and not _conflicting(vote, draft, evidence)
+            ):
+                author.usage["accept"] += 1
+                return dict(
+                    **draft.model_dump(), status="reviewed", issue=inventory.CAUTION
+                )
+            author.usage["inventory_rejections"] += 1
+    text, _ = measures.pending_quantity(slot, facts)
+    return dict(
+        text=f"{text} {inventory.QUESTION}".strip(),
+        refs=refs,
+        status="unresolved",
+        basis="unresolved",
+        issue=inventory.QUESTION,
+    )
+
+
 def describe(author: Author, packet: Row) -> dict[str, Row]:
     """Split wide tables without losing mandatory scope and relationship evidence."""
     slots = packet["slots"]
@@ -653,7 +719,8 @@ def describe(author: Author, packet: Row) -> dict[str, Row]:
         return view_review.describe(author, packet)
     scope = grounding.context(facts)
     output = {}
-    ordered = list(slots)
+    inventory_slots = [k for k in slots if facts[k].get("replenishment")]
+    ordered = [k for k in slots if k not in inventory_slots]
     if "T" in slots and len(slots) > MAX_FIELDS:
         # Keep a table role and any supporting fields together, even if
         # the fields appear late in the physical schema. Reorder rather
@@ -696,4 +763,6 @@ def describe(author: Author, packet: Row) -> dict[str, Row]:
                 text=f"{context} {uncertainty}".strip(),
                 refs=[key, *refs],
             )
+    for key in inventory_slots:
+        output[key] = _review_inventory(author, key, facts)
     return output

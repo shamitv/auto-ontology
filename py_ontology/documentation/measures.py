@@ -96,7 +96,7 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
                 "reserved",
                 "orders",
             }:
-                uncertainty = "Confirm whether this quantity represents incoming supply or outgoing demand."
+                uncertainty = inventory.QUESTION
             if sources:
                 scales = {r["unit"] for r in sources}
                 source = "view expression"
@@ -268,6 +268,8 @@ def problem(slot: str, text: str, facts: Record) -> str:
         if not re.search(r"\b(?:unit|each|one|single|individual|per)\b", words):
             return "Retain the per-unit price distinction"
     if m.get("uncertainty"):
+        if facts[slot].get("replenishment") and text == inventory.DESCRIPTION:
+            return ""
         return (
             "Owner confirmation required. Mark the unresolved interpretation explicitly"
         )

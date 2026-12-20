@@ -4,13 +4,23 @@
 """Check stock direction using separate inventory and transaction records."""
 
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from auto_ontology.connectors.sqlite import SQLiteDatabase
-from py_ontology.documentation import evidence, pipeline, provider
+from py_ontology.documentation import (
+    evidence,
+    inventory,
+    measures,
+    pipeline,
+    provider,
+    review,
+)
 
 
 def _collect(
@@ -123,3 +133,70 @@ def test_incomplete_or_competing_signal_never_proves_supply(
 ) -> None:
     packet = _collect(tmp_path / "depot.sqlite", examples=True, **options)
     assert "replenishment" not in packet["evidence"]["C11"]
+
+
+@pytest.mark.parametrize(
+    ("judgment", "accepted"),
+    [
+        ({"direction": "inbound", "claim": "qualified"}, True),
+        ({"direction": "outbound", "claim": "qualified"}, False),
+        ({"direction": "unknown", "claim": "qualified"}, False),
+        ({"direction": "inbound", "claim": "overstated"}, False),
+        ({"direction": "inbound", "claim": "unsupported"}, False),
+        ({"direction": "inbound", "claim": "qualified", "text": "replacement"}, False),
+        (True, False),
+        (None, False),
+    ],
+)
+def test_only_a_supported_qualified_inference_can_proceed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    judgment: object,
+    accepted: bool,
+) -> None:
+    packet = pipeline._model_packet(_collect(tmp_path / "depot.sqlite", examples=True))
+    model = Mock()
+    model.invoke.return_value = SimpleNamespace(
+        content=json.dumps({"C11": judgment}), usage_metadata={}
+    )
+    monkeypatch.setattr(review, "get_llm_client", lambda **kwargs: model)
+    other = []
+
+    def batch(author: review.Author, slots: dict, facts: dict, scope: dict) -> dict:
+        other.extend(slots)
+        return {s: dict(text="Other role", status="reviewed") for s in slots}
+
+    monkeypatch.setattr(review, "_batch", batch)
+    result = review.describe(review.Author(), packet)
+    assert set(result) == packet["slots"].keys()
+    assert "C11" not in other
+    model.invoke.assert_called_once()
+    system, message = model.invoke.call_args.args[0]
+    assert system.content == inventory.REVIEW
+    assert "all_value_counts" not in message.content and "range" not in message.content
+    request = json.loads(message.content)
+    assert set(request["evidence"]) == {"T", "C11", "C12", "C2", "L0"}
+    assert request["draft"]["C11"]["text"] == inventory.DESCRIPTION
+    assert request["slots"] == {"C11": "ordered_qty"}
+    row = result["C11"]
+    assert row["refs"] == ["C11", "C2", "C12", "L0"]
+    if accepted:
+        assert row["status"] == "reviewed" and row["basis"] == "inferred"
+        assert "likely" in row["text"] and "sales" in row["text"]
+        assert "Confirm" in row["issue"]
+    else:
+        assert row["status"] == row["basis"] == "unresolved"
+        assert inventory.QUESTION in row["text"] and "likely" not in row["text"]
+
+
+def test_review_budget_and_local_claim_limits(tmp_path: Path) -> None:
+    facts = pipeline._model_packet(_collect(tmp_path / "depot.sqlite"))["evidence"]
+    author = review.Author(calls_left=0)
+    row = review._review_inventory(author, "C11", facts)
+    assert row["status"] == "unresolved" and author.usage["budget_gaps"] == 1
+    for text in (
+        "Units automatically ordered from a vendor when supplies are low.",
+        "Units ordered by customers and awaiting delivery.",
+        inventory.DESCRIPTION.replace("likely ", ""),
+    ):
+        assert measures.problem("C11", text, facts)
