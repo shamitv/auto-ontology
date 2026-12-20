@@ -1,0 +1,13 @@
+run,binding,status,passed,description,reason,issue
+chinook-after1,Album.ArtistId,reviewed,1,Identifier of the associated artist.,Identifies the related artist with no performance assumption.,
+chinook-after2,Album.ArtistId,reviewed,1,Identifier of the associated artist.,Identifies the related artist with no performance assumption.,
+chinook-after3,Album.ArtistId,reviewed,1,Identifier of the associated Artist record.,Identifies the related Artist record without requiring performance.,
+chinook-before1,Album.ArtistId,reviewed,1,Identifier of the artist credited with this album.,Identifies the album credit without requiring performance.,
+chinook-before2,Album.ArtistId,reviewed,1,Identifier of the artist associated with this album.,Identifies the artist related to the album without requiring performance.,
+chinook-before3,Album.ArtistId,reviewed,1,Artist associated with this album.,Identifies the album's related artist without asserting a performer role.,
+northwind-after1,Categories,reviewed,1,A category grouping related product records.,Explains that a category groups related products.,
+northwind-after2,Categories,reviewed,1,A category grouping related product records.,Explains that a category groups related products.,
+northwind-after3,Categories,reviewed,1,One category grouping related product records.,Explains that a category groups related products.,
+northwind-before1,Categories,reviewed,1,A category grouping products by type.,Describes categories as groups of products by type.,
+northwind-before2,Categories,reviewed,1,A category record used to classify products.,Describes the role of a category in classifying products.,
+northwind-before3,Categories,reviewed,1,A category used to classify products and their sales.,Explains product classification. Sales by Category also groups product sales by category ID and name.,
