@@ -495,3 +495,102 @@ def test_equal_evidence_does_not_select_a_record_by_sort_order() -> None:
     assert roles.row_alternative(facts, {}) == dict(
         text="One meeting associated with one host record.", refs=["L1"]
     )
+
+
+@pytest.fixture
+def sparse_parent(tmp_path: Path) -> Row:
+    path = tmp_path / "roster.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+        CREATE TABLE Crews(code);
+        CREATE TABLE Regions(code);
+        CREATE TABLE Coverage(crew, region);
+        INSERT INTO Crews VALUES(1), (2);
+        INSERT INTO Regions VALUES(1), (2);
+        INSERT INTO Coverage VALUES(1,1), (1,2);
+        """)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        packets = evidence.collect(
+            db,
+            {"Crews": ["code"], "Regions": ["code"], "Coverage": ["crew", "region"]},
+            [
+                ("Coverage", "crew", "Crews", "code"),
+                ("Coverage", "region", "Regions", "code"),
+            ],
+        )
+    return pipeline._model_packet(packets["Crews"])["evidence"]
+
+
+@pytest.mark.parametrize("verdict", ["accept", "withhold"])
+def test_sparse_parent_gets_a_checked_role_only_on_retry(
+    sparse_parent: Row, monkeypatch: pytest.MonkeyPatch, verdict: str
+) -> None:
+    author = review.Author()
+    calls = []
+    text = "A crew in the catalog, serving as one endpoint of a region association."
+    draft = review.Definition(text=text, basis="inferred", refs=["L0"])
+    accepted = review.Verdict(
+        decision="accept", text="", issue="", basis="inferred", refs=[]
+    )
+
+    def ask(data: Row, *, review: bool) -> Row:
+        calls.append(data)
+        if not review:
+            return {"T": draft}
+        return {
+            "T": accepted.model_copy(update={"decision": verdict})
+            if "issues" in data
+            else accepted
+        }
+
+    scope = grounding.context(sparse_parent)
+    assert roles.restates_label("One crew record.", sparse_parent, scope)
+    assert not roles.restates_label(
+        "A crew responsible for regional support.", sparse_parent, scope
+    )
+    monkeypatch.setattr(author, "ask", ask)
+    item = review.describe(author, dict(slots={"T": ""}, evidence=sparse_parent))["T"]
+    initial, check, retry = calls
+    assert "suggestions" not in initial
+    assert "T" in check["conflicts"]
+    assert retry["verify"] and not retry["conflicts"]
+    assert retry["draft"]["T"] == dict(
+        text="One crew with a possibly empty set of associated region records.",
+        refs=["L0"],
+        basis="inferred",
+    )
+    if verdict == "accept":
+        assert item["status"] == "reviewed" and set(item["refs"]) == {"T", "L0"}
+        assert "no matches" in item["text"]
+    else:
+        assert item["status"] == "withheld" and not item["text"]
+
+
+def test_endpoint_retry_requires_an_unambiguous_checked_set(sparse_parent: Row) -> None:
+    text = "A crew acting as an endpoint in a region association."
+    assert roles.restates_label(text, sparse_parent, {})
+    edge = sparse_parent["L0"]
+    peer = edge["bridge_peer"]
+    also_view = dict(sparse_parent, L1=dict(edge, view_link=True, child="Reports"))
+    assert not roles.guidance("T", also_view)
+    assert roles.row_alternative(also_view, {}) == roles.row_alternative(
+        sparse_parent, {}
+    )
+    for change in [
+        dict(bridge_peer=None),
+        dict(view_link=True),
+        dict(max_children=1),
+        dict(matched_child_rows=1),
+        dict(parent_rows=3),
+        dict(child="Crews"),
+        dict(bridge_peer=dict(peer, parent="Crews")),
+        dict(bridge_peer=dict(peer, parent="<unsafe>")),
+        dict(bridge_peer=dict(peer, parent="Coverage")),
+        dict(bridge_peer=dict(peer, reference=edge["reference"])),
+    ]:
+        facts = dict(sparse_parent, L0=dict(edge, **change))
+        assert not roles.restates_label(text, facts, {})
+        assert not roles.row_alternative(facts, {})
+    assert not roles.row_alternative(dict(sparse_parent, L1=edge), {})
+    sparse_parent["T"]["coverage"] = "sample"
+    assert not roles.row_alternative(sparse_parent, {})

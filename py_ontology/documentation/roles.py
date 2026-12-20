@@ -63,6 +63,42 @@ def _one_link(keys: list[str], facts: Row) -> str | None:
     return best[0] if len(best) == 1 else None
 
 
+def _sparse_bridge_role(facts: Row) -> Row | None:
+    """Describe the peer set only when a checked bridge is the sole link."""
+    root = facts["T"]
+    links = [
+        (k, v) for k, v in facts.items() if k.startswith("L") and not v.get("view_link")
+    ]
+    if len(links) != 1 or root.get("coverage") != "full" or root.get("failed_checks"):
+        return None
+    key, edge = links[0]
+    # The evidence collector supplies bridge_peer only for complete,
+    # distinct pairs. Several matches then imply several different peers.
+    peer = edge.get("bridge_peer")
+    rows = root.get("rows", 0)
+    if (
+        not peer
+        or not peer.get("target")
+        or not peer.get("reference")
+        or peer["reference"] == edge.get("reference")
+        or edge.get("parent") != root["table"]
+        or edge.get("parent_rows") != rows
+        or not 0 < edge.get("parents_without_children", 0) < rows
+        or not 1 < edge.get("max_children", 0) <= edge.get("child_rows", 0)
+        or edge.get("matched_child_rows") != edge["child_rows"]
+    ):
+        return None
+    record = _record(root["table"])
+    other = _record(peer.get("parent", ""))
+    names = {record, other, _record(edge.get("child", ""))}
+    if "" in names or len(names) != 3:
+        return None
+    return dict(
+        text=f"One {record} with a possibly empty set of associated {other} records.",
+        refs=[key],
+    )
+
+
 def row_alternative(facts: Row, scope: Row) -> Row | None:
     """Shorten a disputed table draft using only checked direct bindings."""
     if (role := scope.get("lookup_role")) and not facts[role["link"]].get("view_link"):
@@ -138,22 +174,27 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
         return dict(
             text=f"One {noun} associated with one {parents[key]} record.", refs=[key]
         )
-    return None
+    return _sparse_bridge_role(facts)
 
 
 def restates_label(text: str, facts: Row, scope: Row) -> bool:
     """Fail a bare catalog label only when a supported role is available."""
     noun = _record(facts["T"]["table"])
-    return bool(
-        noun
-        and re.fullmatch(
-            rf"(?:(?:a|an|one|the) )?{re.escape(noun)}(?: (?:entry|record|item))?"
-            r"(?: in (?:this |the )?(?:catalog(?:ue)?|database|system|table))?\.?",
-            text.strip(),
-            re.I,
-        )
-        and row_alternative(facts, scope)
+    if not noun:
+        return False
+    match = re.fullmatch(
+        rf"(?:(?:a|an|one|the) )?{re.escape(noun)}(?: (?:entry|record|item))?"
+        r"(?: in (?:this |the )?(?:catalog(?:ue)?|database|system|table))?"
+        r"(?P<endpoint>,? (?:(?:serving|acting) as )?(?:one|an?) endpoint"
+        r"(?: (?:of|in) (?:[\w-]+ ){0,5}(?:association|relationship|link))?)?\.?",
+        text.strip(),
+        re.I,
     )
+    if not match:
+        return False
+    if match["endpoint"]:
+        return bool(_sparse_bridge_role(facts))
+    return bool(row_alternative(facts, scope))
 
 
 def field_alternative(field: Row, table: str) -> Row | None:
@@ -273,7 +314,9 @@ def guidance(slot: str, facts: Row) -> Row | None:
             return classification
         # A filtered or aggregated view can match a parent as neatly as
         # its source. Give the author the checked base role from the start.
-        if any(e.get("view_link") and e["parent"] == table for e in links.values()):
+        if any(
+            e.get("view_link") and e["parent"] == table for e in links.values()
+        ) and not _sparse_bridge_role(facts):
             return row_alternative(facts, {})
         return None
 
