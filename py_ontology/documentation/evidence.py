@@ -189,6 +189,11 @@ def _distributions(tables: dict[str, Table], edges: list[Edge]) -> None:
                 row_table=child,
                 category_count=len(counts),
                 classified_rows=counts.total(),
+                # A distinct attribute of a multi-field parent can be
+                # incidental. Only suggest a classification for a lookup
+                # consisting of its key and this single descriptive field.
+                simple_lookup=set(parent.packet["slots"].values())
+                == {"", edge.binding[3], field},
             )
             if public:
                 info["counts"] = _rank(counts)

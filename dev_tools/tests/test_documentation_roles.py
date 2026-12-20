@@ -237,6 +237,24 @@ def test_shared_parent_attribute_does_not_define_a_classifier(parcels: Path) -> 
     assert not roles.row_alternative(facts, {})
 
 
+def test_one_distinct_attribute_per_entity_is_not_a_lookup(parcels: Path) -> None:
+    with closing(sqlite3.connect(parcels)) as db, db:
+        db.execute("ALTER TABLE Zone ADD COLUMN manager TEXT")
+        db.execute(
+            "UPDATE Zone SET manager = CASE WHEN area=1 THEN 'first' ELSE 'second' END"
+        )
+    with closing(SQLiteDatabase(str(parcels), read_only=True)) as db:
+        facts = evidence.collect(
+            db,
+            {"Parcel": ["no", "area", "kind"], "Zone": ["area", "label", "manager"]},
+            [("Parcel", "area", "Zone", "area")],
+            include_examples=True,
+        )["Parcel"]["evidence"]
+    assert not roles.guidance("T", facts)
+    role = roles.row_alternative(facts, {})
+    assert role and "associated" in role["text"]
+
+
 def test_group_role_requires_observed_participation_by_every_parent() -> None:
     facts = {
         "T": dict(table="Visits", coverage="full", rows=8),

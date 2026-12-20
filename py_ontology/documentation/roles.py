@@ -33,6 +33,7 @@ def _groups(table: str, rows: int, facts: Row) -> dict[str, tuple[str, str]]:
             or edge.get("matched_child_rows") != rows
             or distribution.get("classified_rows") != rows
             or distribution.get("category_count", 0) < 2
+            or not distribution.get("simple_lookup")
             # A shared property of several entities (like a region) is
             # not a name for each entity. Keep those paths as evidence.
             or distribution.get("category_count") != edge.get("parent_rows")
