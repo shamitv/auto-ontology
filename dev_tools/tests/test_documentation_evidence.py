@@ -87,6 +87,28 @@ def test_prefix_cannot_prove_keys(
         assert not table.columns
 
 
+@pytest.mark.parametrize(
+    ("tail", "expected"),
+    [
+        ([None, 0], (True, True)),
+        ([-1], (False, True)),
+        ([1.0], (True, False)),
+        ([-1.5], (False, False)),
+        (["1"], (None, None)),
+    ],
+)
+def test_numeric_shape_preserves_privacy_and_storage(
+    tail: list[_snapshot.Value], expected: tuple[bool | None, bool | None]
+) -> None:
+    profile: _snapshot.Record = {}
+    _snapshot._profile(profile, [1] * _snapshot.MIN_SUPPORT + tail, False, False)
+    assert (profile.get("nonnegative"), profile.get("integral")) == expected
+    assert not {"range", "quartiles_lower", "all_value_counts"} & profile.keys()
+    suppressed: _snapshot.Record = {}
+    _snapshot._profile(suppressed, [1], False, False)
+    assert suppressed == {"withheld": "minimum support"}
+
+
 def test_disabled_cancelled_and_expired(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

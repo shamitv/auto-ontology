@@ -105,6 +105,13 @@ def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) ->
                 facts["temporal_range"] = [min(counts), max(counts)]
             return False
     elif all(isinstance(v, (int, float)) for v in counts):
+        # Test the whole permitted column, even when examples are disabled.
+        # A Counter can merge equal REAL and INTEGER values, so check the
+        # original storage classes before treating a measure as a count.
+        facts.update(
+            nonnegative=all(v >= 0 for v in present),
+            integral=all(isinstance(v, int) for v in present),
+        )
         if not examples:
             return False
         ordered = sorted(present)
