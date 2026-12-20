@@ -79,10 +79,18 @@ tables. This confirms the failure modes on a new application store.
   A separate check challenges a qualified name that was reduced to the
   name of the record, obscuring the distinction between an organization
   and its contact.
+- All 809 supplied shipment dates and all 830 values in each of the
+  order and required date fields had a midnight clock component. The
+  declarations and storage representation allow timestamps. There is
+  no evidence of the actual hour of dispatch. The profiler marks
+  calendar precision when observed ISO dates have no time beyond
+  midnight. A nonzero clock component, including fractional seconds,
+  prevents that inference. The review checks apply to draft and revised
+  text before propagating the interpretation to a view.
 - The direction of units on order remains an owner decision when the
   source cannot distinguish supply from demand. The scoring rubric still
   counts an unresolved definition as a miss.
 
 All fixture checks and expected counts remain outside the package.
-The dictionary revision changed from `dictionary-8` to `dictionary-11`.
+The dictionary revision changed from `dictionary-8` to `dictionary-12`.
 This comparison uses new stores and does not change prior owner decisions.
