@@ -236,3 +236,37 @@ def test_quantity_roles_from_sqlite_profiles(
     assert "measure" not in facts["C2"] and "measure" not in facts["C3"]
     text, refs = measures.pending_quantity("C0", facts)
     assert "stock on hand" in text and refs == ["C1"]
+
+
+def test_compared_prices_explain_the_record_even_for_plural_tables(
+    tmp_path: Path,
+) -> None:
+    packet = collect(tmp_path / "data.sqlite", "posted_price-delta")
+    facts = pipeline._model_packet(packet["booking"])["evidence"]
+    field = facts["C1"]
+    comparison = field["measure"]["comparisons"][0]
+    link = facts[comparison]["via"]
+    edge = facts[link]
+    edge["parent"] = "RateCards"
+    for table in ("ReservationEntries", "reservation_entry"):
+        facts["T"]["table"] = edge["child"] = table
+        suggested = measures.guidance("C1", facts)
+        assert (
+            suggested["text"]
+            == "Posted price recorded on this reservation entry record for the associated rate card."
+        )
+        assert suggested["refs"] == ["C1", comparison, link]
+        proposal = review.Definition(**suggested, basis="inferred")
+        assert not review._problem("C1", proposal, facts, grounding.context(facts))
+    vague = "Posted price recorded in the reservation entry table."
+    assert measures.problem("C1", vague, facts)
+    assert not measures.problem("C1", "The posted price for one reservation.", facts)
+    for modifier in (
+        dict(view_link=True),
+        dict(matched_child_rows=1),
+        dict(parent="unsafe<label>"),
+    ):
+        changed = {**facts, link: {**edge, **modifier}}
+        safe = measures.guidance("C1", changed)
+        assert safe["text"] == "Posted price recorded on this reservation entry record."
+        assert safe["refs"] == ["C1", comparison]

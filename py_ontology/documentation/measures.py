@@ -6,7 +6,7 @@
 from collections import defaultdict
 import re
 
-from . import rules
+from . import roles, rules
 from ._snapshot import Record, Table
 from .provider import Scope
 
@@ -190,6 +190,30 @@ def pending_quantity(slot: str, facts: Record) -> tuple[str, list[str]]:
     return "", []
 
 
+def _price_subject(field: Record, facts: Record) -> tuple[str, list[str]]:
+    """Name the related item only when a single comparison covers this record."""
+    measure = field["measure"]
+    comparisons = measure.get("comparisons", [])
+    if measure["side"] != "child record" or len(comparisons) != 1:
+        return "", []
+    check = facts.get(comparisons[0], {})
+    link = check.get("via")
+    edge = facts.get(link, {})
+    source = facts["T"]
+    if (
+        check.get("measure") != field["field"]
+        or source.get("coverage") != "full"
+        or not source.get("rows")
+        or edge.get("view_link")
+        or edge.get("child") != source["table"]
+        or edge.get("parent") == source["table"]
+        or edge.get("matched_child_rows") != source["rows"]
+        or not (subject := roles._record(edge.get("parent", "")))
+    ):
+        return "", []
+    return f" for the associated {subject}", [link]
+
+
 def guidance(slot: str, facts: Record) -> Record | None:
     field = facts[slot]
     measure = field.get("measure")
@@ -198,7 +222,6 @@ def guidance(slot: str, facts: Record) -> Record | None:
     label = _phrase(field["field"])
     if not label:
         return None
-    record = _phrase(facts["T"]["table"]) or "source"
     refs = [slot, *measure.get("comparisons", [])]
     role = measure["role"]
     if role == "rate":
@@ -211,10 +234,10 @@ def guidance(slot: str, facts: Record) -> Record | None:
     elif role == "deduction":
         text = f"The {label} value subtracted directly from another amount in a view calculation."
     elif role == "price" and measure["side"] in {"parent record", "child record"}:
-        if record.endswith("s") and not record.endswith(("ss", "us")):
-            text = f"{label.capitalize()} recorded in the {record} table."
-        else:
-            text = f"{label.capitalize()} recorded on this {record} record."
+        row = roles._record(facts["T"]["table"]) or "source"
+        subject, links = _price_subject(field, facts)
+        text = f"{label.capitalize()} recorded on this {row} record{subject}."
+        refs.extend(links)
     else:
         return None
     return dict(text=text, refs=refs)
@@ -240,6 +263,19 @@ def problem(slot: str, text: str, facts: Record) -> str:
         r"\b(?:fraction|rate|percent\w*)\b", words
     ):
         return "The view subtracts this value directly. A rate is unsupported"
+    if m["role"] == "price" and m["side"] in {"parent record", "child record"}:
+        label = _phrase(facts[slot]["field"])
+        table = _phrase(facts["T"]["table"])
+        if (
+            label
+            and table
+            and re.fullmatch(
+                rf"(?:the )?{re.escape(label)} (?:(?:stored|recorded|listed) )?"
+                rf"(?:in|on|from) (?:the )?{re.escape(table)} table\.?",
+                words.strip(),
+            )
+        ):
+            return "Explain the price for an individual record. Its storage location alone does not distinguish the roles"
     if m["role"] == "price" and m["side"] == "parent record":
         if re.search(
             r"\b(?:charges?|charged|paid|pays?|billed|purchased|buyer|customer|invoiced|sold)\b",
