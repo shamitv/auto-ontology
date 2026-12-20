@@ -11,10 +11,17 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
-**[Glossary and business role results](glossary-and-roles/results.md).**
+**[Customer and address review results](consistent-review/results.md).**
+The Customer glossary concept and Customers.Region passed all three
+fresh Qwen comparisons on both wheels. The [focused tests](consistent-review/investigation.md)
+show how the package handles unsupported assignments and vague geographic
+descriptions. The final wheel passed 69/69 Chinook and 66/69 Northwind
+definition checks. Inventory direction still needs owner input.
+
+**[Earlier glossary and business role results](glossary-and-roles/results.md).**
 Shippers and Customer passed all three fresh Qwen comparisons. Negative
 Northwind glossary votes fell from eight to zero. One Customer glossary
-vote and one Northwind region description still need attention. The
+vote and one Northwind region description prompted the follow-up. The
 [investigation](glossary-and-roles/investigation.md) reproduces the earlier
 calculation failure and traces the two table descriptions to their evidence.
 
