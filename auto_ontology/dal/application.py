@@ -274,3 +274,48 @@ documentation_imports = Table(
     ),
     Column("entries", JSON, nullable=False),
 )
+
+# Pointers outlive replaceable dictionary runs. Each immutable revision contains
+# the typed links and sanitized evidence that the owner saw together.
+documentation_concepts = Table(
+    "app_documentation_concept",
+    APPLICATION,
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("id", Text, primary_key=True),
+    Column("version", Text, nullable=False),
+    Column("published_version", Text),
+)
+concept_revisions = Table(
+    "app_concept_revision",
+    APPLICATION,
+    Column("sequence", Integer, primary_key=True),
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("concept_id", Text, nullable=False),
+    Column("version", Text, unique=True, nullable=False),
+    Column("event", JSON, nullable=False),
+)
+
+# An imported model might not have a live connection. Preserve the remapped
+# declarations without granting any local publication or approval rights.
+concept_imports = Table(
+    "app_concept_import",
+    APPLICATION,
+    Column(
+        "database_id",
+        Text,
+        ForeignKey(catalog_database.c.id, ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("entries", JSON, nullable=False),
+)
