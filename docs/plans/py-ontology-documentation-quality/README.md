@@ -11,7 +11,14 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
-**[Latest follow-up on both databases](follow-up/results.md).** The revised
+**[Glossary and business role results](glossary-and-roles/results.md).**
+Shippers and Customer passed all three fresh Qwen comparisons. Negative
+Northwind glossary votes fell from eight to zero. One Customer glossary
+vote and one Northwind region description still need attention. The
+[investigation](glossary-and-roles/investigation.md) reproduces the earlier
+calculation failure and traces the two table descriptions to their evidence.
+
+**[Previous follow-up on both databases](follow-up/results.md).** The revised
 wheel passed 22/23 Northwind and 23/23 Chinook definition checks in each
 of three fresh comparisons. It recovered two definitions across the pairs.
 Inventory direction still needs owner input. The report also records a
