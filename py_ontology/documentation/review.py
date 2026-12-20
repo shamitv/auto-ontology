@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-14"
+PROMPT_VERSION = "dictionary-15"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -185,6 +185,18 @@ For an inferred draft or revision use the supplied lookup_role.text verbatim
 with its link as evidence if supported. Otherwise mark unresolved.
 An acceptance must still have empty text, refs and issue. Leave field
 definitions independent."""
+        if (
+            not binary
+            and "T" in data["slots"]
+            and data.get("scope", {}).get("role_links")
+        ):
+            prompt += """
+For T use the reference names and direction in scope.role_links to explain
+the business role in plain English. What does this entity provide or receive,
+and for whom or for what? Cite the supporting L IDs in refs. A repeated
+label or grouping of related records is insufficient. Describe purpose
+without claiming an event happened or participation is mandatory. Apply
+this to drafts and revisions of T only."""
         content = json.dumps(
             data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         )
@@ -285,12 +297,11 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
             text, facts["T"]["table"], facts[slot].get("field", "")
         ):
             return "Preserve whose name this column records. The table name alone loses the field's distinguishing role"
-    if (
-        slot == "T"
-        and proposal.basis == "inferred"
-        and roles.restates_label(text, facts, scope)
-    ):
-        return "Explain the role of this record. A repeated name or catalog label alone is insufficient"
+    if slot == "T" and proposal.basis == "inferred":
+        if roles.restates_label(text, facts, scope):
+            return "Explain the role of this record. A repeated name or catalog label alone is insufficient"
+        if (links := scope.get("role_links")) and refs.isdisjoint(links):
+            return "Explain the business role and cite the supporting direct link in role_links"
     if proposal.basis == "inferred" and (why := measures.problem(slot, text, facts)):
         return why
     if proposal.basis == "inferred" and (why := quantities.problem(slot, text, facts)):
@@ -488,6 +499,8 @@ def _batch(
     out = {}
     disputes = {}
     refused = {}
+    if "T" in slots and (links := roles.role_links(facts)):
+        scope = dict(scope, role_links=links)
     options = _suggestions(slots, facts, scope)
     for attempt in range(2):
         if attempt:

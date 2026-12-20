@@ -99,6 +99,62 @@ def _sparse_bridge_role(facts: Row) -> Row | None:
     )
 
 
+def _named_reference(edge: Row) -> bool:
+    """A name like ReviewedBy conveys more than an ordinary copy of a key."""
+    name = _noun(edge.get("reference", ""))
+    target = _noun(edge.get("target", ""))
+    parent = _record(edge["parent"])
+    if not (name and target and parent):
+        return False
+    generic = {"id", "key", "code", "identifier", "ref", "reference", "fk"}
+    return bool(set(name.split()).difference(generic, target.split(), parent.split()))
+
+
+def role_links(facts: Row) -> list[str]:
+    """Surface a named role on a fully checked, unambiguous base record.
+
+    The reference name is evidence for the author, never a sentence or a
+    promise that a service was performed. Keep ordinary grouping, lookup,
+    bridge and classification roles on their existing paths.
+    """
+    root = facts["T"]
+    table, rows = root["table"], root.get("rows")
+    if (
+        root.get("coverage") != "full"
+        or not rows
+        or root.get("failed_checks")
+        or root.get("key_pair")
+        or _groups(table, rows, facts)
+    ):
+        return []
+    incoming, outgoing = [], []
+    for key, edge in facts.items():
+        if not key.startswith("L") or edge.get("view_link"):
+            continue
+        if (
+            edge.get("bridge_peer")
+            or edge["parent"] == edge["child"]
+            or not edge.get("child_rows")
+            or edge.get("matched_child_rows") != edge["child_rows"]
+        ):
+            return []
+        if edge["parent"] == table:
+            if (
+                edge.get("parent_rows") != rows
+                or edge.get("parents_without_children") != 0
+            ):
+                return []
+            incoming.append(key)
+        elif edge["child"] == table:
+            if edge["child_rows"] != rows:
+                return []
+            outgoing.append(key)
+    if len(incoming) != 1 or len(outgoing) > 1:
+        return []
+    links = incoming + outgoing
+    return links if any(_named_reference(facts[k]) for k in links) else []
+
+
 def row_alternative(facts: Row, scope: Row) -> Row | None:
     """Shorten a disputed table draft using only checked direct bindings."""
     if (role := scope.get("lookup_role")) and not facts[role["link"]].get("view_link"):
@@ -106,7 +162,7 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
     root = facts["T"]
     table, rows = root["table"], root.get("rows")
     noun = _record(table)
-    if not noun or not rows or root.get("coverage") != "full":
+    if not noun or not rows or root.get("coverage") != "full" or role_links(facts):
         return None
     parents = {
         key: _record(edge["parent"])
@@ -193,6 +249,16 @@ def restates_label(text: str, facts: Row, scope: Row) -> bool:
     # additional business qualifier for independent review.
     words = set(re.findall(r"[^\W_]+", text.casefold()))
     subject = set(noun.split())
+    if links := role_links(facts):
+        # Naming both ends of a link still leaves its purpose unexplained.
+        generic = set(
+            "groups grouping grouped related records linked associated with".split()
+        )
+        for key in links:
+            for name in (facts[key]["child"], facts[key]["parent"]):
+                generic.update(_noun(name).split())
+                generic.update(_record(name).split())
+        return subject <= words and not words.difference(generic, _ROW_WORDS)
     if subject <= words and not words.difference(subject, _ROW_WORDS):
         return bool(row_alternative(facts, scope))
     match = re.fullmatch(

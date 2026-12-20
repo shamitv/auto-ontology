@@ -283,6 +283,106 @@ def test_group_role_requires_observed_participation_by_every_parent() -> None:
     assert not roles.row_alternative(facts, {})
 
 
+@pytest.fixture
+def auditors() -> Row:
+    assignment = dict(
+        child="Inspections",
+        reference="ReviewedBy",
+        parent="Auditors",
+        target="AuditorID",
+        child_rows=6,
+        parent_rows=2,
+        matched_child_rows=6,
+        parents_without_children=0,
+        null_child_keys=0,
+        max_children=3,
+    )
+    return dict(
+        T=dict(table="Auditors", coverage="full", rows=2),
+        L0=dict(assignment, child="Recent", view_link=True),
+        L1=assignment,
+    )
+
+
+def test_named_references_preserve_the_direction_of_both_roles(auditors: Row) -> None:
+    assert roles.role_links(auditors) == ["L1"]
+    assert not roles.guidance("T", auditors)
+    assert not roles.row_alternative(auditors, {})
+    auditors["L1"]["reference"] = "auditor_id"
+    assert not roles.role_links(auditors)
+    assert roles.guidance("T", auditors)["refs"] == ["L1"]
+    auditors["L2"] = dict(
+        child="Auditors",
+        reference="MentorKey",
+        parent="Staff",
+        target="StaffKey",
+        child_rows=2,
+        matched_child_rows=2,
+        null_child_keys=0,
+    )
+    assert roles.role_links(auditors) == ["L1", "L2"]
+    assert not roles.row_alternative(auditors, {})
+    auditors["L2"]["matched_child_rows"] = 1
+    assert not roles.role_links(auditors)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(view_link=True),
+        dict(reference="ref"),
+        dict(reference="use <markup>"),
+        dict(bridge_peer={"parent": "Teams"}),
+        dict(matched_child_rows=5),
+        dict(parents_without_children=1),
+    ],
+)
+def test_named_roles_need_one_complete_base_path(auditors: Row, changes: Row) -> None:
+    auditors["L1"].update(changes)
+    assert not roles.role_links(auditors)
+
+
+@pytest.mark.parametrize("cited", [True, False])
+def test_grouping_is_redrafted_with_business_evidence_and_reviewed(
+    auditors: Row, monkeypatch: pytest.MonkeyPatch, cited: bool
+) -> None:
+    calls = []
+    author = review.Author()
+    accepted = review.Verdict(
+        decision="accept", text="", issue="", basis="inferred", refs=[]
+    )
+    first = review.Definition(
+        text="One auditor grouping related inspection records.",
+        basis="inferred",
+        refs=["L1"],
+    )
+    second = review.Definition(
+        text="An auditor responsible for reviewing inspections.",
+        basis="inferred",
+        refs=["L1" if cited else "L0"],
+    )
+
+    def ask(data: Row, *, review: bool) -> Row:
+        calls.append(data)
+        if review:
+            return {"T": accepted}
+        return {"T": second if "issues" in data else first}
+
+    monkeypatch.setattr(author, "ask", ask)
+    result = review.describe(author, dict(slots={"T": "Auditors"}, evidence=auditors))
+    draft, check, retry, final = calls
+    assert "suggestions" not in draft and "suggestions" not in retry
+    assert all(c["scope"]["role_links"] == ["L1"] for c in calls)
+    assert "T" in check["conflicts"]
+    assert final["draft"]["T"] == second.model_dump()
+    if cited:
+        assert result["T"]["text"] == second.text
+        assert result["T"]["refs"] == ["T", "L1"]
+    else:
+        assert "cite" in final["conflicts"]["T"]
+        assert result["T"]["status"] == "withheld"
+
+
 def test_use_a_supported_business_role_instead_of_a_catalog_label(
     parcels: Path,
 ) -> None:
