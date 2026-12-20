@@ -12,10 +12,10 @@ distinguish them. Both were built locally. Neither was uploaded to PyPI.
 
 | Identity | Control | Revised |
 | --- | --- | --- |
-| Packaged revision | `7a45676685c2ed97a1fba2300846e1035a2fdf37` | `e19cead5455f536b83cf947544775a35063112d6` |
-| Dictionary revision | `dictionary-14` | `dictionary-16` |
-| Wheel | `58d05ee50e996e30ddd49720ae73a5c7a8f58c29a90516582e8eed2b773184b6` | `027763d19dda3b855f8e39c7a85227e0472d2f323589aa0f6384d8512fcac1c4` |
-| Source distribution | `fccca493cac22c9a12338ae683b890fd111c2f8f81cbb70f15187e31dbb59ae9` | `39f63787d5846175fcef958afd1cfeae75707413aa1520d6ceeb1b2312e2ba7a` |
+| Packaged revision | `7a45676685c2ed97a1fba2300846e1035a2fdf37` | `fa68aa53f9f5282815484844468226eeaf67d78d` |
+| Dictionary revision | `dictionary-14` | `dictionary-18` |
+| Wheel | `58d05ee50e996e30ddd49720ae73a5c7a8f58c29a90516582e8eed2b773184b6` | `081f397eecb44cbb08a7f82e0701f955a0e8e14bb23d7ad92068d13769efe0e0` |
+| Source distribution | `fccca493cac22c9a12338ae683b890fd111c2f8f81cbb70f15187e31dbb59ae9` | `ea0ff606b5c0b7227157ff44e3940babf73e86b8aa0ab18a48ee35b5c20a531e` |
 
 ## Build and test checks
 
@@ -29,7 +29,7 @@ distinguish them. Both were built locally. Neither was uploaded to PyPI.
   documentation modules, source manifest and wheel file inventory.
 - Ruff checks and format verification passed for the six changed Python
   files. In a clean checkout, `python -m pytest -q dev_tools/tests auto_ontology/dal/tests/local`
-  passed **481 tests**. Starlette issued one deprecation warning about
+  passed **486 tests**. Starlette issued one deprecation warning about
   using httpx in its test client.
 - Installed the wheel in an empty virtual environment, checked dependency
   compatibility and ran the installed [package](../../../../dev_tools/check_wheel.py)
@@ -53,14 +53,14 @@ distinguish them. Both were built locally. Neither was uploaded to PyPI.
    on connection. Example sharing is enabled for these public fixtures.
    Field restrictions still apply.
 3. Run the two fixtures concurrently, as in the most recent follow-up.
-   The order for each source is control 1, intermediate 1 and 2,
-   control 2 and 3, revised 3, revised 1 and 2. Pair numbers denote
-   repetitions. The [intermediate results](intermediate.csv) stay
-   separate because they came from a different wheel. Keep all three
-   controls, whose package and inputs did not change. Include every
-   run of the final wheel, including partial dictionaries. This differs
-   from the original sequential protocol. Shared load and order limit
-   timing comparisons. Keep the position experiment out of the scores.
+   The order for each source is control 1, [first build](intermediate.csv)
+   runs 1 and 2, controls 2 and 3, [second build](second-build.csv)
+   runs 3, 1 and 2, then final runs 1, 2 and 3. Pair numbers denote
+   repetitions. Retain all three controls because the control wheel
+   and inputs stayed fixed. Include all six final runs, including
+   partial dictionaries. Keep the ten intermediate runs and the focused
+   diagnostics separate. This differs from the original sequential
+   protocol. Shared load and order limit timing comparisons.
 4. Compare installed files to wheel members, verify source digests and
    compare schema SQL and typed row values with the references. Check
    that run and database identities are new and that there are no prior
