@@ -270,13 +270,16 @@ def for_scope(
             table.omit("view definition unavailable")
         labels[t.label] = table
         fields[t.label] = list(t.columns)
-    _checks(labels, fields, list(scope.links))
+    _checks(labels, fields, list(scope.links), scope)
     measures.annotate(data, scope)
     return {ident: table.packet for ident, table in data.items()}
 
 
 def _checks(
-    data: dict[str, Table], tables: dict[str, list[str]], links: list[Link]
+    data: dict[str, Table],
+    tables: dict[str, list[str]],
+    links: list[Link],
+    scope: Scope | None = None,
 ) -> dict[str, Record]:
     if len(links) > _MAX_LINKS:
         for table in data.values():
@@ -284,16 +287,45 @@ def _checks(
         return {name: t.packet for name, t in data.items()}
     edges = []
     outgoing = Counter()
+    views = (
+        {t.label for t in scope.relations.values() if t.kind == "view"}
+        if scope
+        else set()
+    )
+    inferred_children = set()
+    inferred_parents = set()
     for i, link in enumerate(sorted(set(links))):
         if is_cancelled():
             raise InterruptedError("Documentation cancelled")
+        child, _, parent, _ = link
+        via_view = child in views or parent in views
         # A competing binding is still ambiguous if its recheck failed.
-        outgoing[link[0]] += 1
+        # View projections cannot supply or displace an association's keys.
+        if not via_view:
+            outgoing[child] += 1
         edge = _edge(data, f"L{i}", link)
         if edge:
             edges.append(edge)
+            if via_view:
+                data[child].facts[edge.label]["view_link"] = True
+            elif scope and link not in scope.declared:
+                inferred_children.add(child)
+                inferred_parents.add(parent)
+    if scope:
+        # Retain view edges for lineage and observations. Only annotate the
+        # provenance needed to distinguish competing base-record roles.
+        for edge in edges:
+            child, _, parent, _ = edge.binding
+            if edge.binding in scope.declared and (
+                child in inferred_children or parent in inferred_parents
+            ):
+                data[child].facts[edge.label]["declared"] = True
     for name, table in data.items():
-        child_keys = {e.binding[1]: e for e in edges if e.binding[0] == name}
+        child_keys = {
+            e.binding[1]: e
+            for e in edges
+            if e.binding[0] == name and not table.facts[e.label].get("view_link")
+        }
         if outgoing[name] == 2 and len(child_keys) == 2:
             a, b = child_keys.values()
             complete = [

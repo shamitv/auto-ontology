@@ -384,3 +384,114 @@ def test_name_has_a_role_independent_of_the_record(
     assert bool(reason) == ambiguous
     if ambiguous:
         assert "whose name" in reason
+
+
+@pytest.mark.parametrize("view_name", ["Active", "Visible"])
+def test_checked_base_record_precedes_filtered_views(
+    tmp_path: Path, view_name: str
+) -> None:
+    from py_ontology.documentation import provider
+
+    path = tmp_path / "ledger.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(f"""
+        CREATE TABLE Batches(code INTEGER PRIMARY KEY);
+        CREATE TABLE Readings(ref INTEGER REFERENCES Batches(code), sample INTEGER);
+        CREATE TABLE Adjustments(ref INTEGER);
+        CREATE VIEW {view_name} AS SELECT ref FROM Readings WHERE sample < 4;
+        INSERT INTO Batches VALUES(1),(2);
+        INSERT INTO Readings VALUES(1,1),(1,2),(2,3),(2,4);
+        INSERT INTO Adjustments VALUES(1),(2),(2);
+        """)
+    scope = provider.Scope.from_catalog(
+        dict(
+            database_name="ledger",
+            fingerprint="revision",
+            tables=[
+                dict(
+                    id=name,
+                    name=name,
+                    table_type=kind,
+                    columns=[dict(id=name + ".key", name=field)]
+                    + (
+                        [dict(id="reading.sample", name="sample")]
+                        if name == "Readings"
+                        else []
+                    ),
+                )
+                for name, kind, field in [
+                    ("Batches", "table", "code"),
+                    ("Readings", "table", "ref"),
+                    ("Adjustments", "table", "ref"),
+                    (view_name, "view", "ref"),
+                ]
+            ],
+            links=[
+                dict(child_id=child + ".key", parent_id="Batches.key", method=method)
+                for child, method in [
+                    (view_name, "verified"),
+                    ("Readings", "declared"),
+                    ("Adjustments", "verified"),
+                ]
+            ],
+        )
+    )
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        packets = evidence.for_scope(
+            provider.SQLiteProvider(db), scope, include_examples=True
+        )
+    facts = pipeline._model_packet(packets["Batches"])["evidence"]
+    links = {v["child"]: k for k, v in facts.items() if k.startswith("L")}
+    assert facts[links[view_name]]["matched_child_rows"] == 3
+    expected = dict(
+        text="One batch grouping related reading records.", refs=[links["Readings"]]
+    )
+    assert roles.row_alternative(facts, grounding.context(facts)) == expected
+    assert roles.guidance("T", facts) == expected
+    assert not review._problem(
+        "T",
+        review.Definition(**expected, basis="inferred"),
+        facts,
+        grounding.context(facts),
+    )
+    del facts[links["Adjustments"]]
+    assert roles.row_alternative(facts, grounding.context(facts)) == expected
+    del facts[links["Readings"]]
+    assert not roles.row_alternative(facts, grounding.context(facts))
+
+
+def test_equal_evidence_does_not_select_a_record_by_sort_order() -> None:
+    facts = {
+        "T": dict(table="Teams", coverage="full", rows=5),
+        "L0": dict(
+            child="Bids",
+            parent="Teams",
+            max_children=3,
+            parent_rows=5,
+            parents_without_children=0,
+        ),
+        "L1": dict(
+            child="Members",
+            parent="Teams",
+            max_children=3,
+            parent_rows=5,
+            parents_without_children=0,
+        ),
+    }
+    assert not roles.row_alternative(facts, {})
+    facts["L1"]["declared"] = True
+    assert roles.row_alternative(facts, {}) == dict(
+        text="One team grouping related member records.", refs=["L1"]
+    )
+    facts["L0"]["declared"] = True
+    assert not roles.row_alternative(facts, {})
+    facts = {
+        "T": dict(table="Meetings", coverage="full", rows=5),
+        "L0": dict(child="Meetings", parent="Sites", matched_child_rows=5),
+        "L1": dict(child="Meetings", parent="Hosts", matched_child_rows=5),
+    }
+    assert not roles.row_alternative(facts, {})
+    facts["L1"]["declared"] = True
+    assert roles.row_alternative(facts, {}) == dict(
+        text="One meeting associated with one host record.", refs=["L1"]
+    )

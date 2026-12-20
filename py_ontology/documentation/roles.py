@@ -28,7 +28,8 @@ def _groups(table: str, rows: int, facts: Row) -> dict[str, tuple[str, str]]:
         via = distribution.get("via")
         edge = facts.get(via, {})
         if (
-            edge.get("child") != table
+            edge.get("view_link")
+            or edge.get("child") != table
             or edge.get("parent") == table
             or edge.get("matched_child_rows") != rows
             or distribution.get("classified_rows") != rows
@@ -56,9 +57,15 @@ def _record(name: str) -> str:
     return noun
 
 
+def _one_link(keys: list[str], facts: Row) -> str | None:
+    """Prefer a declaration. An arbitrary ordering cannot resolve a tie."""
+    best = [key for key in keys if facts[key].get("declared")] or keys
+    return best[0] if len(best) == 1 else None
+
+
 def row_alternative(facts: Row, scope: Row) -> Row | None:
     """Shorten a disputed table draft using only checked direct bindings."""
-    if role := scope.get("lookup_role"):
+    if (role := scope.get("lookup_role")) and not facts[role["link"]].get("view_link"):
         return dict(text=role["text"], refs=[role["link"]])
     root = facts["T"]
     table, rows = root["table"], root.get("rows")
@@ -69,6 +76,7 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
         key: _record(edge["parent"])
         for key, edge in facts.items()
         if key.startswith("L")
+        and not edge.get("view_link")
         and edge["child"] == table != edge["parent"]
         and edge.get("matched_child_rows") == rows
         and _record(edge["parent"])
@@ -99,32 +107,34 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
         )
     # A parent record can organize a group of children, even though this
     # alone establishes neither the purpose nor exclusivity of that group.
-    for key, edge in facts.items():
-        if (
-            key.startswith("L")
-            and edge["parent"] == table != edge["child"]
-            and edge.get("parent_rows") == rows
-            and edge.get("parents_without_children") == 0
-            and edge.get("max_children", 0) > 1
-            and (child := _record(edge["child"]))
-        ):
-            for label, group in facts.items():
-                if (
-                    label.startswith("D")
-                    and group.get("via") == key
-                    and group.get("simple_lookup")
-                    and group.get("category_count") == rows
-                    and group.get("classified_rows") == edge.get("child_rows")
-                ):
-                    return dict(
-                        text=f"One {noun} category used to classify {child} records.",
-                        refs=[key, label],
-                    )
-            return dict(
-                text=f"One {noun} grouping related {child} records.", refs=[key]
-            )
-    if parents:
-        key = next(iter(parents))
+    children = [
+        key
+        for key, edge in facts.items()
+        if key.startswith("L")
+        and not edge.get("view_link")
+        and edge["parent"] == table != edge["child"]
+        and edge.get("parent_rows") == rows
+        and edge.get("parents_without_children") == 0
+        and edge.get("max_children", 0) > 1
+        and _record(edge["child"])
+    ]
+    if key := _one_link(children, facts):
+        edge = facts[key]
+        child = _record(edge["child"])
+        for label, group in facts.items():
+            if (
+                label.startswith("D")
+                and group.get("via") == key
+                and group.get("simple_lookup")
+                and group.get("category_count") == rows
+                and group.get("classified_rows") == edge.get("child_rows")
+            ):
+                return dict(
+                    text=f"One {noun} category used to classify {child} records.",
+                    refs=[key, label],
+                )
+        return dict(text=f"One {noun} grouping related {child} records.", refs=[key])
+    if key := _one_link(list(parents), facts):
         return dict(
             text=f"One {noun} associated with one {parents[key]} record.", refs=[key]
         )
@@ -236,7 +246,14 @@ def guidance(slot: str, facts: Row) -> Row | None:
                     text=f"One {noun} record that can be associated with a record of the same kind.",
                     refs=[key],
                 )
-        return _classification(table, rows, facts)
+        classification = _classification(table, rows, facts)
+        if classification:
+            return classification
+        # A filtered or aggregated view can match a parent as neatly as
+        # its source. Give the author the checked base role from the start.
+        if any(e.get("view_link") and e["parent"] == table for e in links.values()):
+            return row_alternative(facts, {})
+        return None
 
     field = facts[slot]
     if (

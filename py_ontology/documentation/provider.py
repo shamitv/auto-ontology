@@ -44,6 +44,7 @@ class Scope:
     revision: str
     relations: dict[str, Relation]
     links: tuple[Link, ...]
+    declared: frozenset[Link] = frozenset()
 
     @classmethod
     def from_catalog(cls, raw: Record) -> "Scope":
@@ -81,12 +82,22 @@ class Scope:
         if len({t.label for t in relations.values()}) != len(relations):
             raise ValueError("Ambiguous catalog names")
         links = []
+        declared = set()
         for link in raw["links"]:
             a, b = link["child_id"], link["parent_id"]
             if a not in fields or b not in fields:
                 raise ValueError("Reference outside this catalog")
-            links.append((*fields[a], *fields[b]))
-        return cls(raw["database_name"], raw["fingerprint"], relations, tuple(links))
+            binding = (*fields[a], *fields[b])
+            links.append(binding)
+            if link.get("method") == "declared":
+                declared.add(binding)
+        return cls(
+            raw["database_name"],
+            raw["fingerprint"],
+            relations,
+            tuple(links),
+            frozenset(declared),
+        )
 
 
 class Provider(Protocol):
