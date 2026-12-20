@@ -1,0 +1,5 @@
+revision,source,repetition,proposal_coverage,proposal_primary,proposal_additional,view_row_meaning,view_prose,field_lineage,draft_tokens,missed_bindings,withheld,unresolved
+c63e1d21,chinook,1,75,9,14,,,,77238,,0,0
+c63e1d21,chinook,2,75,9,13,,,,75614,Playlist,0,0
+c63e1d21,northwind,1,100,9,13,16,102,102,168313,Products.UnitsOnOrder,0,1
+c63e1d21,northwind,2,100,8,13,16,102,102,157058,Order Details.UnitPrice | Products.UnitsOnOrder,0,1

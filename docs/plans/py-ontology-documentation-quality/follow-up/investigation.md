@@ -22,9 +22,24 @@ Python package. Only the evaluation uses the two public samples.
 | The collection became music-only and the credit implied performance | Qualifiers after the noun escaped the original check. A link to a generic identifier establishes an association. | [Grounding](../../../../py_ontology/documentation/grounding.py) checks for overlapping groups of child records that cover the parent population. It challenges unsupported domain qualifiers and offers a neutral reference description. |
 | A quantity had only a clarification question | The last step replaced the whole draft with its uncertainty. | [Measure handling](../../../../py_ontology/documentation/measures.py) can describe an ordered, reserved or pending quantity alongside a separately stored stock count. It cites both fields and retains the question and unresolved status. |
 
-The dictionary revision changed from `dictionary-12` to `dictionary-13`.
+The dictionary revision changed from `dictionary-12` to `dictionary-14`.
 These are bounded English-language checks. They cannot verify arbitrary
 paraphrases, and a checked relationship alone does not establish a policy.
+
+## Additional findings during the comparison
+
+- When the parent and child share a price, a plural table name triggered
+  a suggestion that gave only the storage location. The revision describes
+  the price on a single record. For a child measure it names an associated
+  item only when one comparison uses a verified base link covering all
+  records and the identifier can safely be used in prose. The check also
+  applies to replacement text from the reviewer.
+- A parent with no children on some rows lost its meaning when the draft
+  only called it an endpoint of an association. The fallback can now
+  describe the set of peers and allow an empty set when there is one
+  checked bridge, the pairs are complete and distinct and some parents
+  have multiple peers. A model must review that alternative before it
+  becomes a proposal. Competing base links disable the fallback.
 
 ## Tests and comparison
 
@@ -47,8 +62,9 @@ roles separately, outside the original denominators.
   entity. It must allow a show credit without implying a performance.
 
 Compare three pairs on **each** source. Run the two databases alongside
-each other in the same order, control then revision, revision then
-control, control then revision. Use a new installed environment, catalog,
+each other. The intended sequence alternated the two builds by pair.
+The [build record](validation.md) explains the actual order after two
+corrections and which intermediate outputs are separate. Use a new installed environment, catalog,
 source copy, output directory and session for each capture. Preserve names,
 DDL, view SQL and values. Check source fingerprints and installed files,
 then inspect decisions, viewer readback, native and Apache Ossie exports,
