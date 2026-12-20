@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from auto_ontology.utils.llm_invoke import get_llm_client
 from py_ontology import _runtime
 from py_ontology.documentation import (
+    addresses,
     concept_review,
     grounding,
     measures,
@@ -176,6 +177,15 @@ refer only to the current draft."""
 For a field marked temporal_precision, describe the calendar date only.
 Do not imply a clock time, even if the storage type can hold one.
 Explain which event or target date the value describes when present."""
+        if not binary and any(
+            data["evidence"].get(k, {}).get("address_role") for k in data["slots"]
+        ):
+            prompt += """
+For a field marked address_role, the companion names support a geographic
+subdivision of the recorded address. Preserve that meaning in drafts and
+revisions. Avoid guessing the format, listing administrative subtypes or
+requiring a value. Keep any explicit address qualifier. Companion names
+are context only, not extra fields to define or cite."""
         if (
             not binary
             and "lookup_role" in data.get("scope", {})
@@ -310,6 +320,8 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     if slot != "T" and proposal.basis == "inferred":
         if why := grounding.field_problem(text, facts[slot]):
             return why
+        if why := addresses.problem(slot, text, facts):
+            return why
         if roles.loses_name_role(
             text, facts["T"]["table"], facts[slot].get("field", "")
         ):
@@ -392,6 +404,7 @@ def _suggestions(
         hint = (
             quantities.guidance(slot, facts)
             or measures.guidance(slot, facts)
+            or addresses.guidance(slot, facts)
             or roles.guidance(slot, facts)
             or grounding.reference_guidance(slot, facts)
         )
@@ -501,7 +514,11 @@ def _check_drafts(
         "issues" in data
         and (
             "T" in proposed
-            or all(data["evidence"][s].get("withheld") for s in proposed)
+            or all(
+                data["evidence"][s].get("withheld")
+                or data["evidence"][s].get("address_role")
+                for s in proposed
+            )
         )
         and not issues
         and proposed == data.get("suggestions")

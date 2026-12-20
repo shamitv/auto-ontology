@@ -66,6 +66,64 @@ def test_sibling_labels_survive_wide_schema_without_values(
     assert not addresses.problem("T", "A plot in the survey.", batch)
 
 
+@pytest.mark.parametrize("decision", ["accept", "withhold"])
+def test_reviewer_cannot_strip_the_geographic_role(
+    monkeypatch: pytest.MonkeyPatch, decision: str
+) -> None:
+    packet = dict(
+        slots={"C0": "Province"},
+        evidence={
+            "T": dict(table="Sites", coverage="full", rows=8),
+            "C0": dict(
+                field="Province",
+                rows=8,
+                nulls=2,
+                coverage="full",
+                mixed_text_shapes=True,
+                address_role=dict(
+                    role="geographic subdivision",
+                    companions=["Town", "Country", "Address"],
+                ),
+            ),
+        },
+    )
+    author = review.Author()
+    requests = []
+    vague = review.Verdict(
+        decision="revise",
+        text="Province of this site.",
+        refs=[],
+        basis="inferred",
+        issue="Avoid claiming a uniform abbreviation.",
+    )
+    checked = review.Verdict(
+        decision=decision, text="", issue="", refs=[], basis="inferred"
+    )
+
+    def ask(data: dict, *, review: bool) -> dict:
+        requests.append(data)
+        if not review:
+            return {"C0": draft}
+        return {"C0": checked if data.get("verify") else vague}
+
+    draft = review.Definition(
+        text="Province code for the address.", basis="inferred", refs=[]
+    )
+    monkeypatch.setattr(author, "ask", ask)
+    result = review.describe(author, packet)["C0"]
+    initial, verdict, retry = requests
+    assert "format" in verdict["conflicts"]["C0"]
+    assert "geographic" in retry["issues"]["C0"]
+    assert retry["verify"] and retry["draft"] == initial["suggestions"]
+    assert author.usage["blocked_revisions"] == 1
+    if decision == "accept":
+        assert result["status"] == "reviewed" and result["refs"] == ["C0"]
+        assert result["text"].startswith("Geographic subdivision")
+        assert "no value" in result["text"]
+    else:
+        assert result["status"] == "withheld" and not result["text"]
+
+
 def test_foreign_key_role_precedes_address_inference(tmp_path: Path) -> None:
     path = tmp_path / "survey.sqlite"
     fields = ["site", "district", "town", "country", "postal_code"]
