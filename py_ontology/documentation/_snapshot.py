@@ -260,6 +260,12 @@ def _scan(
             lineage = facts["lineage"]
             if facts.get("distinct") == 1:
                 lineage["warnings"].append("The observed non-null output is constant.")
+            if lineage.get("source_key") and facts.get("distinct", 0) < len(
+                values
+            ) - facts.get("nulls", 0):
+                lineage["warnings"].append(
+                    "An input key repeats in the observed output."
+                )
             if facts.get("nulls"):
                 lineage["warnings"].append("Some observed rows have no value.")
             if facts.get("mixed_storage"):
@@ -297,7 +303,12 @@ def _views(
         table.facts["T"]["view"] = result.facts
         for key, name in table.packet["slots"].items():
             if key != "T":
-                table.facts[key]["lineage"] = result.field(name)
+                info = result.field(name)
+                table.facts[key]["lineage"] = info
+                if info["operation"] == "projection" and len(info["inputs"]) == 1:
+                    ref = info["inputs"][0]
+                    if (ref["column"],) in relations[ref["table_id"]].keys:
+                        info["source_key"] = True
 
 
 def read(

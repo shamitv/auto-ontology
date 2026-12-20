@@ -98,7 +98,11 @@ def test_lineage_and_grain(tmp_path: Path) -> None:
     assert "left join" in result["Join"]["T"]["view"]["joins"][0]
     assert result["Join"]["T"]["view"]["warnings"]
     assert result["Rank"]["T"]["view"]["grain"] == "window"
-    assert result["Rank"]["C1"]["lineage"]["operation"] == "window"
+    window = result["Rank"]["C1"]["lineage"]
+    assert window["operation"] == "window"
+    assert [c["column"] for c in window["inputs"]] == ["fee"]
+    assert [c["column"] for c in window["partition"]] == ["vendor_code"]
+    assert [c["column"] for c in window["ordering"]] == ["ref"]
 
 
 @pytest.mark.parametrize(

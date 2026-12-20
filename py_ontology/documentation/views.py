@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 # SPDX-License-Identifier: Apache-2.0
 
-"""Local, bounded SQL evidence. Neither SQL nor its literals enter a proposal."""
+"""Local view evidence with bounded parsing and sanitized expression summaries."""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -343,15 +343,25 @@ def _project(
         if key in outputs or not key:
             raise Unresolved
         value = item.unalias()
-        refs = inputs(value)
+        # Partition and ordering keys affect a window, but they are not
+        # operands of the aggregate being applied to its rows.
+        operand = value.this if isinstance(value, exp.Window) else value
+        refs = inputs(operand)
         lineage = dict(
             status="resolved",
             operation=_operation(value),
             expression=render(value),
             inputs=refs,
-            origins=inputs(value, "origins"),
+            origins=inputs(operand, "origins"),
             warnings=[],
         )
+        if isinstance(value, exp.Window):
+            lineage["partition"] = _unique(
+                [ref for e in value.args.get("partition_by", []) for ref in inputs(e)]
+            )
+            lineage["ordering"] = (
+                inputs(value.args["order"]) if value.args.get("order") else []
+            )
         scales = _scale(value, columns)
         if scales:
             lineage["scales"] = scales
@@ -443,7 +453,10 @@ def _project(
         primary = sources[anchor].facts["sources"][0]["table"]
         row = f"One record from {primary}"
         if joins:
-            row += " joined with " + ", ".join(n for n in names if n != primary)
+            others = [n for n in names if n != primary]
+            row += " joined with " + (
+                ", ".join(others) if others else "the same source"
+            )
         fields = {
             n.unalias().name.lower(): n.alias_or_name.lower()
             for n in node.selects
@@ -454,6 +467,14 @@ def _project(
             for k in sources[anchor].keys
             if set(k) <= fields.keys()
         )
+    if grain in ("group", "aggregate"):
+        computed = [
+            o["expression"]
+            for o in outputs.values()
+            if o["operation"] not in ("projection", "constant", "window", "calculation")
+        ]
+        if computed and len(computed[0]) < 180:
+            row += " reporting " + computed[0]
     if any(k["operation"] == "window" for k in outputs.values()):
         row += " with window calculations"
         if grain == "projection":
@@ -461,7 +482,21 @@ def _project(
     if facts["filters"]:
         row += " filtered by " + " and ".join(facts["filters"])
     facts.update(grain=grain, row=row + ".")
-    inherited = [r.facts for r in sources.values() if r.facts["grain"] != "source"]
+    # Sharing a CTE through several aliases should not duplicate its entire
+    # dependency tree at every level when the evidence is serialized.
+    inherited = [
+        {
+            k: v
+            for k, v in r.facts.items()
+            if k
+            in ("row", "grain", "sources", "filters", "grouping", "joins", "ordering")
+        }
+        for r in [
+            *sources.values(),
+            *(nested[id(s.expression)] for s in scope.subquery_scopes),
+        ]
+        if r.facts["grain"] != "source"
+    ]
     if inherited:
         facts["subqueries"] = inherited
     return Result(facts, outputs, tuple(keys))
@@ -499,10 +534,17 @@ def analyze(
             ):
                 raise Unresolved
             create = statements[0]
+            target = (
+                create.this.this if isinstance(create.this, exp.Schema) else create.this
+            )
+            if target.name.lower() != t.name.lower():
+                raise Unresolved
             query = create.expression
             if _has_forbidden(query) or sum(1 for _ in query.walk()) > _MAX_NODES:
                 raise Unresolved
-            if len(by_name) != len(relations):
+            if len(by_name) != len(relations) or len(
+                {n.lower() for n in t.columns}
+            ) != len(t.columns):
                 raise Unresolved
             tree = qualify(
                 query,
@@ -531,10 +573,14 @@ def analyze(
                 view.outputs
             ) != len(names):
                 raise Unresolved
+            rename = dict(zip(view.outputs, (n.lower() for n in names), strict=True))
+            view.keys = tuple(tuple(rename[n] for n in key) for key in view.keys)
             view.outputs = dict(
                 zip((x.lower() for x in names), view.outputs.values(), strict=True)
             )
             resolved[t.id] = view
+        if len({n.lower() for n in t.columns}) != len(t.columns):
+            raise Unresolved
         outputs = {}
         for name in t.columns:
             ref = t.reference(name)

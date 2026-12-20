@@ -161,7 +161,10 @@ def guidance(slot: str, facts: Record) -> Record | None:
     elif role == "deduction":
         text = f"The {label} value subtracted directly from another amount in a view calculation."
     elif role == "price" and measure["side"] in {"parent record", "child record"}:
-        text = f"{label.capitalize()} recorded on this {record} record."
+        if record.endswith("s") and not record.endswith(("ss", "us")):
+            text = f"{label.capitalize()} recorded in the {record} table."
+        else:
+            text = f"{label.capitalize()} recorded on this {record} record."
     else:
         return None
     return dict(text=text, refs=refs)
