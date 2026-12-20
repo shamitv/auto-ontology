@@ -14,7 +14,7 @@ from unittest.mock import Mock
 import pytest
 
 from auto_ontology.connectors.sqlite import SQLiteDatabase
-from py_ontology.documentation import addresses, evidence, provider, review
+from py_ontology.documentation import addresses, evidence, grounding, provider, review
 from py_ontology.documentation._snapshot import Table
 
 
@@ -292,3 +292,68 @@ def test_vessel_address_does_not_imply_delivery() -> None:
     facts["C0"]["withheld"] = "restricted field"
     addresses.annotate({"p": Table(dict(slots=slots, evidence=facts))}, _scope(fields))
     assert "postal_context" not in facts["C0"]
+
+
+def test_declined_postal_wording_is_not_offered_for_another_vote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = dict(_VALID, text="Postal code for the mailing address.")
+    declined = dict(
+        _ACCEPT, decision="withhold", issue="Cannot establish this meaning."
+    )
+    repeated = dict(original, text=original["text"].upper().rstrip("."))
+    model = _client(
+        monkeypatch,
+        dict(C0=original, C1=_NEIGHBOR),
+        dict(C0=declined, C1=_ACCEPT),
+        dict(C0=repeated),
+        dict(C0=_ACCEPT),
+    )
+    result = review.describe(review.Author(), _packet())["C0"]
+    retry = json.loads(model.invoke.call_args_list[2].args[0][1].content)
+    assert "suggestions" not in retry and "draft" not in retry
+    assert result["status"] == "withheld" and "repeated" in result["issue"]
+
+
+def test_mixed_retry_cannot_exchange_roles_or_lose_an_unrelated_correction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unsafe = dict(
+        _VALID,
+        text="Postal code for the delivery address.",
+        decision="revise",
+        issue="Assume the destination.",
+    )
+    model = _client(
+        monkeypatch,
+        dict(C0=_UNCLEAR, C1=dict(_NEIGHBOR, text="Mandatory priority.")),
+        dict(C0=_ACCEPT, C1=_ACCEPT),
+        dict(C1=_NEIGHBOR),
+        dict(C0=unsafe, C1=_ACCEPT),
+    )
+    results = review.describe(review.Author(), _packet())
+    redraft, retry = [
+        json.loads(c.args[0][1].content) for c in model.invoke.call_args_list[2:]
+    ]
+    assert set(redraft["slots"]) == {"C1"}
+    assert set(retry["draft"]) == {"C0", "C1"} and "verify" not in retry
+    assert results["C0"]["status"] == "withheld" and not results["C0"]["text"]
+    assert results["C1"]["status"] == "reviewed"
+
+
+@pytest.mark.parametrize(
+    "prefix", ["billing", "bill_to", "shipping", "deliver_to", "mailing", "return"]
+)
+def test_postal_fallback_preserves_the_actual_qualifier(prefix: str) -> None:
+    fields = [
+        prefix + "_" + part for part in ("postal_code", "address", "city", "country")
+    ]
+    slots = {f"C{i}": n for i, n in enumerate(fields)}
+    facts = {k: dict(field=v, coverage="skipped") for k, v in slots.items()}
+    facts["T"] = dict(table="Parcels", coverage="full")
+    facts["C0"]["withheld"] = "restricted field"
+    addresses.annotate({"p": Table(dict(slots=slots, evidence=facts))}, _scope(fields))
+    hint = addresses.postal_alternative(facts["C0"])
+    assert hint and prefix.replace("_", "-") in hint["text"]
+    item = review.Definition(**hint, basis="inferred")
+    assert not review._problem("C0", item, facts, grounding.context(facts))
