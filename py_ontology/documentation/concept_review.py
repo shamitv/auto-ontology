@@ -22,31 +22,71 @@ definition and links are consistent with the stated record, checked paths and
 operations. A recorded_in link anchors the concept. A related_to link goes from
 a referencing field (via) to its parent. A derived_from link identifies an input
 or its origin, not an equality. Paths have already been verified locally.
+For a view, check each definition against its rendered expression and the
+shared row context. A joined source need not appear in the arithmetic.
+Preserve the recorded operations even if they look redundant. Input scales
+apply only inside that expression and do not establish the output unit.
+The expression takes precedence over a role inferred from a name.
 The definition need not enumerate every dependency. Reject conflated measures,
 unsupported units or incompatible aggregation levels. An unknown unit or
 omitted business policy is appropriate where evidence cannot establish it.
 Never supply alternate identifiers, SQL or text."""
 
 
-def _packet(group: tuple[Row, ...]) -> Row:
+def _path_key(link: Row) -> tuple[str, ...]:
+    return tuple(
+        link.get(k) or "" for k in ("schema", "table", "column", "role", "via")
+    )
+
+
+def _packet(group: tuple[Row, ...], facts: Row) -> Row:
+    view = facts["T"].get("view", {})
+    fields = {
+        row["field"]: row["lineage"]
+        for key, row in facts.items()
+        if key.startswith("C") and row.get("lineage", {}).get("status") == "resolved"
+    }
     slots = {}
     evidence = {}
     for index, item in enumerate(group):
         payload = item["payload"]
-        facts = item["evidence"]
+        checked = item["evidence"]
+        anchor, *paths = payload["links"]
         slot = f"G{index}"
         slots[slot] = {k: payload[k] for k in ("name", "definition", "grain", "unit")}
         # Omit local IDs, unrestricted evidence, values and owner decisions.
         evidence[slot] = dict(
             paths=[
                 {k: link.get(k) for k in ("role", "schema", "table", "column", "via")}
-                for link in payload["links"]
+                for link in [anchor, *sorted(paths, key=_path_key)]
             ],
-            operation=facts["operation"],
-            role=facts["role"],
-            warnings=facts["warnings"],
+            operation=checked["operation"],
+            role=checked["role"],
+            warnings=checked["warnings"],
         )
-    return dict(concepts=True, slots=slots, evidence=evidence)
+        if view.get("status") != "resolved":
+            continue
+        field = fields.get(anchor["column"], {})
+        if expression := field.get("expression"):
+            evidence[slot]["expression"] = expression
+            scales = [
+                dict(
+                    input={k: scale["input"][k] for k in ("schema", "table", "column")},
+                    unit=scale["unit"],
+                )
+                for scale in field.get("scales", [])
+                if scale["input"] in field["inputs"]
+            ]
+            if scales:
+                evidence[slot]["scales"] = scales
+    packet = dict(concepts=True, slots=slots, evidence=evidence)
+    if view.get("status") == "resolved":
+        packet["row_context"] = {
+            k: view[k]
+            for k in ("grain", "joins", "grouping", "key_join_source", "warnings")
+            if view.get(k)
+        }
+    return packet
 
 
 def verify(
@@ -63,10 +103,15 @@ def verify(
     for table in tables:
         ident = table["table_id"]
         previous = table["evidence"].get("_concept_checks", {})
-        for group in itertools.batched(grouped[ident], MAX_FIELDS):
+        # The first link is the physical anchor. Fresh catalogs assign new
+        # IDs, which must not change slot positions or batch boundaries.
+        ordered = sorted(
+            grouped[ident], key=lambda item: _path_key(item["payload"]["links"][0])
+        )
+        for group in itertools.batched(ordered, MAX_FIELDS):
             if is_cancelled():
                 raise InterruptedError
-            packet = _packet(group)
+            packet = _packet(group, table["evidence"])
             key = docs._digest(packet)
             if key in previous:
                 accepted = previous[key]

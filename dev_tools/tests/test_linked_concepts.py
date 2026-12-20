@@ -4,8 +4,14 @@
 """Glossary evidence must distinguish homonyms, grains and competing derivations."""
 
 from copy import deepcopy
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
 
 from auto_ontology.dal.concepts import identity
+from py_ontology.documentation import concept_review, review
 from py_ontology.documentation.concepts import candidates
 
 
@@ -82,3 +88,92 @@ def test_same_label_different_grains_and_units() -> None:
     )
     assert invalid["status"] == "unresolved"
     assert len(invalid["payload"]["links"]) == 1
+
+
+def test_link_review_binds_checked_arithmetic_to_stable_slots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tables = [
+        _source("samples", "Mass"),
+        _source("rules", "Loss"),
+        _source("reports", "Remaining", "view"),
+    ]
+    raw = dict(
+        database_id="id",
+        database_name="example",
+        tables=tables,
+        fingerprint="v1",
+        links=[],
+    )
+    batch = _batch(tables[-1], "Mass after loss.", "unknown")
+    facts = batch["evidence"]
+    sources = [
+        dict(schema=t["schema_name"], table=t["name"], table_id=t["id"])
+        for t in tables[:2]
+    ]
+    mass, loss = [
+        dict(s, column="amount", column_id=s["table_id"] + "-value") for s in sources
+    ]
+    join = "inner join on Mass.kind = Loss.kind"
+    facts["T"]["view"] = dict(
+        status="resolved",
+        row="One sample joined with a loss rule.",
+        grain="join",
+        sources=sources,
+        key_join_source="Mass",
+        joins=[join],
+        private="unshared",
+    )
+    expression = "Mass.amount × (1 − Loss.amount)"
+    facts["C0"]["lineage"] = dict(
+        status="resolved",
+        operation="calculation",
+        expression=expression,
+        inputs=[mass, loss],
+        scales=[dict(input=loss, unit="fraction"), dict(input={}, unit="unshared")],
+        sql="unshared",
+    )
+    author = review.Author()
+    ask = Mock(
+        return_value=dict(
+            G0=SimpleNamespace(decision="accept"),
+            G1=SimpleNamespace(decision="withhold"),
+        )
+    )
+    checkpoint = Mock()
+    monkeypatch.setattr(author, "ask", ask)
+    monkeypatch.setattr(concept_review.docs, "record_concept_check", checkpoint)
+
+    drafts = candidates(raw, [batch])
+    concept_review.verify(author, "run", drafts, [batch])
+    packet = ask.call_args.args[0]
+    assert packet["row_context"] == dict(
+        grain="join", key_join_source="Mass", joins=[join]
+    )
+    assert "expression" not in packet["evidence"]["G0"]
+    field = packet["evidence"]["G1"]
+    assert field["expression"] == expression
+    assert field["scales"] == [
+        dict(input=dict(schema="rules", table="Loss", column="amount"), unit="fraction")
+    ]
+    assert all(
+        key not in json.dumps(packet)
+        for key in ("unshared", "column_id", "table_id", "concept_id")
+    )
+    assert [d["status"] for d in drafts] == ["reviewed", "unresolved"]
+
+    # A different catalog order must reuse decisions for the same physical slots.
+    _, _, digest, votes, _ = checkpoint.call_args.args
+    facts["_concept_checks"] = {digest: votes}
+    facts["T"]["view"]["sources"].reverse()
+    drafts = candidates(raw, [batch])[::-1]
+    concept_review.verify(author, "run", drafts, [batch])
+    assert [d["status"] for d in drafts] == ["unresolved", "reviewed"]
+    ask.assert_called_once()
+    checkpoint.assert_called_once()
+
+    # A changed operand scale invalidates that checkpoint, even with identical prose.
+    facts["C0"]["lineage"]["scales"][0]["unit"] = "percentage points"
+    concept_review.verify(author, "run", candidates(raw, [batch]), [batch])
+    assert ask.call_count == 2
+    assert checkpoint.call_args.args[2] != digest
