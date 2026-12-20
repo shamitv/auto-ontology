@@ -265,7 +265,11 @@ def _project(
 ) -> Result:
     node = scope.expression
     if isinstance(node, exp.Union):
-        left, right = (nested[id(part.expression)] for part in scope.union_scopes)
+        # Read branches in SQL order directly from the syntax tree. The
+        # optimizer's intermediate scope attributes vary across releases.
+        left, right = (
+            nested[id(part.unnest())] for part in (node.this, node.expression)
+        )
         if len(left.outputs) != len(right.outputs):
             raise Unresolved
         unique = node.args.get("distinct") is not False
@@ -546,11 +550,13 @@ def analyze(
                 {n.lower() for n in t.columns}
             ) != len(t.columns):
                 raise Unresolved
+            # A nonempty schema already disables inference on SQLGlot 30.17.
+            # Later versions removed infer_schema. Resolve every reference
+            # against the scoped catalog again before recording any lineage.
             tree = qualify(
                 query,
                 dialect=dialect,
                 schema=schema,
-                infer_schema=False,
                 quote_identifiers=False,
                 identify=False,
             )

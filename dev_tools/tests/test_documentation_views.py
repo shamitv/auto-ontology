@@ -126,6 +126,37 @@ def test_set_operations_and_quoted_names(tmp_path: Path, op: str, grain: str) ->
     ]
 
 
+def test_qualification_with_explicit_catalog_across_sqlglot_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = views.qualify
+
+    # SQLGlot 30.41 removed infer_schema. Simulate the shared keyword set
+    # even when running on a version that still accepts that argument.
+    def qualify(query, *, dialect, schema, quote_identifiers, identify):
+        return original(
+            query,
+            dialect=dialect,
+            schema=schema,
+            quote_identifiers=quote_identifiers,
+            identify=identify,
+        )
+
+    monkeypatch.setattr(views, "qualify", qualify)
+    data = observe(
+        tmp_path / "scoped.db",
+        """
+        CREATE TABLE asset(code TEXT);
+        CREATE TABLE restricted(code TEXT);
+        CREATE VIEW listed AS SELECT * FROM asset;
+        CREATE VIEW private_list AS SELECT * FROM restricted;
+        """,
+        hide="restricted",
+    )
+    assert data["listed"]["C0"]["lineage"]["inputs"][0]["column_id"] == "asset.0"
+    assert data["private_list"]["T"]["view"]["status"] == "unresolved"
+
+
 def test_hidden_dependencies_and_literals_never_enter_profile(tmp_path: Path) -> None:
     data = observe(
         tmp_path / "audit.db",
