@@ -296,7 +296,10 @@ def import_model(
     embed: bool = True,
 ) -> dict[str, Any]:
     """Validate and apply a YAML model document in either supported format."""
-    if isinstance(yaml_text, bytes) and zipfile.is_zipfile(io.BytesIO(yaml_text)):
+    is_archive = isinstance(yaml_text, bytes) and zipfile.is_zipfile(
+        io.BytesIO(yaml_text)
+    )
+    if is_archive:
         with zipfile.ZipFile(io.BytesIO(yaml_text)) as archive:
             if sorted(archive.namelist()) != sorted(OSSIE_EXPORT_FILES):
                 raise ValueError("Expected a Py-Ontology OSSIE export")
@@ -315,18 +318,17 @@ def import_model(
     # A standalone documentation download omits executable definitions. Never
     # let its subset replace an existing model. Treat provenance as untrusted.
     provenance = None
+    validated_native = None
     if session.is_local():
-        native = payload
-        if source_format is ModelFormat.OSSIE:
-            from auto_ontology._vendor.ossie.native_converter import (
-                _auto_ontology_extension_data,
-            )
+        from py_ontology.documentation._import import inspect_local
 
-            native = _auto_ontology_extension_data(payload).get("native_document")
-        layer = native.get("semantic_layer") if isinstance(native, dict) else None
-        if isinstance(layer, dict) and isinstance(layer.get("documentation"), dict):
-            provenance = layer["documentation"]
-    if source_format is ModelFormat.OSSIE:
+        validated_native, provenance, full = inspect_local(
+            payload, ossie=source_format is ModelFormat.OSSIE, archive=is_archive
+        )
+        replace = replace and full
+    if validated_native is not None:
+        payload = validated_native
+    elif source_format is ModelFormat.OSSIE:
         payload = yaml.safe_load(convert_ossie_to_auto_ontology(yaml_text))
     document = AutoOntologyModelDocument.model_validate(payload)
     embed_buffer = ImportEmbedBuffer() if embed and not session.is_local() else None
@@ -337,7 +339,13 @@ def import_model(
 
                 with session.write_transaction():
                     summary = dal.apply_import_model(document, replace=False)
-                    import_provenance(summary["database_ids"], provenance)
+                    import_provenance(
+                        summary["database_ids"], provenance, document=document
+                    )
+                    if "glossary" in provenance:
+                        from auto_ontology.dal.concepts import stage_import
+
+                        stage_import(summary["database_ids"], provenance["glossary"])
             else:
                 summary = dal.apply_import_model(
                     document,

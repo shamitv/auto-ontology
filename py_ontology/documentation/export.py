@@ -11,17 +11,17 @@ import zipfile
 
 import yaml
 
-from auto_ontology._vendor.ossie import convert_auto_ontology_to_ossie
-from auto_ontology._vendor.ossie.ontology import build_ontology_documents
-from auto_ontology.dal import documentation as docs
+from auto_ontology.dal import concepts, documentation as docs
 from auto_ontology.dal.session import write_transaction
 from auto_ontology.server.model_interchange import service
 from auto_ontology.server.model_interchange.schemas import (
     AutoOntologyModelDocument,
     ExportRequest,
 )
+from py_ontology.documentation import _ossie
 
 Row = dict[str, Any]
+Format = Literal["native", "ossie"]
 
 
 class ExportError(Exception):
@@ -32,19 +32,84 @@ def _yaml(data: Row) -> bytes:
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True).encode()
 
 
-def _portable(document: AutoOntologyModelDocument) -> Row:
-    # Redact before conversion. Ossie embeds a copy of the input model in
-    # nonportable_extensions, even if the fields have no sample property.
-    data = document.model_dump(mode="python")
-    for db in data["data_layer"]["databases"]:
-        for schema in db["schemas"]:
-            for table in schema["tables"]:
-                for col in table["columns"]:
-                    del col["sample_values"]
-    return data
+def _issue(
+    issues: list[Row],
+    reason: str,
+    *,
+    destination: str = "all",
+    objects: list[str] | None = None,
+    remedy: str = "Review the catalog before sharing.",
+    block: bool = False,
+) -> None:
+    issues.append(
+        dict(
+            severity="error" if block else "warning",
+            destination=destination,
+            objects=objects or [],
+            reason=reason,
+            remedy=remedy,
+        )
+    )
 
 
-def _snapshot(name: str) -> tuple[AutoOntologyModelDocument, Row, list[str]]:
+def _structure(scope: Row) -> Row:
+    unique = []
+    for table in scope["tables"]:
+        ids = {c["name"]: c["id"] for c in table["columns"]}
+        unique.extend(
+            dict(table_id=table["id"], columns=[ids[name] for name in key])
+            for key in table["unique_keys"]
+        )
+    return dict(version=1, unique_keys=unique, relationships=scope["relationships"])
+
+
+def _scope_links(
+    document: AutoOntologyModelDocument, scope: Row, issues: list[Row]
+) -> None:
+    layer = document.semantic_layer
+    allowed = {
+        pair
+        for group in scope["relationships"]
+        for pair in zip(group["child_ids"], group["parent_ids"], strict=True)
+    }
+    declared = document.data_layer.foreign_keys
+    document.data_layer.foreign_keys = [
+        key
+        for key in declared
+        if (key.source_column_id, key.target_column_id) in allowed
+    ]
+    if len(declared) != len(document.data_layer.foreign_keys):
+        _issue(issues, "Inactive declared key pairs are omitted.")
+    attrs = {a.id: a.column_id for t in layer.terms for a in t.columns_attributes}
+    retained = [
+        fk
+        for fk in layer.semantic_fks
+        if fk.use_in_join_paths
+        and (fk.column_id, attrs.get(fk.column_attribute_id)) in allowed
+    ]
+    if len(retained) < len(layer.semantic_fks):
+        _issue(issues, "Inactive or unverified semantic links are omitted.")
+    layer.semantic_fks = retained
+    for fk in retained:
+        fk.rationale = None
+        fk.vector_distance = None
+        fk.containment = None
+    physical = {
+        (f.source_column_id, f.target_column_id)
+        for f in document.data_layer.foreign_keys
+    }
+    active = {(f.column_id, attrs[f.column_attribute_id]) for f in retained}
+    if allowed != physical | active:
+        _issue(
+            issues,
+            "The catalog did not supply every active relationship.",
+            block=True,
+            remedy="Refresh the connection and its documentation.",
+        )
+
+
+def _snapshot(name: str) -> tuple[Row, list[Row]]:
+    issues: list[Row] = []
     with write_transaction():
         value = docs.read(name)
         if not value["run"] or value["run"]["status"] not in ("complete", "partial"):
@@ -66,157 +131,163 @@ def _snapshot(name: str) -> tuple[AutoOntologyModelDocument, Row, list[str]]:
                 "The export includes restricted or unavailable bindings."
             )
         provenance = docs.portable_provenance(scope, value)
-    warnings = []
+        provenance["glossary"] = concepts.portable(scope)
+    if scope["incomplete_schema"]:
+        _issue(
+            issues,
+            "The catalog and source schema disagree.",
+            objects=[name],
+            block=True,
+            remedy="Ingest the connection again and refresh documentation.",
+        )
+    provenance["structure"] = _structure(scope)
+    provenance["source_revision"] = scope["fingerprint"]
     layer = document.semantic_layer
     if layer.custom_analyses or any(layer.sql_attributes.model_dump().values()):
-        warnings.append(
-            "SQL attributes and custom analyses are omitted. Use the full model export to transfer executable definitions."
+        _issue(
+            issues,
+            "SQL attributes and custom analyses are omitted.",
+            remedy="Use the full model export to transfer executable definitions.",
         )
     layer.custom_analyses.clear()
     layer.sql_attributes = type(layer.sql_attributes)()
-    allowed = {(e["child_id"], e["parent_id"]) for e in scope["links"]}
-    declared = document.data_layer.foreign_keys
-    document.data_layer.foreign_keys = [
-        key
-        for key in declared
-        if (key.source_column_id, key.target_column_id) in allowed
-    ]
-    if len(declared) != len(document.data_layer.foreign_keys):
-        warnings.append("Inactive or unsupported declared key pairs are omitted.")
-    attrs = {a.id: a.column_id for t in layer.terms for a in t.columns_attributes}
-    retained = [
-        fk
-        for fk in layer.semantic_fks
-        if fk.use_in_join_paths
-        and (fk.column_id, attrs.get(fk.column_attribute_id)) in allowed
-    ]
-    if len(retained) < len(layer.semantic_fks):
-        warnings.append("Inactive or unverified semantic links are omitted.")
-    layer.semantic_fks = retained
-    for fk in retained:
-        fk.rationale = None
-        fk.vector_distance = None
-        fk.containment = None
+    _scope_links(document, scope, issues)
     if document.data_layer.joins:
-        warnings.append("The documentation export excludes custom join expressions.")
+        _issue(issues, "The documentation export excludes custom join expressions.")
         document.data_layer.joins.clear()
     for term in layer.terms:
         term.generation_note = None
-        if len(term.represents) > 1:
-            warnings.append(
-                f"Ossie narrows {term.name} to one of its {len(term.represents)} tables. Other fields and links may be lost."
-            )
     if value["run"]["status"] == "partial":
-        warnings.append("The documentation run is incomplete.")
+        _issue(issues, "The documentation run is incomplete.")
     if any(p["stale"] for batch in value["tables"] for p in batch["proposals"]):
-        warnings.append(
-            "Some proposals are stale. The export uses current catalog text."
+        _issue(
+            issues, "Some proposals are stale. The export uses current catalog text."
         )
     if len(provenance["approvals"]) < len(tables) + sum(map(len, expected.values())):
-        warnings.append(
-            "The catalog includes definitions without owner approval. Drafts and rule candidates are excluded."
+        _issue(
+            issues,
+            "The catalog includes definitions without owner approval. Drafts and rule candidates are excluded.",
         )
-    return document, provenance, warnings
+    # Redact before any conversion. Ossie embeds a copy of the native document.
+    data = document.model_dump(mode="python")
+    for db in data["data_layer"]["databases"]:
+        for schema in db["schemas"]:
+            for table in schema["tables"]:
+                for col in table["columns"]:
+                    del col["sample_values"]
+    data["semantic_layer"]["documentation"] = provenance
+    provenance["revision"] = docs._digest(data)
+    return data, issues
 
 
-def _ossie(
-    document: AutoOntologyModelDocument, warnings: list[str]
-) -> tuple[Row, Row, Row]:
-    projected = service._project_terms_onto_one_table(document)
-    source = _portable(projected)
-    source["semantic_layer"]["documentation"] = {"version": 1, "approvals": []}
-    model = yaml.safe_load(convert_auto_ontology_to_ossie(_yaml(source).decode()))
-    tables = {
-        ".".join([sch.database_name, sch.name, t.name]): t
-        for db in document.data_layer.databases
-        for sch in db.schemas
-        for t in sch.tables
+def _ossie_documents(native: Row, issues: list[Row]) -> _ossie.Documents:
+    model = _ossie.project(native)
+    ontology, mapping = _ossie.mappings(model)
+    mapped = {
+        m["concept"] for m in mapping["concept_mappings"] if m.get("object_mappings")
     }
-    fields = {(path, c.name): c for path, t in tables.items() for c in t.columns}
-    covered = set()
-    endpoints = {}
-    for dataset in model["datasets"]:
-        path = dataset["source"]
-        if path not in tables:
-            raise ExportError("Cannot resolve the converted source.")
-        for field in dataset.get("fields", []):
-            # Computed fields were excluded above. Expressions in this projection
-            # are exactly the physical column names emitted by the converter.
-            column = field["expression"]["nonportable_dialects"][0]["expression"]
-            key = (path, column)
-            if key not in fields:
-                raise ExportError("Cannot resolve a converted field.")
-            covered.add(key)
-            endpoints[dataset["name"], field["name"]] = fields[key].id
-            if not field.get("description") and fields[key].description:
-                field["description"] = fields[key].description
-    missing = sorted(fields.keys() - covered)
-    if missing:
-        examples = ", ".join(f"{t}.{c}" for t, c in missing[:5])
-        warnings.append(
-            f"Ossie omits {len(missing)} physical fields including {examples}."
-        )
-    attr = {
-        a.id: a.column_id
-        for t in document.semantic_layer.terms
-        for a in t.columns_attributes
-    }
-    expected = {
-        (e.column_id, attr[e.column_attribute_id])
-        for e in document.semantic_layer.semantic_fks
-    }
-    expected.update(
-        (e.source_column_id, e.target_column_id)
-        for e in document.data_layer.foreign_keys
-    )
-    actual = {
-        (endpoints[r["from"], left], endpoints[r["to"], right])
-        for r in model.get("relationships", [])
-        for left, right in zip(r["from_columns"], r["to_columns"], strict=True)
-    }
-    if expected - actual:
-        warnings.append(
-            f"Ossie omits or reverses {len(expected - actual)} directed key pairs."
-        )
-    model_name, ontology_name, _ = service.OSSIE_EXPORT_FILES
-    ontology, mapping = build_ontology_documents(
-        model, semantic_model_iri="./" + model_name, ontology_iri="./" + ontology_name
-    )
-    mapped = {m["concept"] for m in mapping["concept_mappings"]}
-    unmapped = [
-        c["concept"] for c in ontology["ontology"] if c["concept"] not in mapped
-    ]
-    if unmapped:
-        warnings.append("Ossie has no object mapping for " + ", ".join(unmapped) + ".")
+    for item, dataset in zip(ontology["ontology"], model["datasets"], strict=True):
+        if item["concept"] not in mapped:
+            _issue(
+                issues,
+                "No supported object identity. The dataset and its fields remain available.",
+                destination="ossie",
+                objects=[dataset["source"]],
+                remedy="Use native YAML or supply a verified identifying key.",
+            )
+    for concept in native["semantic_layer"]["documentation"]["glossary"]["concepts"]:
+        for link in concept["links"]:
+            target = ".".join(
+                _ossie._quote(link[k])
+                for k in ("schema", "table", "column")
+                if link.get(k)
+            )
+            _issue(
+                issues,
+                f"The {link['role']} glossary link is available only in the embedded native document. Cortex drops this extension.",
+                objects=[concept["name"], target],
+                destination="ossie",
+                remedy="Use the native YAML or reopen the ZIP with py-ontology.",
+            )
     return model, ontology, mapping
 
 
-def preflight(database_name: str) -> list[str]:
-    """Run the same projection as the download, including mapping omissions."""
-    document, _, warnings = _snapshot(database_name)
-    try:
-        _ossie(document, warnings)
-    except Exception:
-        warnings.append(
-            "This model cannot be expressed in Apache Ossie. Use the native YAML."
-        )
-    return warnings
-
-
-def export(database_name: str, format: Literal["native", "ossie"]) -> bytes:
-    document, provenance, warnings = _snapshot(database_name)
+def _render(native: Row, format: Format, issues: list[Row]) -> bytes:
+    """Run the same serialization and readback checks for both entry points."""
     if format == "native":
-        data = _portable(document)
-        data["semantic_layer"]["documentation"] = provenance
-        return _yaml(data)
+        data = _yaml(native)
+        if yaml.safe_load(data) != native:
+            raise ExportError("The native file changed during serialization.")
+        return data
     if format != "ossie":
         raise ExportError("Unknown documentation format.")
+    documents = _ossie_documents(native, issues)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for filename, data in zip(service.OSSIE_EXPORT_FILES, documents, strict=True):
+            archive.writestr(filename, _yaml(data))
+    with zipfile.ZipFile(output) as archive:
+        readback = tuple(
+            yaml.safe_load(archive.read(key)) for key in service.OSSIE_EXPORT_FILES
+        )
+    model, ontology, mapping = readback
+    _ossie.verify(native, model)
+    if readback != documents or (ontology, mapping) != _ossie.mappings(model):
+        raise ExportError("The Ossie mapping or ontology changed during serialization.")
+    return output.getvalue()
+
+
+def _checked(native: Row, format: Format, issues: list[Row]) -> bytes | None:
+    if any(
+        i["severity"] == "error" and i["destination"] in ("all", format) for i in issues
+    ):
+        return None
     try:
-        bundle = _ossie(document, warnings)
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-            for filename, data in zip(service.OSSIE_EXPORT_FILES, bundle, strict=True):
-                archive.writestr(filename, _yaml(data))
-        return output.getvalue()
+        return _render(native, format, issues)
     except Exception:
-        raise ExportError("Cannot express this model as Apache Ossie.") from None
+        _issue(
+            issues,
+            "The exported file failed structural validation.",
+            destination=format,
+            block=True,
+            remedy="Use the native YAML and review the source keys."
+            if format == "ossie"
+            else "Refresh the connection and documentation.",
+        )
+        return None
+
+
+def _revision(native: Row) -> str:
+    return native["semantic_layer"]["documentation"]["revision"]
+
+
+def report(database_name: str) -> Row:
+    native, issues = _snapshot(database_name)
+    _checked(native, "native", issues)
+    _checked(native, "ossie", issues)
+    return dict(
+        revision=_revision(native),
+        issues=issues,
+        warnings=[
+            " ".join([i["reason"], ", ".join(i["objects"]), i["remedy"]]).strip()
+            for i in issues
+        ],
+    )
+
+
+def preflight(database_name: str) -> list[str]:
+    return report(database_name)["warnings"]
+
+
+def export(database_name: str, format: Format, *, revision: str | None = None) -> bytes:
+    native, issues = _snapshot(database_name)
+    if revision is not None and revision != _revision(native):
+        raise docs.Conflict("The catalog changed. Refresh export preflight.")
+    content = _checked(native, format, issues)
+    if content is None:
+        raise ExportError(next(i["reason"] for i in issues if i["severity"] == "error"))
+    # The caller may have skipped preflight. Never release a file built against
+    # superseded visibility rules, approval state, or source contents.
+    if _revision(_snapshot(database_name)[0]) != _revision(native):
+        raise docs.Conflict("The catalog changed. Refresh export preflight.")
+    return content

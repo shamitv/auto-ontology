@@ -17,7 +17,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
@@ -30,6 +30,10 @@ from auto_ontology.dal.tags import PII_TAG_NAME
 from auto_ontology.vdb import DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION
 from auto_ontology.vdb.schema import generations
 from auto_ontology.vdb.sqlite import scope_version
+
+if TYPE_CHECKING:
+    from auto_ontology.server.model_interchange.schemas import AutoOntologyModelDocument
+
 
 Row = dict[str, Any]
 _runs = app.documentation_runs
@@ -896,18 +900,33 @@ def portable_provenance(scope: Row, value: Row) -> Row:
         select(other.c.entries).where(other.c.database_id == scope["database_id"])
     ):
         for target, event in row["entries"].items():
-            if target in keys and event["binding"] == keys[target]:
+            if target in keys and event.get("binding") == keys[target]:
                 imported.append(
                     dict(**keys[target], action=event["action"], at=event["at"])
                 )
     return dict(version=1, approvals=entries, untrusted_imports=imported)
 
 
-def import_provenance(database_ids: list[str], data: Row) -> None:
+def imported_structure(database_id: str) -> Row:
+    """Return untrusted imported key declarations for review only."""
+    target = app.documentation_imports
+    rows = store().query_read(
+        select(target.c.entries).where(target.c.database_id == database_id)
+    )
+    return rows[0]["entries"].get("structure", {}) if rows else {}
+
+
+def import_provenance(
+    database_ids: list[str],
+    data: Row,
+    *,
+    document: AutoOntologyModelDocument | None = None,
+) -> None:
     """Keep untrusted declarations only for matching physical identities and text."""
     if len(database_ids) != 1 or data.get("version") != 1:
         return
     lookup = {}
+    paths = {}
     for row in store().query_read(
         select(
             _schema.c.name.label("schema_name"),
@@ -926,6 +945,8 @@ def import_provenance(database_ids: list[str], data: Row) -> None:
             name=row["column_name"],
             description=row["column_description"],
         )
+        paths[row["schema_name"], row["name"], None] = row["id"]
+        paths[row["schema_name"], row["name"], row["column_name"]] = row["column_id"]
         lookup[_digest(_portable_key(row, col))] = row["column_id"]
         lookup[_digest(_portable_key(row, dict(row, kind="table")))] = row["id"]
     entries = {}
@@ -950,6 +971,32 @@ def import_provenance(database_ids: list[str], data: Row) -> None:
             except (KeyError, ValueError, TypeError):
                 continue
             entries[target] = dict(binding=binding, at=at, action=item["action"])
+    if "structure" in data and document is not None:
+        ids = {}
+        for db in document.data_layer.databases:
+            for schema in db.schemas:
+                for table in schema.tables:
+                    ids[table.id] = paths[schema.name, table.name, None]
+                    for column in table.columns:
+                        ids[column.id] = paths[schema.name, table.name, column.name]
+        structure = data["structure"]
+        entries["structure"] = dict(
+            version=1,
+            unique_keys=[
+                dict(
+                    table_id=ids[k["table_id"]], columns=[ids[c] for c in k["columns"]]
+                )
+                for k in structure["unique_keys"]
+            ],
+            relationships=[
+                dict(
+                    method=k["method"],
+                    child_ids=[ids[c] for c in k["child_ids"]],
+                    parent_ids=[ids[c] for c in k["parent_ids"]],
+                )
+                for k in structure["relationships"]
+            ],
+        )
     if entries:
         from auto_ontology.dal.dialect import insert
 

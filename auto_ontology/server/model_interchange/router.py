@@ -6,12 +6,16 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
+
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from auto_ontology._vendor.ossie import AutoOntologyConversionError
+from auto_ontology.dal import session
 from auto_ontology.dal.model_interchange import (
     ModelImportConflictError,
     ModelImportValidationError,
@@ -119,7 +123,11 @@ async def import_model(
         )
 
     try:
-        yaml_text = raw.decode("utf-8")
+        yaml_text = (
+            raw
+            if session.is_local() and zipfile.is_zipfile(io.BytesIO(raw))
+            else raw.decode("utf-8")
+        )
     except UnicodeDecodeError as exc:
         raise HTTPException(status_code=422, detail="YAML must be UTF-8") from exc
 
@@ -144,6 +152,8 @@ async def import_model(
         ) from exc
     except ModelImportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(status_code=422, detail="Invalid model archive") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except UnknownDatabaseIdsError as exc:

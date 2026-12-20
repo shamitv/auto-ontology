@@ -381,7 +381,9 @@ def test_documentation_export_roundtrip(tmp_path: Path, source: Path) -> None:
                 assert b"unseen" not in archive.read(file)
                 assert b"sample_values" not in archive.read(file)
             model = yaml.safe_load(archive.read("semantic_model.yaml"))
-            entry = next(d for d in model["datasets"] if d["source"].endswith(".entry"))
+            entry = next(
+                d for d in model["datasets"] if d["source"].endswith('."entry"')
+            )
             assert (
                 entry["fields"][0]["description"] == "Points to the selected schedule."
             )
@@ -412,8 +414,9 @@ def test_export_scope_and_loss_warnings(local: Any, source: Path) -> None:
     _seed()
     _complete()
     warnings = preflight("example")
-    assert any("omits 1 physical" in w for w in warnings)
-    assert any("directed key" in w for w in warnings)
+    assert any("No supported object identity" in w for w in warnings)
+    assert not any("omits" in w for w in warnings)
+    assert export("example", "ossie")
     store().query_write(s.tag.insert().values(id="hidden", name="PII"))
     store().query_write(
         s.tag_target.insert().values(tag_id="hidden", column_id="entry-col")
