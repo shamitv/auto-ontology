@@ -272,6 +272,34 @@ def _suggestions(
     return options
 
 
+def _redraft(
+    author: Author, data: Row, alternatives: dict[str, Definition]
+) -> dict[str, Definition]:
+    """Use a checked local role for a disputed slot when one is available.
+
+    Keep unrelated disputes on the regular author path. Both kinds of
+    redraft must still pass a new review and the deterministic checks.
+    """
+    if not alternatives:
+        return author.ask(data, review=False)
+    author.usage["local_redrafts"] += len(alternatives)
+    slots = {s: name for s, name in data["slots"].items() if s not in alternatives}
+    fresh = {}
+    if slots:
+        fresh = author.ask(
+            dict(
+                slots=slots,
+                evidence=data["evidence"],
+                scope=data["scope"],
+                issues={s: data["issues"][s] for s in slots},
+            ),
+            review=False,
+        )
+    return {
+        s: alternatives[s] if s in alternatives else fresh[s] for s in data["slots"]
+    }
+
+
 def _batch(
     author: Author, slots: dict[str, str], facts: Row, scope: Row
 ) -> dict[str, Row]:
@@ -289,7 +317,11 @@ def _batch(
             author.usage["retried_slots"] += len(disputes)
             data["issues"] = disputes
         try:
-            draft = author.ask(data, review=False)
+            draft = (
+                _redraft(author, data, options)
+                if attempt
+                else author.ask(data, review=False)
+            )
             issues = {
                 s: why
                 for s, d in draft.items()
@@ -338,6 +370,8 @@ def _batch(
                 continue
             if revision:
                 author.usage["changed"] += 1
+            if attempt and s in options and item.basis == "inferred":
+                author.usage["local_revised" if revision else "local_accepted"] += 1
             text, refs = item.text, item.refs
             if item.basis == "inferred":
                 # Retain the exact proof of a locally derived definition even

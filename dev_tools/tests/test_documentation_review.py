@@ -212,3 +212,101 @@ def test_bound_wording_keeps_its_evidence_when_the_author_omits_a_link(
     item = r.describe(r.Author(), packet)["C0"]
     assert item["refs"] == ["C0", "L1"]
     assert mock.invoke.call_count == 2
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_vague_review_replacement_requires_independent_review_of_local_redraft(
+    monkeypatch: pytest.MonkeyPatch, accepted: bool
+) -> None:
+    packet = {
+        "slots": {"C0": "Bytes"},
+        "evidence": {
+            "C0": dict(
+                field="Bytes", coverage="full", rows=40, integral=True, nonnegative=True
+            ),
+            "T": dict(table="Artifact"),
+        },
+    }
+    vague = answer(
+        "Byte count. What it measures is unknown.",
+        decision="revise",
+        issue="Size disputed",
+    )
+    mock = client(
+        monkeypatch,
+        answer("Size of the artifact in bytes."),
+        vague,
+        OK if accepted else vague,
+    )
+    author = r.Author()
+    result = r.describe(author, packet)["C0"]
+    assert mock.invoke.call_count == 3
+    correction = json.loads(mock.invoke.call_args_list[2].args[0][-1].content)
+    assert correction["issues"]["C0"]
+    assert correction["draft"] == correction["suggestions"]
+    assert not correction["conflicts"]
+    assert author.usage["local_redrafts"] == 1
+    assert author.usage["local_accepted"] == int(accepted)
+    if accepted:
+        assert result["text"] == "Size of the data for this artifact, in bytes."
+        assert result["status"] == "reviewed" and result["refs"] == ["C0"]
+    else:
+        assert result["status"] == "withheld" and not result["text"]
+
+
+def test_mixed_disputes_share_one_fresh_review(monkeypatch: pytest.MonkeyPatch) -> None:
+    packet = {
+        "slots": {"C0": "code", "C1": "title", "C2": "rank"},
+        "evidence": {
+            "T": dict(table="Area", rows=15, coverage="full"),
+            "C0": dict(
+                field="code", rows=15, coverage="full", nulls=0, blanks=0, distinct=15
+            ),
+            "C1": dict(field="title", coverage="skipped"),
+            "C2": dict(field="rank", coverage="skipped"),
+            "L0": dict(
+                child="Site",
+                reference="code",
+                parent="Area",
+                target="code",
+                parent_rows=15,
+                parents_without_children=1,
+                null_child_keys=0,
+                matched_child_rows=14,
+            ),
+        },
+    }
+    calls = []
+
+    def ask(data: r.Row, *, review: bool) -> r.Row:
+        calls.append(data)
+        if review:
+            return {
+                s: r.Verdict(
+                    text="", decision="accept", issue="", basis="inferred", refs=[]
+                )
+                for s in data["slots"]
+            }
+        texts = {
+            "C0": "The code used to link sites to an area.",
+            "C1": "A mandatory title.",
+            "C2": "Relative rank.",
+        }
+        if "issues" in data:
+            texts = {"C1": "Title of the area."}
+        return {
+            s: r.Definition(text=t, basis="inferred", refs=[]) for s, t in texts.items()
+        }
+
+    author = r.Author()
+    monkeypatch.setattr(author, "ask", ask)
+    out = r.describe(author, packet)
+    assert len(calls) == 4
+    assert list(calls[2]["slots"]) == list(calls[2]["issues"]) == ["C1"]
+    assert list(calls[3]["draft"]) == list(calls[3]["issues"]) == ["C0", "C1"]
+    assert out["C0"]["refs"] == ["C0", "L0"]
+    assert out["C0"]["text"] == "Identifier of this area record."
+    assert out["C1"]["text"] == "Title of the area."
+    assert out["C2"]["text"] == "Relative rank."
+    assert author.usage["retried_slots"] == 2
+    assert author.usage["local_redrafts"] == author.usage["local_accepted"] == 1
