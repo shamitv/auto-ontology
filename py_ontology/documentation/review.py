@@ -364,6 +364,7 @@ def _suggestions(
             quantities.guidance(slot, facts)
             or measures.guidance(slot, facts)
             or roles.guidance(slot, facts)
+            or grounding.reference_guidance(slot, facts)
         )
         if hint:
             proposal = Definition(**hint, basis="inferred")
@@ -464,12 +465,15 @@ def _check_drafts(
 ) -> dict[str, Definition]:
     proposed = {s: d.model_dump() for s, d in draft.items()}
     packet = dict(**data, draft=proposed, conflicts=issues)
-    # On the final attempt a locally derived, checked row role needs a
-    # verdict. An unsolicited rewrite could introduce a new claim after
-    # the last opportunity for correction.
+    # Give locally derived row and restricted-field roles a verdict on
+    # their final attempt. A rewrite could reintroduce an unsupported
+    # qualification after the last opportunity for correction.
     if (
         "issues" in data
-        and "T" in proposed
+        and (
+            "T" in proposed
+            or all(data["evidence"][s].get("withheld") for s in proposed)
+        )
         and not issues
         and proposed == data.get("suggestions")
     ):
@@ -486,13 +490,22 @@ def _batch(
     refused = {}
     options = _suggestions(slots, facts, scope)
     for attempt in range(2):
-        if attempt and "T" in slots and "T" not in options:
-            if hint := roles.row_alternative(facts, scope):
+        if attempt:
+            for slot in slots:
+                if slot in options:
+                    continue
+                hint = (
+                    roles.row_alternative(facts, scope)
+                    if slot == "T"
+                    else roles.field_alternative(facts[slot], facts["T"]["table"])
+                )
+                if not hint:
+                    continue
                 candidate = Definition(**hint, basis="inferred")
-                if refused.get("T") != _normalize(candidate.text) and not _problem(
-                    "T", candidate, facts, scope
+                if refused.get(slot) != _normalize(candidate.text) and not _problem(
+                    slot, candidate, facts, scope
                 ):
-                    options["T"] = candidate
+                    options[slot] = candidate
         data = dict(slots=slots, evidence=facts, scope=scope)
         if options:
             data["suggestions"] = {

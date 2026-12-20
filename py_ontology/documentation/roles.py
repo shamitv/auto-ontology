@@ -156,19 +156,41 @@ def restates_label(text: str, facts: Row, scope: Row) -> bool:
     )
 
 
+def field_alternative(field: Row, table: str) -> Row | None:
+    """Recover only the role the identifier supplies, without seeing values."""
+    if field.get("withheld") != "restricted field" or field.get("primary_key"):
+        return None
+    record, name = _record(table), _noun(field.get("field", ""))
+    if not record:
+        return None
+    if name == "address":
+        return dict(text=f"Address associated with this {record}.", refs=[])
+    if name.endswith(" name") and name != record + " name":
+        return dict(text=f"{name.capitalize()} recorded for this {record}.", refs=[])
+    return None
+
+
+_RECORD_WORDS = frozenset(
+    "a an the of for its this as is in on with from here name named associated "
+    "recorded stored supplied given listed attached record row entry table field "
+    "database value column".split()
+)
+
+
 def loses_name_role(text: str, table: str, field: str) -> bool:
     """A record's name alone cannot explain whose qualified name it holds."""
     record, name = _record(table), _noun(field)
     if not record or not name.endswith(" name") or name == record + " name":
         return False
-    subject = re.escape(record)
-    return bool(
-        re.fullmatch(
-            rf"(?:the )?(?:name (?:of|for) (?:the |this )?{subject}|{subject}(?:['’]s)? name)\.?",
-            text.strip(),
-            re.I,
-        )
-    )
+    # Check the substance of the definition rather than matching one sentence
+    # template. A paraphrase can identify the role without a literal match.
+    words = set(re.findall(r"[^\W_]+", re.sub(r"['’]s\b", "", text.casefold())))
+    if "name" not in words:
+        return False
+    qualifiers = set(name.split()[:-1]) - set(record.split())
+    if words & qualifiers:
+        return False
+    return not words.difference(_RECORD_WORDS, record.split(), _noun(table).split())
 
 
 def without_cited_classification(text: str, facts: Row, refs: set[str]) -> str | None:
