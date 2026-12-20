@@ -13,7 +13,7 @@ Row = dict[str, Any]
 
 def _noun(name: str) -> str:
     """Use only simple names in prose. Keep arbitrary identifiers in evidence."""
-    if not re.fullmatch(r"[A-Za-z][A-Za-z_]{0,62}[A-Za-z]", name):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z_ ]{0,62}[A-Za-z]", name):
         return ""
     words = re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", " ")
     return " ".join(words.lower().split())
@@ -33,12 +33,81 @@ def _groups(table: str, rows: int, facts: Row) -> dict[str, tuple[str, str]]:
             or edge.get("matched_child_rows") != rows
             or distribution.get("classified_rows") != rows
             or distribution.get("category_count", 0) < 2
+            # A shared property of several entities (like a region) is
+            # not a name for each entity. Keep those paths as evidence.
+            or distribution.get("category_count") != edge.get("parent_rows")
         ):
             continue
         label = _noun(edge["parent"])
         if label:
             groups.setdefault(label, (key, via))
     return groups
+
+
+def _record(name: str) -> str:
+    noun = _noun(name)
+    if noun.endswith("ies") and not noun.endswith(("series", "species")):
+        return noun[:-3] + "y"
+    if noun.endswith(("ches", "shes", "xes", "sses", "zes")):
+        return noun[:-2]
+    if noun.endswith("s") and not noun.endswith(("ss", "us", "is", "ies", "news")):
+        return noun[:-1]
+    return noun
+
+
+def row_alternative(facts: Row, scope: Row) -> Row | None:
+    """Shorten a disputed table draft using only checked direct bindings."""
+    if role := scope.get("lookup_role"):
+        return dict(text=role["text"], refs=[role["link"]])
+    root = facts["T"]
+    table, rows = root["table"], root.get("rows")
+    noun = _record(table)
+    if not noun or not rows or root.get("coverage") != "full":
+        return None
+    parents = {
+        key: _record(edge["parent"])
+        for key, edge in facts.items()
+        if key.startswith("L")
+        and edge["child"] == table != edge["parent"]
+        and edge.get("matched_child_rows") == rows
+        and _record(edge["parent"])
+    }
+    pair = root.get("key_pair")
+    if pair:
+        keys = pair["via"]
+        if (
+            pair["complete_rows"] != rows
+            or pair["distinct_pairs"] != rows
+            or len(keys) != 2
+            or len({parents.get(k) for k in keys if k in parents}) != 2
+        ):
+            return None
+        left, right = (parents[k] for k in keys)
+        subject = f"{noun} record" if pair["other_fields"] else "association"
+        return dict(
+            text=f"One {subject} pairing one {left} with one {right}.",
+            refs=keys,
+        )
+    # A parent record can organize a group of children, even though this
+    # alone establishes neither the purpose nor exclusivity of that group.
+    for key, edge in facts.items():
+        if (
+            key.startswith("L")
+            and edge["parent"] == table != edge["child"]
+            and edge.get("parent_rows") == rows
+            and edge.get("parents_without_children") == 0
+            and edge.get("max_children", 0) > 1
+            and (child := _record(edge["child"]))
+        ):
+            return dict(
+                text=f"One {noun} grouping related {child} records.", refs=[key]
+            )
+    if parents:
+        key = next(iter(parents))
+        return dict(
+            text=f"One {noun} associated with one {parents[key]} record.", refs=[key]
+        )
+    return None
 
 
 def without_cited_classification(text: str, facts: Row, refs: set[str]) -> str | None:
@@ -63,7 +132,7 @@ def _classification(table: str, rows: int, facts: Row) -> Row | None:
     if not groups:
         return None
     return dict(
-        text=f"One {_noun(table)} record classified by {' and '.join(name for name, _ in groups)}.",
+        text=f"One {_record(table)} record classified by {' and '.join(name for name, _ in groups)}.",
         refs=[key for _, pair in groups for key in pair],
     )
 

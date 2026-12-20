@@ -194,3 +194,63 @@ def test_unsafe_names_and_shared_keys_are_left_open() -> None:
     assert roles.guidance("C0", facts)
     facts["T"]["table"] = facts["L0"]["parent"] = "<unsafe>"
     assert not roles.guidance("C0", facts)
+
+
+def test_distinct_pairs_support_a_line_role_but_not_a_partial_pair() -> None:
+    facts = {
+        "T": dict(
+            table="Visit Tasks",
+            coverage="full",
+            rows=14,
+            key_pair=dict(
+                complete_rows=14,
+                distinct_pairs=14,
+                via=["L1", "L0"],
+                other_fields=["minutes"],
+            ),
+        ),
+        "L0": dict(child="Visit Tasks", parent="Activities", matched_child_rows=14),
+        "L1": dict(child="Visit Tasks", parent="Visits", matched_child_rows=14),
+    }
+    assert roles.row_alternative(facts, {}) == dict(
+        text="One visit task record pairing one visit with one activity.",
+        refs=["L1", "L0"],
+    )
+    facts["T"]["key_pair"]["distinct_pairs"] = 13
+    assert not roles.row_alternative(facts, {})
+    facts["T"]["key_pair"]["distinct_pairs"] = 14
+    facts["L0"]["parent"] = "<hidden>"
+    assert not roles.row_alternative(facts, {})
+    facts["L0"]["parent"] = "Visits"
+    assert not roles.row_alternative(facts, {})
+
+
+def test_shared_parent_attribute_does_not_define_a_classifier(parcels: Path) -> None:
+    facts = _read(parcels)["Parcel"]
+    facts["L0"]["parent_rows"] = 4
+    facts["L1"]["parent_rows"] = 3
+    assert roles.guidance("T", facts) is None
+    role = roles.row_alternative(facts, {})
+    assert role and role["refs"] == ["L0", "L1"] and "zone" in role["text"]
+    assert "classified" not in role["text"]
+    facts["T"]["coverage"] = "sample"
+    assert not roles.row_alternative(facts, {})
+
+
+def test_group_role_requires_observed_participation_by_every_parent() -> None:
+    facts = {
+        "T": dict(table="Visits", coverage="full", rows=8),
+        "L1": dict(
+            child="Visit Tasks",
+            parent="Visits",
+            max_children=3,
+            parent_rows=8,
+            parents_without_children=0,
+        ),
+    }
+    role = roles.row_alternative(facts, {})
+    assert role == dict(
+        text="One visit grouping related visit task records.", refs=["L1"]
+    )
+    facts["L1"]["parents_without_children"] = 2
+    assert not roles.row_alternative(facts, {})

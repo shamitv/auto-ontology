@@ -370,6 +370,13 @@ def _batch(
     refused = {}
     options = _suggestions(slots, facts, scope)
     for attempt in range(2):
+        if attempt and "T" in slots and "T" not in options:
+            if hint := roles.row_alternative(facts, scope):
+                candidate = Definition(**hint, basis="inferred")
+                if refused.get("T") != _normalize(candidate.text) and not _problem(
+                    "T", candidate, facts, scope
+                ):
+                    options["T"] = candidate
         data = dict(slots=slots, evidence=facts, scope=scope)
         if options:
             data["suggestions"] = {
