@@ -1,0 +1,7 @@
+run,auto_primary,primary,additional,reviewed,withheld,unresolved,cited,verified_fk_references,auto_exact,auto_supported,auto_extra,pending,auto_reversed,usage_drafts,usage_reviews,usage_input_tokens,usage_output_tokens,usage_retried_slots,usage_local_redrafts,base_elapsed,docs_elapsed,elapsed,native_exact,ossie_exact,cortex_error,quote_test_directed
+before1,4,6,13,101,0,0,101,9,10,10,0,1,0,22,22,86029,54864,3,0,118.348,219.029,338.809,10,10,OssieConversionError,10
+before2,5,7,12,100,1,0,100,10,10,10,0,1,0,22,22,85781,63574,5,0,130.776,264.609,396.509,10,10,OssieConversionError,10
+before3,3,8,13,100,1,0,100,9,10,10,0,1,0,23,23,90621,60632,6,0,130.134,252.619,383.961,10,10,OssieConversionError,10
+after1,4,6,12,95,6,0,95,10,10,10,0,1,0,23,24,93488,68467,12,2,134.069,280.412,415.983,10,10,OssieConversionError,10
+after2,4,7,12,99,2,0,99,10,10,10,0,1,0,23,24,94540,71028,12,2,132.669,295.59,429.437,10,10,OssieConversionError,10
+after3,5,6,13,97,4,0,97,10,10,10,0,1,0,22,22,87664,70721,6,1,135.048,298.471,435.044,10,10,OssieConversionError,10
