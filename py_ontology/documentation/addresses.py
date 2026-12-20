@@ -12,7 +12,8 @@ from .provider import Relation, Scope
 
 SUBDIVISION = "geographic subdivision"
 RECIPIENT = "delivery recipient"
-_DELIVERY = {"ship", "ship to", "shipping", "deliver to", "delivery", "mail to"}
+_SHIPPING = {"ship", "ship to", "shipping", "deliver to", "delivery"}
+_DELIVERY = _SHIPPING | {"mail to"}
 _POSTAL = {"postal code", "postcode", "post code", "zip code", "zipcode"}
 _ADDRESS = {"address", "street address"}
 _POSTAL_QUALIFIERS = _DELIVERY | {
@@ -215,13 +216,58 @@ def guidance(slot: str, facts: Record) -> Record | None:
     return None
 
 
+def postal_alternative(field: Record) -> Record | None:
+    """Use the address qualifier, without guessing a country or code format."""
+    context = field.get("postal_context")
+    if not context:
+        return None
+    qualifier = context["qualifier"]
+    label = "shipping" if qualifier == "ship" else qualifier.replace(" ", "-")
+    return dict(text=f"Postal code for the {label} address.", refs=[])
+
+
+def _postal_problem(prose: str, qualifier: str) -> str:
+    words = set(prose.split())
+    if not re.search(r"\b(?:(?:postal|post|zip) code|postcode|zipcode)\b", prose) or (
+        words & {"unknown", "uncertain", "unclear", "unresolved", "possibly", "perhaps"}
+    ):
+        return "Explain the postal role supported by the address labels"
+    # Distinguish the address type even when several postal codes share a row.
+    accepted = _SHIPPING if qualifier in _SHIPPING else {qualifier}
+    mentioned = {
+        label
+        for label in _POSTAL_QUALIFIERS
+        if re.search(rf"\b{re.escape(label)}\b", prose)
+    }
+    if not mentioned.intersection(accepted) or mentioned - accepted:
+        return "Preserve the postal field's address qualifier"
+    if words & {
+        "format",
+        "numeric",
+        "alphanumeric",
+        "digits",
+        "digit",
+        "characters",
+        "length",
+        "matches",
+        "equals",
+        "same",
+        "identical",
+        "copied",
+    }:
+        return "Restricted values cannot establish postal format or equality"
+    return ""
+
+
 def problem(slot: str, text: str, facts: Record) -> str:
     """Preserve the supported role in both authored text and reviewer edits."""
-    if not facts[slot].get("address_role"):
+    profile = facts[slot]
+    if not (profile.get("address_role") or profile.get("postal_context")):
         return ""
     prose = " ".join(re.findall(r"[a-z]+", text.casefold()))
+    if context := profile.get("postal_context"):
+        return _postal_problem(prose, context["qualifier"])
     words = set(prose.split())
-    profile = facts[slot]
     if profile["address_role"]["role"] == RECIPIENT:
         if not _RECIPIENT_NAME.fullmatch(prose):
             return "Identify the delivery recipient by role without assuming identity or receipt"

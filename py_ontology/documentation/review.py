@@ -29,7 +29,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-23"
+PROMPT_VERSION = "dictionary-24"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -560,6 +560,12 @@ def _batch(
     if "T" in slots and (links := roles.role_links(facts)):
         scope = dict(scope, role_links=links)
     options = _suggestions(slots, facts, scope)
+    # Keep the additional address labels local unless a postal role needs
+    # correction. A clear first draft needs no new prompt or model call.
+    postal = {s for s in slots if facts[s].get("postal_context")}
+    initial = dict(facts)
+    for s in postal:
+        initial[s] = {k: v for k, v in facts[s].items() if k != "postal_context"}
     for attempt in range(2):
         if attempt:
             for slot in slots:
@@ -568,7 +574,8 @@ def _batch(
                 hint = (
                     roles.row_alternative(facts, scope)
                     if slot == "T"
-                    else roles.field_alternative(facts[slot], facts["T"]["table"])
+                    else addresses.postal_alternative(facts[slot])
+                    or roles.field_alternative(facts[slot], facts["T"]["table"])
                 )
                 if not hint:
                     continue
@@ -577,7 +584,22 @@ def _batch(
                     slot, candidate, facts, scope
                 ):
                     options[slot] = candidate
-        data = dict(slots=slots, evidence=facts, scope=scope)
+        data = dict(slots=slots, evidence=initial, scope=scope)
+        postal_retry = bool(
+            attempt and slots.keys() <= postal and slots.keys() == options.keys()
+        )
+        if postal_retry:
+            # Verify only the affected identifiers, never adjacent examples.
+            proof = {
+                "T": {"table": facts["T"]["table"]},
+                **{s: facts[s] for s in slots},
+            }
+            data.update(evidence=proof, scope=grounding.context(proof))
+        elif attempt and postal:
+            data["evidence"] = {
+                **initial,
+                **{s: facts[s] for s in slots if s in postal},
+            }
         if options:
             data["suggestions"] = {
                 s: value.model_dump() for s, value in options.items()
@@ -599,6 +621,9 @@ def _batch(
             author.usage["flagged_drafts"] += len(issues)
             checks = _check_drafts(author, data, draft, issues)
         except BudgetExceeded:
+            if postal_retry:
+                author.usage["budget_gaps"] += 1
+                break
             raise
         except Exception:
             # Provider and validation exceptions may include data and credentials.
@@ -631,6 +656,12 @@ def _batch(
                 not check.issue or _normalize(check.text) == _normalize(d.text)
             ):
                 error = "Review requested a correction without a supported change"
+            elif (
+                not attempt and not error and s in postal and item.basis == "unresolved"
+            ):
+                # An accepted abstention normally ends review. Here independent
+                # companion labels still support one bounded role-only attempt.
+                error = "Check the postal role against the matching address labels"
             if error:
                 if revision:
                     author.usage["blocked_revisions"] += 1

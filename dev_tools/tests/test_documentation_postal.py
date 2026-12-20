@@ -5,8 +5,11 @@
 
 from contextlib import closing
 from dataclasses import replace
+import json
 from pathlib import Path
 import sqlite3
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -130,3 +133,110 @@ def test_foreign_key_precedes_postal_inference(tmp_path: Path) -> None:
         )["p"]["evidence"]
     assert facts["C1"]["withheld"] == "restricted field"
     assert "postal_context" not in facts["C1"]
+
+
+def _packet() -> dict:
+    fields = [
+        "mailing_postal_code",
+        "priority",
+        "mailing_address",
+        "mailing_city",
+        "mailing_country",
+    ]
+    slots = {f"C{i}": name for i, name in enumerate(fields)}
+    facts = {k: dict(field=name, coverage="skipped") for k, name in slots.items()}
+    facts["T"] = dict(table="Parcels", coverage="full", rows=42)
+    facts["C0"]["withheld"] = "restricted field"
+    facts["C1"]["all_value_counts"] = [["sample marker", 42]]
+    addresses.annotate({"p": Table(dict(slots=slots, evidence=facts))}, _scope(fields))
+    # The companion labels must still work when their profiles are in another batch.
+    return dict(
+        slots={s: slots[s] for s in ("C0", "C1")},
+        evidence={s: facts[s] for s in ("T", "C0", "C1")},
+    )
+
+
+def _client(monkeypatch: pytest.MonkeyPatch, *responses: dict) -> Mock:
+    model = Mock()
+    model.invoke.side_effect = [
+        SimpleNamespace(content=json.dumps(reply), usage_metadata={})
+        for reply in responses
+    ]
+    monkeypatch.setattr(review, "get_llm_client", lambda **kwargs: model)
+    return model
+
+
+_UNCLEAR = dict(text="Basic role unknown.", basis="unresolved", refs=[])
+_VALID = dict(text="Postcode for the mailing address.", basis="inferred", refs=[])
+_NEIGHBOR = dict(text="Handling priority of the parcel.", basis="inferred", refs=[])
+_ACCEPT = dict(text="", issue="", decision="accept", basis="inferred", refs=[])
+
+
+@pytest.mark.parametrize("source", ["author", "reviewer", "vague"])
+@pytest.mark.parametrize("vote", [True, False, "true", None])
+def test_uncertain_postal_role_gets_one_independent_vote(
+    monkeypatch: pytest.MonkeyPatch, source: str, vote: object
+) -> None:
+    draft = _UNCLEAR
+    decision = _ACCEPT
+    if source == "reviewer":
+        draft = _VALID
+        decision = dict(_UNCLEAR, decision="revise", issue="Values unavailable.")
+    elif source == "vague":
+        draft = dict(_VALID, text="Role unclear, possibly a mailing postal code.")
+    model = _client(
+        monkeypatch,
+        dict(C0=draft, C1=_NEIGHBOR),
+        dict(C0=decision, C1=_ACCEPT),
+        dict(C0=vote),
+    )
+    author = review.Author()
+    result = review.describe(author, _packet())
+    first, check, retry = [
+        json.loads(c.args[0][1].content) for c in model.invoke.call_args_list
+    ]
+    assert "postal_context" not in str(first) + str(check)
+    assert "sample marker" not in str(retry)
+    assert retry["verify"] and set(retry["slots"]) == {"C0"}
+    assert retry["draft"] == retry["suggestions"]
+    assert retry["draft"]["C0"] == dict(
+        text="Postal code for the mailing address.", refs=[], basis="inferred"
+    )
+    assert set(retry["evidence"]) == {"T", "C0"}
+    assert retry["evidence"]["C0"]["postal_context"]["companions"] == [
+        "mailing_address",
+        "mailing_city",
+        "mailing_country",
+    ]
+    assert author.usage["retried_slots"] == author.usage["local_redrafts"] == 1
+    assert result["C1"]["status"] == "reviewed"
+    if vote is True:
+        assert result["C0"]["status"] == "reviewed" and result["C0"]["refs"] == ["C0"]
+        assert result["C0"]["text"] == retry["draft"]["C0"]["text"]
+    else:
+        assert result["C0"]["status"] == "withheld" and not result["C0"]["text"]
+
+
+@pytest.mark.parametrize("draft", [_VALID, _UNCLEAR])
+def test_no_extra_call_when_already_clear_or_missing_support(
+    monkeypatch: pytest.MonkeyPatch, draft: dict
+) -> None:
+    packet = _packet()
+    if draft == _UNCLEAR:
+        del packet["evidence"]["C0"]["postal_context"]
+    model = _client(
+        monkeypatch, dict(C0=draft, C1=_NEIGHBOR), dict(C0=_ACCEPT, C1=_ACCEPT)
+    )
+    result = review.describe(review.Author(), packet)["C0"]
+    assert result["status"] == ("reviewed" if draft == _VALID else "unresolved")
+    assert model.invoke.call_count == 2
+
+
+def test_verification_budget_exhaustion_preserves_neighbors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _client(monkeypatch, dict(C0=_UNCLEAR, C1=_NEIGHBOR), dict(C0=_ACCEPT, C1=_ACCEPT))
+    author = review.Author(calls_left=2)
+    result = review.describe(author, _packet())
+    assert author.usage["budget_gaps"] == 1
+    assert result["C0"]["status"] == "withheld" and result["C1"]["status"] == "reviewed"
