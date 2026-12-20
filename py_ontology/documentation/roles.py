@@ -19,7 +19,7 @@ def _noun(name: str) -> str:
     return " ".join(words.lower().split())
 
 
-def _classification(table: str, rows: int, facts: Row) -> Row | None:
+def _groups(table: str, rows: int, facts: Row) -> dict[str, tuple[str, str]]:
     """A distribution reached via a third table is not a local classification."""
     groups: dict[str, tuple[str, str]] = {}
     for key, distribution in facts.items():
@@ -38,13 +38,33 @@ def _classification(table: str, rows: int, facts: Row) -> Row | None:
         label = _noun(edge["parent"])
         if label:
             groups.setdefault(label, (key, via))
-        if len(groups) == 2:
-            break
+    return groups
+
+
+def without_cited_classification(text: str, facts: Row, refs: set[str]) -> str | None:
+    """Separate a cited classification clause, returning None for unsupported pairs."""
+    match = re.search(r",\s+classified by ([a-z ]+) and ([a-z ]+)\.?$", text, re.I)
+    if not match:
+        return text
+    source = facts["T"]
+    if source.get("coverage") != "full" or not source.get("rows"):
+        return None
+    groups = _groups(source["table"], source["rows"], facts)
+    names = {name.lower() for name in match.groups()}
+    if len(names) == 2 and all(
+        name in groups and set(groups[name]) <= refs for name in names
+    ):
+        return text[: match.start()]
+    return None
+
+
+def _classification(table: str, rows: int, facts: Row) -> Row | None:
+    groups = list(_groups(table, rows, facts).items())[:2]
     if not groups:
         return None
     return dict(
-        text=f"One {_noun(table)} record classified by {' and '.join(groups)}.",
-        refs=[key for pair in groups.values() for key in pair],
+        text=f"One {_noun(table)} record classified by {' and '.join(name for name, _ in groups)}.",
+        refs=[key for _, pair in groups for key in pair],
     )
 
 

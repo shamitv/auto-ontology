@@ -76,6 +76,26 @@ def test_local_classifications_and_target_roles_are_checked(parcels: Path) -> No
     assert roles.guidance("T", _read(parcels)["Parcel"]) is None
 
 
+def test_cited_axes_are_not_a_list_of_examples(parcels: Path) -> None:
+    facts = _read(parcels)["Parcel"]
+    refs = {"D0.1", "L0", "D1.1", "L1"}
+    text = "One catalogued parcel, classified by zone and land use."
+    assert not grounding.category_problem("T", text, facts, refs)
+    reverse = "One recorded parcel, classified by land use and zone."
+    assert not grounding.category_problem("T", reverse, facts, refs)
+    for key in refs:
+        assert grounding.category_problem("T", text, facts, refs - {key})
+        assert grounding.category_problem("T", reverse, facts, refs - {key})
+    for bad in [
+        text.replace("zone", "price"),
+        text.replace("catalogued", "commercial"),
+        text.replace("parcel,", "parcel, field or garden,"),
+    ]:
+        assert grounding.category_problem("T", bad, facts, refs)
+    facts["D0.1"]["classified_rows"] -= 1
+    assert grounding.category_problem("T", text, facts, refs)
+
+
 @pytest.mark.parametrize(
     "draft,reason",
     [

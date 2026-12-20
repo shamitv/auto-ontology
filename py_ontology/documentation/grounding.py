@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from py_ontology.documentation import roles
+
 Row = dict[str, Any]
 
 
@@ -151,7 +153,16 @@ def _classified(slot: str, facts: Row, refs: set[str]) -> bool:
 def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
     if re.search(r'["“”]|(?<!\w)[‘\x27].+?[’\x27](?!\w)', text):
         return "Omit quoted examples and describe the role in plain language"
-    if _EXAMPLE.search(text) or _LIST.search(text) and _classified(slot, facts, refs):
+    checked = (
+        roles.without_cited_classification(text, facts, refs) if slot == "T" else text
+    )
+    if checked is None:
+        return "Cite the direct link and full distribution for each classification or omit the pair"
+    if (
+        _EXAMPLE.search(text)
+        or _LIST.search(checked)
+        and _classified(slot, facts, refs)
+    ):
         return (
             "Use a single inclusive business term without listing subtypes or examples"
         )
@@ -167,7 +178,10 @@ def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
         for k, f in facts.items()
     ):
         phrase = re.sub(r"^(?:a|an|one|the)\s+", "", text.strip(), flags=re.I)
-        phrase = re.sub(r"^(?:single|individual)\s+", "", phrase, flags=re.I)
+        # Neutral record-keeping words do not narrow the observed population.
+        phrase = re.sub(
+            r"^(?:single|individual|catalogu?ed|recorded)\s+", "", phrase, flags=re.I
+        )
         table = facts["T"]["table"]
         if not _mentions(table, " " + phrase, at_start=True):
             qualifier = re.match(r"[\w-]+", phrase)
