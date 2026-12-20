@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-11"
+PROMPT_VERSION = "dictionary-12"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -164,6 +164,14 @@ An inferred size need not assert a particular format or storage location."""
 The issues refer to a previous attempt. Evaluate the new draft independently.
 Do not reintroduce the previous problem in a replacement. The conflicts
 refer only to the current draft."""
+        if not binary and any(
+            data["evidence"].get(key, {}).get("temporal_precision")
+            for key in data["slots"]
+        ):
+            prompt += """
+For a field marked temporal_precision, describe the calendar date only.
+Do not imply a clock time, even if the storage type can hold one.
+Explain which event or target date the value describes when present."""
         if (
             not binary
             and "lookup_role" in data.get("scope", {})

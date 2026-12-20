@@ -141,6 +141,12 @@ def field_problem(text: str, field: Row) -> str:
     """Keep absence semantics and unverified address subtypes out of prose."""
     if _ABSENCE.search(text):
         return "Define the value when present. Missing data cannot establish why it is absent or the state of the record"
+    if field.get("temporal_precision") and re.search(
+        r"\b(?:time|time[- ]?stamp|hour|minute|instant|datetime)s?\b", text, re.I
+    ):
+        return (
+            "Describe the calendar date. The evidence does not establish a clock time"
+        )
     if field.get("withheld"):
         name = re.sub(r"([a-z])([A-Z])", r"\1 \2", field.get("field", ""))
         for modifier in _ADDRESS_TYPE.findall(text):

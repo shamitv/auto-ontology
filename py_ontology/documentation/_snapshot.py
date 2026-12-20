@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, time
 from math import isfinite
 import re
 import sqlite3
@@ -96,6 +96,15 @@ def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) ->
         if examples or min(shapes.values()) >= MIN_SUPPORT:
             facts["text_shapes"] = dict(sorted(shapes.items()))
             facts["length_range"] = [min(sizes), max(sizes)]
+            # SQLite can store a date as an ISO timestamp padded to
+            # midnight. The representation alone cannot establish when
+            # during that day an event took place.
+            if (
+                dates
+                and set(shapes) <= {"ISO date", "ISO timestamp"}
+                and all(datetime.fromisoformat(v).time() == time.min for v in counts)
+            ):
+                facts["temporal_precision"] = "calendar date only supported"
         elif len(shapes) > 1:
             facts["mixed_text_shapes"] = True
         if not examples or any(

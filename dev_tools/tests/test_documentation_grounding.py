@@ -620,3 +620,39 @@ def test_restricted_fields_do_not_imply_an_address_subtype(
 ) -> None:
     fact = dict(field=name, withheld="restricted field", coverage="skipped")
     assert bool(grounding.field_problem(text, fact)) == blocked
+
+
+@pytest.mark.parametrize("example", [False, True])
+@pytest.mark.parametrize(
+    "suffix,calendar",
+    [
+        ("", True),
+        (" 00:00:00.000", True),
+        ("T00:00:00.000001", False),
+        ("T03:00:00", False),
+        (" garbage", False),
+    ],
+)
+def test_actual_temporal_precision_comes_from_the_values(
+    suffix: str, calendar: bool, example: bool
+) -> None:
+    rows = [f"2024-04-{d:02}{suffix}" for d in range(1, 14)]
+    profile = dict(field="FinalizedAt", coverage="full", rows=len(rows))
+    _snapshot._profile(profile, rows, example, True)
+    assert bool(profile.get("temporal_precision")) == calendar
+    assert not grounding.field_problem("Date the case was finalized.", profile)
+    for text in ("Date and time of finalization.", "Timestamp when the case closed."):
+        assert bool(grounding.field_problem(text, profile)) == calendar
+    assert "2024-" not in str(pipeline._summaries(profile))
+
+
+def test_temporal_profile_honors_exceptions_and_detection_settings() -> None:
+    values = ["2023-04-09T00:00:00"] * 15
+    for rows, enabled in [
+        (values, False),
+        (values + ["2023-04-16T00:01:00"], True),
+        (values[:2], True),
+    ]:
+        profile = dict(field="deadline", coverage="full", rows=len(rows))
+        _snapshot._profile(profile, rows, False, enabled)
+        assert "temporal_precision" not in profile
