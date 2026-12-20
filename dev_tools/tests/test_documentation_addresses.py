@@ -14,7 +14,14 @@ from unittest.mock import Mock
 import pytest
 
 from auto_ontology.connectors.sqlite import SQLiteDatabase
-from py_ontology.documentation import addresses, evidence, grounding, provider, review
+from py_ontology.documentation import (
+    addresses,
+    evidence,
+    grounding,
+    provider,
+    review,
+    roles,
+)
 from py_ontology.documentation._snapshot import Table
 
 
@@ -385,3 +392,59 @@ def test_recipient_correction_requires_a_fresh_verdict(
         assert result["refs"] == ["C0"]
     else:
         assert result["status"] == "withheld" and not result["text"]
+
+
+@pytest.mark.parametrize("verified", [False, True])
+def test_disputed_delivery_address_retains_its_role_across_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verified: bool
+) -> None:
+    path = tmp_path / "survey.sqlite"
+    fields = [
+        "shipping_name",
+        "shipping_city",
+        "shipping_country",
+        *(f"other{i}" for i in range(review.MAX_FIELDS)),
+        "shipping_address",
+        "billing_address",
+    ]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE Plots (" + ", ".join(f + " TEXT" for f in fields) + ")"
+        )
+        db.executemany(
+            "INSERT INTO Plots(shipping_name,shipping_city,shipping_country,shipping_address)"
+            " VALUES(?,?,?,?)",
+            [("Research lab", "West", "XX", "private address")] * 15,
+        )
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        facts = evidence.for_scope(
+            provider.SQLiteProvider(db), _scope(fields), include_examples=True
+        )["plot"]["evidence"]
+    slot = f"C{fields.index('shipping_address')}"
+    profile = facts[slot]
+    assert profile["withheld"] == "restricted field"
+    assert profile["delivery_context"] == fields[:3]
+    assert "delivery_context" not in facts[f"C{fields.index('billing_address')}"]
+    assert roles.field_alternative(dict(profile, primary_key=True), "Plots") is None
+    assert roles.field_alternative(dict(profile, withheld=None), "Plots") is None
+    assert roles.field_alternative(dict(profile, delivery_context=[]), "Plots") is None
+
+    # Replay just the disputed slot. The name and locality profiles are absent.
+    bad = dict(text="Home address for this plot.", basis="inferred", refs=[])
+    model = Mock()
+    model.invoke.side_effect = [
+        SimpleNamespace(content=json.dumps({slot: reply}), usage_metadata={})
+        for reply in (bad, dict(bad, decision="accept", text="", issue=""), verified)
+    ]
+    monkeypatch.setattr(review, "get_llm_client", lambda **kwargs: model)
+    batch = dict(
+        slots={slot: "shipping_address"}, evidence={"T": facts["T"], slot: profile}
+    )
+    item = review.describe(review.Author(), batch)[slot]
+    first, check, retry = [c.args[0][1].content for c in model.invoke.call_args_list]
+    assert all("private address" not in body for body in (first, check, retry))
+    assert "suggestions" not in json.loads(first)
+    assert "restricted" in json.loads(check)["conflicts"][slot]
+    assert json.loads(retry)["verify"]
+    assert item["status"] == ("reviewed" if verified else "withheld")
+    assert item["text"] == ("Delivery address for this plot." if verified else "")

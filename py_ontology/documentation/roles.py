@@ -322,6 +322,8 @@ def field_alternative(field: Row, table: str) -> Row | None:
         return None
     if name == "address":
         return dict(text=f"Address associated with this {record}.", refs=[])
+    if name.endswith(" address") and field.get("delivery_context"):
+        return dict(text=f"Delivery address for this {record}.", refs=[])
     if name.endswith(" name") and name != record + " name":
         return dict(text=f"{name.capitalize()} recorded for this {record}.", refs=[])
     return None

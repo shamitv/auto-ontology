@@ -105,6 +105,20 @@ def _annotate_group(
         fact = profiles.get(candidates[0], {})
         if _profiled_text(fact):
             fact["address_role"] = dict(role=role, companions=companions)
+            if role == RECIPIENT:
+                # Carry only the matching labels into a restricted address's
+                # retry, even if its recipient belongs to another batch.
+                for field, component in names.items():
+                    address = profiles.get(field, {})
+                    if (
+                        component == "address"
+                        and field not in keys
+                        and address.get("withheld") == "restricted field"
+                    ):
+                        address["delivery_context"] = [
+                            candidates[0],
+                            *(n for n in companions if n != field),
+                        ]
 
 
 def annotate(data: dict[str, Table], scope: Scope) -> None:
