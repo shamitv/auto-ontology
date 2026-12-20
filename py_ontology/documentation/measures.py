@@ -11,6 +11,24 @@ from ._snapshot import Record, Table
 from .provider import Scope
 
 
+def _inventory_state(words: list[str]) -> str | None:
+    """Match a complete quantity label, regardless of modifier placement."""
+    units = {"qty", "quantity", "units", "count"}
+    if not words:
+        return None
+    if words[0] in units:
+        state = " ".join(words[1:])
+    elif words[-1] in units:
+        state = " ".join(words[:-1])
+    else:
+        return None
+    if state in {"stock", "in stock", "on hand"}:
+        return "on hand"
+    if state in {"pending", "reserved", "on order", "ordered"}:
+        return state
+    return None
+
+
 def annotate(data: dict[str, Table], scope: Scope) -> None:
     """Propagate how a view uses a value back to the exact input ID.
 
@@ -70,7 +88,11 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
                 role = "price"
             elif words[-1] in {"amount", "cost", "total", "charge", "fee"}:
                 role = "amount"
-            elif words[-1] in {"qty", "units", "quantity", "count"} or "units" in words:
+            elif (
+                words[-1] in {"qty", "units", "quantity", "count"}
+                or "units" in words
+                or _inventory_state(words)
+            ):
                 role = "quantity"
             elif words[-1] in {
                 "bytes",
@@ -150,13 +172,8 @@ def pending_quantity(slot: str, facts: Record) -> tuple[str, list[str]]:
         or not field.get("nonnegative")
     ):
         return "", []
-    label = _phrase(field["field"])
-    # A field such as a reservation deadline or an order reference cannot
-    # establish an inventory count. Require a matching quantity on the row.
-    quantity = r"(?:units|qty|quantity|count)"
-    state = r"(?:pending|reserved|ordered|on order)"
-    match = re.fullmatch(rf"(?:({state}) {quantity}|{quantity} ({state}))", label)
-    if not match:
+    qualifier = _inventory_state(_phrase(field["field"]).split())
+    if not qualifier or qualifier == "on hand":
         return "", []
     for key, other in facts.items():
         if (
@@ -164,12 +181,8 @@ def pending_quantity(slot: str, facts: Record) -> tuple[str, list[str]]:
             and other.get("measure", {}).get("role") == "quantity"
             and other.get("coverage") == "full"
             and not other.get("withheld")
-            and re.fullmatch(
-                rf"(?:(?:stock|on hand) {quantity}|{quantity} (?:in stock|on hand))",
-                _phrase(other["field"]),
-            )
+            and _inventory_state(_phrase(other["field"]).split()) == "on hand"
         ):
-            qualifier = match[1] or match[2]
             return (
                 f"Quantity {qualifier} for this item, recorded separately from stock on hand.",
                 [key],

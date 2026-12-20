@@ -11,7 +11,14 @@ import sqlite3
 import pytest
 
 from auto_ontology.connectors.sqlite import SQLiteDatabase
-from py_ontology.documentation import evidence, grounding, pipeline, provider, review
+from py_ontology.documentation import (
+    evidence,
+    grounding,
+    measures,
+    pipeline,
+    provider,
+    review,
+)
 
 
 def collect(path: Path, expression: str) -> dict:
@@ -187,3 +194,45 @@ def test_distinguish_stored_quantities_without_guessing_direction(
         assert item["refs"] == ["C0", "C1"]
     else:
         assert item["text"] == clarification and item["refs"] == ["C0"]
+
+
+@pytest.mark.parametrize(
+    "pending,available",
+    [
+        ("QtyPending", "StockCount"),
+        ("quantity_on_order", "units_in_stock"),
+        ("CountReserved", "quantity_on_hand"),
+        ("ordered_qty", "QtyInStock"),
+    ],
+)
+def test_quantity_roles_from_sqlite_profiles(
+    pending: str, available: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "parts.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(f"""
+            CREATE TABLE parts({pending} INTEGER, {available} INTEGER,
+                               qty_reserved_at INTEGER, pending_qty_code INTEGER);
+            INSERT INTO parts VALUES (2, 10, 900, 42), (0, 9, 1000, 41);
+        """)
+    names = [pending, available, "qty_reserved_at", "pending_qty_code"]
+    scope = provider.Scope.from_catalog(
+        dict(
+            database_name="parts",
+            fingerprint="rev",
+            links=[],
+            tables=[
+                dict(id="p", name="parts", columns=[dict(name=n, id=n) for n in names])
+            ],
+        )
+    )
+    with closing(SQLiteDatabase(str(path), read_only=True)) as source:
+        observations = evidence.for_scope(
+            provider.SQLiteProvider(source), scope, include_examples=True
+        )
+    facts = pipeline._model_packet(observations["p"])["evidence"]
+    assert "incoming" in facts["C0"]["measure"]["uncertainty"]
+    assert facts["C1"]["measure"]["role"] == "quantity"
+    assert "measure" not in facts["C2"] and "measure" not in facts["C3"]
+    text, refs = measures.pending_quantity("C0", facts)
+    assert "stock on hand" in text and refs == ["C1"]
