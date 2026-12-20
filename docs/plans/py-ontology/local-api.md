@@ -112,8 +112,21 @@ values, unreferenced records, agreement between linked values or an
 ambiguous calculation. These observations describe the current data.
 They cannot establish a database constraint or a business rule. Check
 the evidence panel for the population and the underlying comparisons.
-A disputed definition gets one retry and a fresh review. When both
-attempts fail, the dictionary shows a gap for the owner to resolve.
+
+A disputed definition gets one retry and a fresh review. The reviewer
+sees the previous objection. When the evidence supports a narrower
+description, the worker can propose it directly for that retry. For example,
+it can describe a classification that covers the whole table, an optional
+self-reference or the target identifier of a checked link. Otherwise the
+model redrafts the disputed text. A second failed review leaves a gap.
+
+For measurements, check both the quantity and its unit. A field named
+`Bytes` containing nonnegative integers can support an inference about
+data size. It does not establish a file format, storage location or the
+size after decompression. The worker uses a full profile for this inference
+and can check numeric types and signs with example sharing turned off.
+It skips this inference for declared primary keys, checked link fields
+and ambiguous names such as `ByteOffset` and `BytesPerSecond`.
 
 For automation, use an [authenticated session](#credentials-and-permissions)
 and the source name from `GET /api/documentation`. The following requests
