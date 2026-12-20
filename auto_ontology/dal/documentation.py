@@ -11,10 +11,12 @@ evidence and enforces administrator access before using this module.
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
 from pathlib import Path
+import sqlite3
 from typing import Any
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -146,17 +148,73 @@ def _bindings(
         obj[key].append({field: row[field] for field in ("id", "name", "description")})
 
 
-def _links(columns: dict[str, Row], generation: int) -> list[Row]:
+Pair = tuple[str, str]
+Group = tuple[Pair, ...]
+
+
+def _schema_snapshot(
+    source: Any, tables: dict[str, Row]
+) -> tuple[list[Group], str, bool]:
+    """Bind source declarations to allowed catalog IDs. Never return SQL."""
+    by_name = {t["name"]: t for t in tables.values()}
+    ids = {
+        (t["name"], c["name"]): c["id"] for t in tables.values() for c in t["columns"]
+    }
+    try:
+        with closing(source.open()) as connector:
+            objects = connector.documentation_schema(set(by_name))
+    except (ValueError, OSError, sqlite3.Error):
+        raise Conflict("The documentation source metadata is unavailable.") from None
+    groups: list[Group] = []
+    incomplete = False
+    for name, table in by_name.items():
+        info = objects.get(name)
+        table["pk"] = table["pk"] or []
+        table["unique_keys"] = []
+        table["table_type"] = table["table_type"] or "base table"
+        if not info:
+            incomplete = True
+            continue
+        if table["table_type"] != info["table_type"] or table["pk"] != info["pk"]:
+            incomplete = True
+        table["table_type"] = info["table_type"]
+        table["unique_keys"] = [
+            key for key in info["unique_keys"] if all((name, k) in ids for k in key)
+        ]
+        if info["columns"] != [c["name"] for c in table["columns"]]:
+            incomplete = True
+        for members in info["foreign_keys"].values():
+            parent = members[0]["referenced_table"]
+            if parent not in by_name:
+                continue
+            try:
+                group = tuple(
+                    (
+                        ids[name, row["column_name"]],
+                        ids[parent, row["referenced_column"]],
+                    )
+                    for row in members
+                )
+            except KeyError:
+                incomplete = True
+                continue
+            groups.append(group)
+    return sorted(set(groups)), _digest(objects), incomplete
+
+
+def _links(
+    columns: dict[str, Row], generation: int, declared_groups: list[Group]
+) -> tuple[list[Row], list[Row], bool]:
     if not columns:
-        return []
+        return [], [], False
     read = store().query_read
     ids = list(columns)
     declared, fk = s.column__foreign_key, s.column__semantic_fk
     binding = s.column__has_attribute
     pairs = {}
     blocked = set()
-    # The SQLite connector flattens FK members. Where the catalog cannot
-    # distinguish a composite from parallel constraints, skip the group.
+    # Older catalogs only store flattened FK pairs. Match them back to the
+    # whole declaration before making any member available to readers.
     groups = defaultdict(set)
     source = _column.alias()
     for row in read(
@@ -175,8 +233,10 @@ def _links(columns: dict[str, Row], generation: int) -> list[Row]:
         groups[row["child_table"], row["table_id"]].add((child, parent))
         if child in columns and parent in columns:
             pairs[child, parent] = "declared"
+    known = {pair for group in declared_groups for pair in group}
+    incomplete = known != set(pairs)
     for group in groups.values():
-        if len({parent for _, parent in group}) > 1:
+        if not group <= known and len({parent for _, parent in group}) > 1:
             blocked.update(group)
 
     # Match the local join policy: even an approval needs a live, enabled
@@ -213,11 +273,30 @@ def _links(columns: dict[str, Row], generation: int) -> list[Row]:
             blocked.add((child, parent))
         elif row["join_verified"] or row["method"] == "declared" or child in approved:
             pairs.setdefault((child, parent), row["method"] or "verified")
-    return [
-        dict(child_id=child, parent_id=parent, method=method)
-        for (child, parent), method in sorted(pairs.items())
-        if (child, parent) not in blocked
-    ]
+    usable = set(pairs) - blocked
+    relationships = []
+    singles = set(usable - known)
+    for group in declared_groups:
+        if not all(pair in usable for pair in group):
+            continue
+        if len(group) == 1:
+            singles.add(group[0])
+        else:
+            relationships.append(
+                dict(
+                    child_ids=[child for child, _ in group],
+                    parent_ids=[parent for _, parent in group],
+                    method="declared",
+                )
+            )
+    links = []
+    for child, parent in sorted(singles):
+        method = "declared" if (child, parent) in known else pairs[child, parent]
+        links.append(dict(child_id=child, parent_id=parent, method=method))
+        relationships.append(
+            dict(child_ids=[child], parent_ids=[parent], method=method)
+        )
+    return links, relationships, incomplete
 
 
 def catalog(database_name: str) -> Row:
@@ -245,6 +324,7 @@ def catalog(database_name: str) -> Row:
             _table.c.name,
             _table.c.description,
             _table.c.pk,
+            _table.c.table_type,
             _table.c.schema_id,
             _schema.c.name.label("schema_name"),
             _schema.c.imported_id.label("schema_imported_id"),
@@ -304,7 +384,10 @@ def catalog(database_name: str) -> Row:
     columns = {key: obj for key, obj in columns.items() if not obj.get("restricted")}
     for obj in columns.values():
         tables[obj["table_id"]]["columns"].append(obj)
-    links = _links(columns, generation)
+    declared, ddl_digest, incomplete = _schema_snapshot(source, tables)
+    if stamp != _stamp(source.url):
+        raise Conflict("The documentation source changed during inspection.")
+    links, relationships, missing_keys = _links(columns, generation, declared)
     # A publication changes text but not the identity of the source or paths.
     # Each target's content and editing guards are checked separately.
     shape = [
@@ -321,12 +404,27 @@ def catalog(database_name: str) -> Row:
         for obj in (*tables.values(), *columns.values())
     ]
     fingerprint = _digest(
-        [database_id, generation, source.url, source.options, stamp, shape, links]
+        [
+            database_id,
+            generation,
+            source.url,
+            source.options,
+            stamp,
+            shape,
+            links,
+            ddl_digest,
+            relationships,
+            missing_keys,
+        ]
     )
     return dict(
         database_id=database_id,
+        database_name=database_name,
         generation=generation,
         fingerprint=fingerprint,
+        ddl_digest=ddl_digest,
+        incomplete_schema=incomplete or missing_keys,
+        relationships=relationships,
         tables=list(tables.values()),
         links=links,
     )

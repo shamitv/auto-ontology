@@ -5,6 +5,8 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+import sqlite3
+from contextlib import closing
 from typing import Any
 
 import pytest
@@ -21,9 +23,14 @@ from py_ontology._storage import open_storage
 
 
 @pytest.fixture
-def source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "example.sqlite"
-    path.touch()
+def source(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    path = tmp_path_factory.mktemp("source") / "example.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(
+            "CREATE TABLE entry(code INTEGER); CREATE TABLE plan(code INTEGER);"
+        )
     config = Source.startup("sqlite://" + str(path))
     monkeypatch.setattr(_runtime, "_sources", {config.name: config})
     return path
@@ -413,3 +420,46 @@ def test_export_scope_and_loss_warnings(local: Any, source: Path) -> None:
     )
     with pytest.raises(docs.Conflict):
         export("example", "native")
+
+
+def test_ordered_source_constraints_in_scope(local: Any, source: Path) -> None:
+    from auto_ontology.catalog.ingest import ingest_catalog
+    from auto_ontology.connectors.sqlite import SQLiteDatabase
+
+    with closing(sqlite3.connect(source)) as db:
+        db.executescript("""
+            CREATE TABLE stock (item TEXT, site TEXT, reference TEXT UNIQUE,
+                                PRIMARY KEY(site, item));
+            CREATE TABLE moves (src TEXT, dst TEXT, item TEXT, site TEXT,
+                                FOREIGN KEY(site, item) REFERENCES stock,
+                                FOREIGN KEY(src) REFERENCES stock(reference),
+                                FOREIGN KEY(dst) REFERENCES stock(reference));
+            CREATE VIEW flow AS SELECT src FROM moves;
+        """)
+    with closing(SQLiteDatabase(str(source), read_only=True)) as connector:
+        ingest_catalog(connector)
+    scope = docs.catalog("example")
+    assert not scope["incomplete_schema"]
+    assert scope["database_name"] == "example"
+    objects = {t["name"]: t for t in scope["tables"]}
+    assert objects["stock"]["unique_keys"] == [["reference"]]
+    assert objects["stock"]["pk"] == ["site", "item"]
+    assert objects["flow"]["table_type"] == "view"
+    names = {c["id"]: c["name"] for t in objects.values() for c in t["columns"]}
+    assert sorted(names[k["child_id"]] for k in scope["links"]) == ["dst", "src"]
+    assert sorted(
+        [
+            (names[child], names[parent])
+            for child, parent in zip(k["child_ids"], k["parent_ids"], strict=True)
+        ]
+        for k in scope["relationships"]
+    ) == [
+        [("dst", "reference")],
+        [("site", "site"), ("item", "item")],
+        [("src", "reference")],
+    ]
+    with closing(sqlite3.connect(source)) as db:
+        db.executescript(
+            "DROP VIEW flow; CREATE VIEW flow AS SELECT dst AS src FROM moves;"
+        )
+    assert docs.catalog("example")["ddl_digest"] != scope["ddl_digest"]
