@@ -11,12 +11,19 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
-**[Customer and address review results](consistent-review/results.md).**
+**[Inventory direction results](stock-direction/results.md).**
+With the [new evidence checks](stock-direction/investigation.md), Qwen
+supported a qualified replenishment interpretation in all three fresh
+Northwind runs. Reviewed definition scores rose from 66/69 to 68/69.
+One ambiguous recipient name also reached two views. Chinook stayed
+at 69/69 after review.
+
+**[Earlier Customer and address review results](consistent-review/results.md).**
 The Customer glossary concept and Customers.Region passed all three
 fresh Qwen comparisons on both wheels. The [focused tests](consistent-review/investigation.md)
 show how the package handles unsupported assignments and vague geographic
 descriptions. The final wheel passed 69/69 Chinook and 66/69 Northwind
-definition checks. Inventory direction still needs owner input.
+definition checks. The open inventory question prompted the follow-up.
 
 **[Earlier glossary and business role results](glossary-and-roles/results.md).**
 Shippers and Customer passed all three fresh Qwen comparisons. Negative
