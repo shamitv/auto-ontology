@@ -209,3 +209,20 @@ def test_text_shape_alone_cannot_establish_contents(
     )
     assert "quantity_format" not in profile
     assert not quantities.guidance("C0", {"T": {"table": "Vial"}, "C0": profile})
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["9 USD"] * 99 + ["2 g"],
+        ["11 kg", "3 g", "5 ml"] * 10 + ["50 EUR"],
+        ["2 kg", "3 g", "1 L"] * 10 + ["2 kg/hour"],
+        ["6 g", "5 g", "4 g"] + ["30 tokens"] * 12,
+    ],
+)
+def test_counts_require_consistent_support_across_rows_and_distinct_values(
+    values: list[str],
+) -> None:
+    profile = dict(field="AmountPerUnit", coverage="full", rows=len(values))
+    _snapshot._profile(profile, values, examples=False, dates=False)
+    assert "quantity_format" not in profile

@@ -89,7 +89,7 @@ def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) ->
     if not counts:
         return False
     if all(isinstance(v, str) for v in counts):
-        quantities.annotate_contents(facts, list(counts))
+        quantities.annotate_contents(facts, counts)
         shapes = Counter(_shape(v, dates) for v in present)
         sizes = [len(v) for v in counts]
         facts["blanks"] = shapes["blank"]

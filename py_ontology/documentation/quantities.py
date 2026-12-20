@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import re
 from typing import Any, NamedTuple
 
@@ -39,19 +40,27 @@ _SCALE = re.compile(
     r"pieces?|packs?|boxes|bags?|bottles?|cartons?|containers?)\b",
     re.I,
 )
+_COMPETING_UNIT = re.compile(
+    r"[$€£¥%/]|(?:\d|\s)(?:[A-Z]{3}|cents?|dollars?|euros?|percent|seconds?|hours?)\b"
+)
 
 
-def annotate_contents(profile: Row, values: list[str]) -> None:
+def annotate_contents(profile: Row, counts: Mapping[str, int]) -> None:
     """Summarize the population without emitting a value or a rare unit."""
     if (
         profile.get("coverage") == "full"
         and not profile.get("primary_key")
         and _CONTENTS_NAME.fullmatch(_words(profile.get("field", "")))
-        and len(values) > 1
-        and all(_AMOUNT.match(v) for v in values)
-        and sum(bool(_SCALE.search(v)) for v in values) * 2 >= len(values)
+        and len(counts) > 1
+        and all(_AMOUNT.match(v) and not _COMPETING_UNIT.search(v) for v in counts)
     ):
-        profile["quantity_format"] = "text describing counts or sizes"
+        supported = [n for value, n in counts.items() if _SCALE.search(value)]
+        # Require support across rows as well as formats. A rare spelling
+        # cannot outweigh most of the population, or vice versa.
+        if len(supported) * 2 > len(counts) and sum(supported) * 2 > sum(
+            counts.values()
+        ):
+            profile["quantity_format"] = "text describing counts or sizes"
 
 
 class _Quantity(NamedTuple):
