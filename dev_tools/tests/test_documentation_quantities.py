@@ -89,6 +89,29 @@ def test_unit_alone_cannot_resolve_other_measures(field: str) -> None:
     assert quantities.problem("C0", "A time marker.", packet) == ""
 
 
+def test_unit_column_requires_consistent_local_context(tmp_path: Path) -> None:
+    path = tmp_path / "measures.sqlite"
+    tables = {
+        "UploadRate": [1, 2],
+        "Resource_Quotas": [2, 3],
+        "Offsets": [0, 4],
+        "Identities": [4, 6],
+        "Change": [-1, 1],
+        "Mixed": [1, "n/a"],
+    }
+    with closing(sqlite3.connect(path)) as db, db:
+        for table, values in tables.items():
+            declaration = "PRIMARY KEY" if table == "Identities" else ""
+            db.execute(f"CREATE TABLE {table}(bytes {declaration})")
+            db.executemany(f"INSERT INTO {table} VALUES (?)", [(v,) for v in values])
+    with closing(SQLiteDatabase(str(path), read_only=True)) as source:
+        packets = evidence.collect(
+            source, {t: ["bytes"] for t in tables}, [], include_examples=True
+        )
+    for packet in packets.values():
+        assert quantities.guidance("C0", packet["evidence"]) is None
+
+
 @pytest.mark.parametrize(
     ("field", "text"),
     [
@@ -133,6 +156,10 @@ def test_neither_side_of_a_link_is_a_measure() -> None:
     assert quantities.guidance("C0", packet) is None
     packet["T"]["table"] = "Packet"
     assert quantities.guidance("C0", packet) is None
+    packet["L0"] = {"target": "bytes"}
+    assert quantities.guidance("C0", packet) is None
+    packet["L0"] = {"matched_child_rows": 12}
+    assert quantities.guidance("C0", packet)
 
 
 def test_arbitrary_identifiers_are_not_interpolated() -> None:

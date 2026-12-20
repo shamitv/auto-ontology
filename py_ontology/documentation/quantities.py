@@ -24,12 +24,19 @@ _SIZE_NAME = re.compile(
     rf"(?:(file|payload|content|object) )?(?:(?:size|length) (?:in )?)?({_DATA})s"
 )
 _DURATION_NAME = re.compile(rf"(?:duration|elapsed(?: time)?) (?:in )?({_TIME})s")
+_OTHER_MEASURE = re.compile(
+    r"\b(?:offsets?|capacit(?:y|ies)|quotas?|throughput|rates?|limits?|per (?:second|minute|hour))\b"
+)
 
 
 class _Quantity(NamedTuple):
     role: str
     unit: str
     subject: str
+
+
+def _words(name: str) -> str:
+    return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", " ").lower()
 
 
 def _quantity(slot: str, facts: Row) -> _Quantity | None:
@@ -44,16 +51,22 @@ def _quantity(slot: str, facts: Row) -> _Quantity | None:
     ):
         return None
     table = facts["T"]["table"]
-    field = profile["field"]
+    field = profile.get("field")
+    if not field:
+        return None
     if any(
-        (table, field)
-        in ((link["parent"], link["target"]), (link["child"], link["reference"]))
+        link.get("parent", table) == table
+        and link.get("target") == field
+        or link.get("child", table) == table
+        and link.get("reference") == field
         for key, link in facts.items()
         if key.startswith("L")
     ):
         return None
-    name = re.sub(r"([a-z])([A-Z])", r"\1 \2", field).replace("_", " ").lower()
+    name = _words(field)
     if match := _SIZE_NAME.fullmatch(name):
+        if _OTHER_MEASURE.search(_words(table)):
+            return None
         subject, unit = match.groups()
         if unit in {"byte", "bit"} and profile.get("integral") is not True:
             return None
@@ -101,10 +114,7 @@ def problem(slot: str, text: str, facts: Row) -> str:
     if quantity.role == "size":
         if not re.search(r"\b(?:size|length|amount of data|storage space)\b", words):
             return "Explain the data size for this item. A unit count alone omits the quantity measured"
-        if re.search(
-            r"\b(?:offset|capacity|quota|throughput|rate|per (?:second|minute|hour))\b",
-            words,
-        ):
+        if _OTHER_MEASURE.search(words):
             return "Describe the data size without inferring a limit, position or rate"
     elif not re.search(r"\b(?:duration|elapsed|time taken|how long)\b", words):
         return "Explain the elapsed duration in the named unit"
