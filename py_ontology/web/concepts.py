@@ -35,13 +35,32 @@ def _read(request: Request, database_name: str) -> list[Row]:
         # Do not take the job coordinator lock while holding a database lock.
         with write_transaction():
             allowed = _viewer_tables(request)
+            scope = docs.catalog(database_name)
             if allowed is not None:
-                ids = {t["id"] for t in docs.catalog(database_name)["tables"]}
+                ids = {t["id"] for t in scope["tables"]}
                 if not ids or not ids <= allowed:
                     raise HTTPException(404, "Unknown SQLite source")
-            return concepts.read(
+            items = concepts.read(
                 database_name, admin=request.state.account["role"] == "admin"
             )
+            # Catalog navigation is instance-local. Keep identifiers out of
+            # the portable links to avoid stale links after reimport.
+            paths = {}
+            for table in scope["tables"]:
+                base = [scope["database_id"], table["schema_id"], table["id"]]
+                ref = (table["schema_name"], table["name"])
+                paths[*ref, None] = "|".join(base)
+                for column in table["columns"]:
+                    paths[*ref, column["name"]] = "|".join([*base, column["id"]])
+            for entry in items:
+                for field in ("proposed", "published"):
+                    payload = entry.get(field)
+                    if payload:
+                        for link in payload["links"]:
+                            link["focus"] = paths[
+                                link["schema"], link["table"], link["column"]
+                            ]
+            return items
     except docs.Conflict as exc:
         raise HTTPException(409, str(exc)) from None
 
