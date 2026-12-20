@@ -10,7 +10,7 @@ import sqlite3
 
 import pytest
 
-from dev_tools.check_documentation import _copy
+from dev_tools.check_documentation import _copy, _fingerprint
 
 
 def test_ordered_bare_copy_preserves_storage_and_rows(tmp_path: Path) -> None:
@@ -48,6 +48,10 @@ def test_ordered_bare_copy_preserves_storage_and_rows(tmp_path: Path) -> None:
     _copy(source, intact, False)
     with closing(sqlite3.connect(intact)) as db:
         assert len(db.execute("PRAGMA foreign_key_list(child)").fetchall()) == 1
+    assert _fingerprint(source) == _fingerprint(intact) != _fingerprint(bare)
+    with closing(sqlite3.connect(intact)) as db, db:
+        db.execute("UPDATE child SET payload=x'00' WHERE payload=x'FF'")
+    assert _fingerprint(source) != _fingerprint(intact)
     assert source.read_bytes() == before
 
 
