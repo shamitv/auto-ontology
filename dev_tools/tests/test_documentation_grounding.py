@@ -257,6 +257,8 @@ def test_a_cited_list_in_a_revision_requires_fresh_adjudication(
     [
         ("A reference number recorded at dispatch.", [], False),
         ("The code links to an operator.", ["L0"], True),
+        ("The item that shipments and schedules reference.", ["L0"], True),
+        ("The value that the reference identifies.", [], False),
         ("The code refers to an operator.", ["D0"], True),
         ("Points to an operator.", ["L1"], False),
         ("Points to a customer.", ["L1"], True),
@@ -562,3 +564,14 @@ def test_indirect_groups_do_not_classify_a_lookup_population(tmp_path: Path) -> 
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO Observation VALUES(2,1,23)")
     assert "lookup_role" not in grounding.context(read())
+
+
+def test_qualification_is_not_a_category_list_or_proof_of_a_link() -> None:
+    facts = {
+        "T": dict(table="Equipment"),
+        "D0": dict(group="Kind.label", category_count=6),
+    }
+    text = "One item, whether or not linked to inspections."
+    assert not grounding.category_problem("T", text, facts, set())
+    assert "join" in grounding.binding_problem("T", text, facts, set())
+    assert grounding.category_problem("T", "An item, tool or machine.", facts, set())

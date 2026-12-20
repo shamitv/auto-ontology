@@ -128,7 +128,7 @@ _EXAMPLE = re.compile(
 _LIST = re.compile(
     r"\b(?:cover(?:s|ing)?|span(?:s|ning)?|include[sd]?|both|mix of|plus)\b"
     r"[^.;]*\b(?:and|or|plus)\b"
-    r"|\w,\s+[\w-]+(?:\s+[\w-]+){0,2},?\s+(?:and|or|plus)\s+[\w-]+",
+    r"|\w,\s+(?!whether\s+or\s+not\b)[\w-]+(?:\s+[\w-]+){0,2},?\s+(?:and|or|plus)\s+[\w-]+",
     re.I,
 )
 
@@ -178,7 +178,8 @@ def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
 
 _DIRECT = re.compile(
     r"\b(?:references|(?:link(?:s|ed)?|points?|joins?|refers?) (?:back )?to|"
-    r"used (?:by .+? )?to (?:attach|link|join)|records use to)\b",
+    r"used (?:by .+? )?to (?:attach|link|join)|records use to|"
+    r"(?:that|which)\s+(?:[\w-]+\s+){1,3}(?:and|or)\s+(?:[\w-]+\s+){1,3}reference(?=[.,;]|$))\b",
     re.I,
 )
 _CALCULATION = re.compile(
