@@ -157,7 +157,38 @@ def check_restore(instance: Path) -> None:
         )
 
 
+def _check_view_lineage() -> None:
+    # Exercise the installed parser, including when a resolver chooses a
+    # newer compatible release than the one in the repository lockfile.
+    from py_ontology.documentation.provider import Relation
+    from py_ontology.documentation.views import analyze
+
+    objects = {
+        "a": Relation(
+            "a",
+            "main",
+            "reading",
+            "reading",
+            "table",
+            {"site": "s", "amount": "a1"},
+            (),
+        ),
+        "v": Relation(
+            "v", "main", "summary", "summary", "view", {"site": "s2", "total": "t"}, ()
+        ),
+    }
+    sql = "CREATE VIEW summary AS SELECT site, SUM(amount) AS total FROM reading GROUP BY site"
+    view = analyze(objects, {"v": sql})["v"]
+    assert view.facts["status"] == "resolved" and view.facts["grain"] == "group"
+    assert view.field("total")["origins"] == [objects["a"].reference("amount")]
+    hidden = analyze({"v": objects["v"]}, {"v": sql})["v"]
+    assert (
+        hidden.facts["status"] == "unresolved" and not hidden.field("total")["origins"]
+    )
+
+
 def main() -> None:
+    _check_view_lineage()
     assert Path(py_ontology.__file__).resolve().is_relative_to(sys.prefix)
     assert py_ontology.__version__ == version("py-ontology")
     assert find_spec("langchain_postgres") is None

@@ -110,6 +110,7 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     author.calls_left -= previous.get("drafts", 0) + previous.get("reviews", 0)
     author.tokens_left -= previous.get("reserved_tokens", 0)
     gaps = False
+    unresolved = False
     for table in sorted(
         scope["tables"], key=lambda t: "view" in packets[t["id"]]["evidence"]["T"]
     ):
@@ -131,6 +132,9 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
         proposals = []
         for slot, item in drafts.items():
             proposals.append(dict(item, target_id=ids[packet["slots"][slot]]))
+            if item["status"] == "unresolved":
+                usage["unresolved"] = usage.get("unresolved", 0) + 1
+                unresolved = True
             if item["status"] == "withheld":
                 gaps = True
                 usage["withheld"] = usage.get("withheld", 0) + 1
@@ -151,7 +155,11 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     generate_concepts(connector.database_name, run["id"], author)
     if author.usage["budget_gaps"] or previous.get("budget_gaps"):
         return "model_budget"
-    return "withheld_definitions" if gaps or run["usage"].get("withheld") else None
+    if gaps or previous.get("withheld"):
+        return "withheld_definitions"
+    if unresolved or previous.get("unresolved"):
+        return "unresolved_definitions"
+    return None
 
 
 def generate(connector: SQLiteDatabase, policy: Policy) -> None:
