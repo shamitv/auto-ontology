@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-9"
+PROMPT_VERSION = "dictionary-10"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -273,6 +273,12 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     if slot != "T" and proposal.basis == "inferred":
         if why := grounding.field_problem(text, facts[slot]):
             return why
+    if (
+        slot == "T"
+        and proposal.basis == "inferred"
+        and roles.restates_label(text, facts, scope)
+    ):
+        return "Explain the role of this record. A repeated name or catalog label alone is insufficient"
     if proposal.basis == "inferred" and (why := measures.problem(slot, text, facts)):
         return why
     if proposal.basis == "inferred" and (why := quantities.problem(slot, text, facts)):
@@ -574,7 +580,17 @@ def describe(author: Author, packet: Row) -> dict[str, Row]:
         return view_review.describe(author, packet)
     scope = grounding.context(facts)
     output = {}
-    for keys in itertools.batched(slots, MAX_FIELDS):
+    ordered = list(slots)
+    if "T" in slots and len(slots) > MAX_FIELDS:
+        # Keep a table role and any supporting fields together, even if
+        # the fields appear late in the physical schema. Reorder rather
+        # than adding raw values or extra fields to the bounded batch.
+        hint = roles.guidance("T", facts)
+        if hint:
+            supporting = [s for s in hint["refs"] if s in slots and s.startswith("C")]
+            if not set(supporting) <= set(ordered[:MAX_FIELDS]):
+                ordered = list(dict.fromkeys(["T", *supporting, *ordered]))
+    for keys in itertools.batched(ordered, MAX_FIELDS):
         fields = {slots[k] for k in keys}
         subset = {}
         for k, v in facts.items():

@@ -78,12 +78,20 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
         keys = pair["via"]
         if (
             pair["complete_rows"] != rows
-            or pair["distinct_pairs"] != rows
             or len(keys) != 2
             or len({parents.get(k) for k in keys if k in parents}) != 2
         ):
             return None
         left, right = (parents[k] for k in keys)
+        if pair["distinct_pairs"] != rows:
+            # Many records can have the same parents. Both references
+            # still describe the record, but the pair cannot identify it.
+            if not pair["other_fields"]:
+                return None
+            return dict(
+                text=f"One {noun} associated with one {left} and one {right}.",
+                refs=keys,
+            )
         subject = f"{noun} record" if pair["other_fields"] else "association"
         return dict(
             text=f"One {subject} pairing one {left} with one {right}.",
@@ -100,6 +108,18 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
             and edge.get("max_children", 0) > 1
             and (child := _record(edge["child"]))
         ):
+            for label, group in facts.items():
+                if (
+                    label.startswith("D")
+                    and group.get("via") == key
+                    and group.get("simple_lookup")
+                    and group.get("category_count") == rows
+                    and group.get("classified_rows") == edge.get("child_rows")
+                ):
+                    return dict(
+                        text=f"One {noun} category used to classify {child} records.",
+                        refs=[key, label],
+                    )
             return dict(
                 text=f"One {noun} grouping related {child} records.", refs=[key]
             )
@@ -109,6 +129,21 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
             text=f"One {noun} associated with one {parents[key]} record.", refs=[key]
         )
     return None
+
+
+def restates_label(text: str, facts: Row, scope: Row) -> bool:
+    """Fail a bare catalog label only when a supported role is available."""
+    noun = _record(facts["T"]["table"])
+    return bool(
+        noun
+        and re.fullmatch(
+            rf"(?:(?:a|an|one|the) )?{re.escape(noun)}(?: (?:entry|record|item))?"
+            r"(?: in (?:this |the )?(?:catalog(?:ue)?|database|system|table))?\.?",
+            text.strip(),
+            re.I,
+        )
+        and row_alternative(facts, scope)
+    )
 
 
 def without_cited_classification(text: str, facts: Row, refs: set[str]) -> str | None:
@@ -132,9 +167,33 @@ def _classification(table: str, rows: int, facts: Row) -> Row | None:
     groups = list(_groups(table, rows, facts).items())[:2]
     if not groups:
         return None
+    refs = [key for _, pair in groups for key in pair]
+    subject = f"One {_record(table)} record"
+    # A price on an independently listed item can be distinguished from
+    # one recorded on a related occurrence. Require a verified comparison,
+    # and direct support on this slot, before including that role.
+    for key, column in facts.items():
+        measure = column.get("measure", {})
+        if (
+            key.startswith("C")
+            and measure.get("role") == "price"
+            and measure.get("side") == "parent record"
+            and (price := _noun(column["field"]))
+            and column.get("coverage") == "full"
+            and not column.get("withheld")
+            and column.get("nulls") == column.get("blanks") == 0
+            and any(
+                facts.get(facts[ref]["via"], {}).get("parents_without_children")
+                for ref in measure.get("comparisons", [])
+                if ref in facts
+            )
+        ):
+            subject = f"One {_record(table)} listed with its {price},"
+            refs.append(key)
+            break
     return dict(
-        text=f"One {_record(table)} record classified by {' and '.join(name for name, _ in groups)}.",
-        refs=[key for _, pair in groups for key in pair],
+        text=f"{subject} classified by {' and '.join(name for name, _ in groups)}.",
+        refs=refs,
     )
 
 

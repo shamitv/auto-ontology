@@ -217,7 +217,16 @@ def test_distinct_pairs_support_a_line_role_but_not_a_partial_pair() -> None:
         refs=["L1", "L0"],
     )
     facts["T"]["key_pair"]["distinct_pairs"] = 13
+    assert roles.row_alternative(facts, {}) == dict(
+        text="One visit task associated with one visit and one activity.",
+        refs=["L1", "L0"],
+    )
+    facts["T"]["key_pair"]["other_fields"] = []
     assert not roles.row_alternative(facts, {})
+    facts["T"]["key_pair"]["other_fields"] = ["minutes"]
+    facts["T"]["key_pair"]["complete_rows"] = 13
+    assert not roles.row_alternative(facts, {})
+    facts["T"]["key_pair"]["complete_rows"] = 14
     facts["T"]["key_pair"]["distinct_pairs"] = 14
     facts["L0"]["parent"] = "<hidden>"
     assert not roles.row_alternative(facts, {})
@@ -272,3 +281,83 @@ def test_group_role_requires_observed_participation_by_every_parent() -> None:
     )
     facts["L1"]["parents_without_children"] = 2
     assert not roles.row_alternative(facts, {})
+
+
+def test_use_a_supported_business_role_instead_of_a_catalog_label(
+    parcels: Path,
+) -> None:
+    facts = _read(parcels)["Zone"]
+    scope = grounding.context(facts)
+    role = roles.row_alternative(facts, scope)
+    assert role and role["text"] == "One zone category used to classify parcel records."
+    assert "D0.1" in role["refs"]
+    vague = review.Definition(text="A zone in the catalog.", refs=[], basis="inferred")
+    assert review._problem("T", vague, facts, scope)
+    assert not review._problem(
+        "T", review.Definition(**role, basis="inferred"), facts, scope
+    )
+    assert not roles.restates_label("A zone in the catalog.", {"T": facts["T"]}, {})
+    assert not roles.restates_label("A zone grouping parcels.", facts, scope)
+
+
+def test_classified_price_belongs_to_the_independent_record(parcels: Path) -> None:
+    facts = _read(parcels)["Parcel"]
+    facts["L5"] = dict(
+        child="Transfer", parent="Parcel", parents_without_children=1, null_child_keys=0
+    )
+    facts["V5"] = dict(via="L5", measure="asking_price")
+    facts["C3"] = dict(
+        field="asking_price",
+        coverage="full",
+        rows=4,
+        nulls=0,
+        blanks=0,
+        measure=dict(role="price", side="parent record", comparisons=["V5"]),
+    )
+    hint = roles.guidance("T", facts)
+    assert hint and "listed with its asking price" in hint["text"]
+    assert "C3" in hint["refs"]
+    assert not review._problem(
+        "T",
+        review.Definition(**hint, basis="inferred"),
+        facts,
+        grounding.context(facts),
+    )
+    facts["L5"]["parents_without_children"] = 0
+    assert (
+        roles.guidance("T", facts)["text"]
+        == "One parcel record classified by zone and land use."
+    )
+
+
+def test_late_role_evidence_moves_into_one_bounded_batch(
+    parcels: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    facts = _read(parcels)["Parcel"]
+    facts["L7"] = dict(
+        child="Lease", parent="Parcel", parents_without_children=1, null_child_keys=0
+    )
+    facts["V7"] = dict(via="L7", measure="offer_price")
+    for idx in range(3, 16):
+        facts[f"C{idx}"] = dict(field=f"field_{idx}", coverage="skipped")
+    facts["C16"] = dict(
+        field="offer_price",
+        coverage="full",
+        nulls=0,
+        blanks=0,
+        rows=4,
+        measure=dict(role="price", side="parent record", comparisons=["V7"]),
+    )
+    slots = {"T": "", **{s: v["field"] for s, v in facts.items() if s.startswith("C")}}
+    batches = []
+
+    def capture(author: review.Author, selected: Row, subset: Row, scope: Row) -> Row:
+        batches.append((selected, subset))
+        return {}
+
+    monkeypatch.setattr(review, "_batch", capture)
+    review.describe(review.Author(), dict(slots=slots, evidence=facts))
+    assert "T" in batches[0][0] and "C16" in batches[0][0]
+    assert "V7" in batches[0][1] and all("V7" not in b for _, b in batches[1:])
+    assert sorted(s for batch, _ in batches for s in batch) == sorted(slots)
+    assert max(len(batch) for batch, _ in batches) <= review.MAX_FIELDS
