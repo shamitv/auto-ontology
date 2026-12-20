@@ -195,3 +195,27 @@ def test_resume_after_base_checkpoint_supplies_role_to_view_reviewer(
             assert completed["run"]["status"] == "complete"
             assert "Observation code (from point.code)." in str(model.invoke.call_args)
             assert "observation-one" not in str(model.invoke.call_args)
+
+
+def test_reviewer_receives_grain_only_for_key_checked_joins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = observe(
+        tmp_path / "log.sqlite",
+        """
+        CREATE TABLE device(id INTEGER PRIMARY KEY, prefix TEXT);
+        CREATE TABLE reading(value REAL, device INTEGER, label TEXT);
+        CREATE VIEW qualified AS SELECT r.value FROM device d JOIN reading r ON r.device=d.id;
+        CREATE VIEW loose AS SELECT r.value FROM device d JOIN reading r ON r.label=d.prefix;
+        CREATE VIEW optional AS SELECT r.value FROM device d LEFT JOIN reading r ON r.device=d.id;
+        """,
+    )
+    model = _reviewer(monkeypatch, '{"T":true,"C0":true}')
+    for name in ("qualified", "loose", "optional"):
+        packet = dict(slots=dict(T="", C0="value"), evidence=data[name])
+        review.describe(review.Author(), packet)
+        content = model.invoke.call_args.args[0][-1].content
+        if name == "qualified":
+            assert '"preserved_grain":"reading"' in content
+        else:
+            assert "preserved_grain" not in content
