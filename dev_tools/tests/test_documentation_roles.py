@@ -413,6 +413,23 @@ def test_named_role_cannot_assign_work_to_a_third_party(auditors: Row) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "An auditor referenced by inspections through ReviewedBy.",
+        "An auditor selected via ReviewedBy.",
+        "An auditor linked from inspections.",
+    ],
+)
+def test_key_mechanics_do_not_explain_a_named_function(
+    auditors: Row, text: str
+) -> None:
+    assert "function" in grounding.role_problem(text, auditors, {"L1"}, ["L1"])
+    assert not grounding.role_problem(
+        "An auditor responsible for reviewing inspections.", auditors, {"L1"}, ["L1"]
+    )
+
+
 def test_unsupported_reviewer_action_is_rechecked(
     auditors: Row, monkeypatch: pytest.MonkeyPatch
 ) -> None:

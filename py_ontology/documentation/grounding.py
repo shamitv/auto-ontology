@@ -326,6 +326,17 @@ def role_problem(text: str, facts: Row, refs: set[str], links: list[str]) -> str
     """Keep the business role on the participants of a named direct link."""
     if refs.isdisjoint(links):
         return "Explain the business role and cite the supporting direct link in role_links"
+    for key in links:
+        edge = facts[key]
+        if edge["parent"] == facts["T"]["table"] and (
+            re.search(r"\b(?:referenced|linked|joined) (?:by|from|to)\b", text, re.I)
+            or re.search(
+                r"\b(?:through|via|using)\s+" + re.escape(edge["reference"]) + r"\b",
+                text,
+                re.I,
+            )
+        ):
+            return "Describe the function of this entity for the other record. Omit reference mechanics"
     participants = {facts[k][part] for k in links for part in ("child", "parent")}
     labels = [
         re.sub(r"([a-z])([A-Z])", r"\1 \2", label).replace("_", " ")

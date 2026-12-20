@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-17"
+PROMPT_VERSION = "dictionary-18"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -199,6 +199,17 @@ records in ordinary language. Do not add a second action, other parties,
 or claims about who initiated an event. Generic references and indirect
 paths cannot establish that. A label or grouping alone is insufficient.
 Apply this to drafts and revisions of T only."""
+            links = data["scope"]["role_links"]
+            if all(
+                data["evidence"][k]["parent"] == data["evidence"]["T"]["table"]
+                for k in links
+            ):
+                prompt += """
+For this target use a functional definition like "A [kind of entity]
+used to [purpose] for [kind of record]". Interpret the reference name
+as a clue to that purpose. Use an everyday verb, without naming the
+field or describing the reference. State the intended function without
+assuming that any specific event took place. Keep the function if revising."""
         content = json.dumps(
             data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         )
