@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Short, reviewable alternatives derived from local, checked relationships."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+Row = dict[str, Any]
+
+
+def _noun(name: str) -> str:
+    """Use only simple names in prose. Keep arbitrary identifiers in evidence."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z_]{0,62}[A-Za-z]", name):
+        return ""
+    words = re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", " ")
+    return " ".join(words.lower().split())
+
+
+def _classification(table: str, rows: int, facts: Row) -> Row | None:
+    """A distribution reached via a third table is not a local classification."""
+    groups: dict[str, tuple[str, str]] = {}
+    for key, distribution in facts.items():
+        if not key.startswith("D") or distribution.get("row_table") != table:
+            continue
+        via = distribution.get("via")
+        edge = facts.get(via, {})
+        if (
+            edge.get("child") != table
+            or edge.get("parent") == table
+            or edge.get("matched_child_rows") != rows
+            or distribution.get("classified_rows") != rows
+            or distribution.get("category_count", 0) < 2
+        ):
+            continue
+        label = _noun(edge["parent"])
+        if label:
+            groups.setdefault(label, (key, via))
+        if len(groups) == 2:
+            break
+    if not groups:
+        return None
+    return dict(
+        text=f"One {_noun(table)} record classified by {' and '.join(groups)}.",
+        refs=[key for pair in groups.values() for key in pair],
+    )
+
+
+def guidance(slot: str, facts: Row) -> Row | None:
+    """Derive a candidate only when its role is supported at this row grain."""
+    source = facts["T"]
+    table = source["table"]
+    noun = _noun(table)
+    rows = source.get("rows")
+    if not noun or not rows or source.get("coverage") != "full":
+        return None
+    links = {k: v for k, v in facts.items() if k.startswith("L")}
+    if slot == "T":
+        # A pair of references can represent an association. Do not replace
+        # its meaning with just one endpoint or an unrelated classification.
+        if source.get("key_pair") and not source["key_pair"]["other_fields"]:
+            return None
+        for key, edge in links.items():
+            if (
+                edge["parent"] == edge["child"] == table
+                and 0 < edge.get("matched_child_rows", 0) < rows
+                and edge.get("null_child_keys", 0) > 0
+            ):
+                return dict(
+                    text=f"One {noun} record that can be associated with a record of the same kind.",
+                    refs=[key],
+                )
+        return _classification(table, rows, facts)
+
+    field = facts[slot]
+    if (
+        field.get("withheld")
+        or field.get("coverage") != "full"
+        or field.get("distinct") != rows
+        or field.get("rows") != rows
+        or field.get("blanks") != 0
+        or field.get("nulls") != 0
+    ):
+        return None
+    # Distinguish a target from a reference even if both share a name.
+    # Leave shared-key roles to the model instead of hiding one purpose.
+    name = field["field"]
+    if any(e["child"] == table and e["reference"] == name for e in links.values()):
+        return None
+    for key, edge in links.items():
+        if (
+            edge["parent"] == table
+            and edge["target"] == name
+            and edge.get("parent_rows") == rows
+            and edge.get("matched_child_rows")
+        ):
+            return dict(text=f"Identifier of this {noun} record.", refs=[key])
+    return None

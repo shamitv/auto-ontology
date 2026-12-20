@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
+# SPDX-License-Identifier: Apache-2.0
+
+"""Role suggestions should follow actual, complete local links."""
+
+from __future__ import annotations
+
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+from auto_ontology.connectors.sqlite import SQLiteDatabase
+from py_ontology.documentation import evidence, grounding, pipeline, review, roles
+
+Row = dict[str, Any]
+
+
+def _read(path: Path) -> Row:
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        packets = evidence.collect(
+            db,
+            {
+                "Parcel": ["no", "area", "kind"],
+                "Zone": ["area", "label"],
+                "LandUse": ["kind", "label"],
+            },
+            [("Parcel", "area", "Zone", "area"), ("Parcel", "kind", "LandUse", "kind")],
+            include_examples=True,
+        )
+    return {k: pipeline._model_packet(v)["evidence"] for k, v in packets.items()}
+
+
+def test_local_classifications_and_target_roles_are_checked(tmp_path: Path) -> None:
+    path = tmp_path / "area.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+        CREATE TABLE Parcel(no, area, kind);
+        INSERT INTO Parcel VALUES(1,1,1),(2,1,2),(3,2,1),(4,2,2);
+        CREATE TABLE Zone(area, label);
+        INSERT INTO Zone VALUES(1,'north'),(2,'south');
+        CREATE TABLE LandUse(kind, label);
+        INSERT INTO LandUse VALUES(1,'trees'),(2,'field');
+        """)
+    facts = _read(path)
+    local = facts["Parcel"]
+    role = roles.guidance("T", local)
+    assert role and role["text"] == "One parcel record classified by zone and land use."
+    assert set(role["refs"]) == {"L0", "D0.1", "L1", "D1.1"}
+    assert not review._problem(
+        "T",
+        review.Definition(**role, basis="inferred"),
+        local,
+        grounding.context(local),
+    )
+    assert roles.guidance("C1", local) is None
+    assert roles.guidance("T", facts["Zone"]) is None
+    assert roles.guidance("C0", facts["Zone"]) == dict(
+        text="Identifier of this zone record.", refs=["L0"]
+    )
+    assert roles.guidance("C1", facts["Zone"]) is None
+    local["T"]["coverage"] = "sample"
+    assert roles.guidance("T", local) is None
+    facts["Zone"]["C0"]["withheld"] = "minimum support"
+    assert roles.guidance("C0", facts["Zone"]) is None
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE Parcel SET area=NULL WHERE no=1")
+        db.execute("UPDATE LandUse SET label=NULL WHERE kind=2")
+    assert roles.guidance("T", _read(path)["Parcel"]) is None
+
+
+def test_self_reference_claim_does_not_infer_a_hierarchy(tmp_path: Path) -> None:
+    path = tmp_path / "references.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+        CREATE TABLE Note(ref, other);
+        INSERT INTO Note VALUES(1,2),(2,1),(3,NULL);
+        """)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        facts = evidence.collect(
+            db, {"Note": ["ref", "other"]}, [("Note", "other", "Note", "ref")]
+        )["Note"]["evidence"]
+    role = roles.guidance("T", facts)
+    assert role and "same kind" in role["text"] and role["refs"] == ["L0"]
+    assert not review._problem(
+        "T",
+        review.Definition(**role, basis="inferred"),
+        facts,
+        grounding.context(facts),
+    )
+    facts["L0"]["null_child_keys"] = 0
+    assert not roles.guidance("T", facts)
+
+
+def test_unsafe_names_and_shared_keys_are_left_open() -> None:
+    facts = {
+        "T": dict(table="Team", rows=20, coverage="full"),
+        "C0": dict(
+            field="ref", rows=20, coverage="full", distinct=20, nulls=0, blanks=0
+        ),
+        "L0": dict(
+            child="Membership",
+            reference="team",
+            parent="Team",
+            target="ref",
+            parent_rows=20,
+            matched_child_rows=15,
+        ),
+        "L1": dict(
+            child="Team",
+            reference="ref",
+            parent="Group",
+            target="ref",
+            parent_rows=20,
+            matched_child_rows=20,
+        ),
+    }
+    assert not roles.guidance("C0", facts)
+    del facts["L1"]
+    assert roles.guidance("C0", facts)
+    facts["T"]["table"] = facts["L0"]["parent"] = "<unsafe>"
+    assert not roles.guidance("C0", facts)
