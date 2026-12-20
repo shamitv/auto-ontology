@@ -1,0 +1,7 @@
+run,status,proposal_primary,proposal_additional,proposal_coverage,row_meaning,view_prose,field_lineage,glossary_passes,role,passed,description,reason
+chinook-revision3,complete,9,14,75,,,,6,Customer,1,"A customer record, each associated with a support representative via the assigned employee.",The assigned employee is explicitly identified as the customer's support representative.
+northwind-revision3,partial,8,13,100,16,102,102,8,Shippers,1,A shipping company used to deliver orders.,Identifies the carrier and its role delivering orders.
+chinook-revision1,partial,9,14,74,,,,6,Customer,0,,No reviewed definition. Omit join mechanics. Define the local record or field rather than a direct link
+northwind-revision1,partial,9,13,100,16,102,102,8,Shippers,1,A shipping company referenced by orders as the delivery handler.,Identifies a shipping company and its role handling delivery for orders.
+chinook-revision2,complete,9,14,75,,,,6,Customer,1,A customer record representing a buyer or client in the business.,Identifies the customer as a buyer or client receiving goods or services.
+northwind-revision2,partial,9,13,100,16,102,102,8,Shippers,0,A shipping company referenced by orders through ShipVia.,Identifies the shipping company and the reference path but omits its role carrying or delivering the orders.

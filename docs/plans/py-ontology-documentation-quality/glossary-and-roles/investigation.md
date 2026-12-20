@@ -125,17 +125,46 @@ employees.” Nothing in the cited carrier relationship establishes
 that. Qwen accepted both drafts. The earlier check required a real link
 but allowed a sentence to introduce another participant or action.
 
-The final build limits role evidence to distinctive reference names.
+The next build limited role evidence to distinctive reference names.
 It asks who fills the role on an outgoing reference or what function
 the target serves on an incoming one. The [local validator](../../../../py_ontology/documentation/grounding.py)
 checks the citation, other relationships and explicit passive actor
 phrases. It applies to reviewer changes as well as drafts. This check
 covers common wording and can miss paraphrases. The ordinary links
-remain available for field descriptions and
-the relationship graph.
+remain available for field descriptions and the relationship graph.
 
 Another intermediate result lost the geographic context of
 `Customers.Region` once. The first author request was identical to
 the first control's. The reviewer shortened the wording to “Region of
 the customer.” This is a separate field, outside the named role path.
 It received no credit in the first intermediate run.
+
+## A disputed role still needed a better alternative
+
+The [second build](second-build.csv) used revision
+`e19cead5455f536b83cf947544775a35063112d6`, wheel SHA-256
+`027763d19dda3b855f8e39c7a85227e0472d2f323589aa0f6384d8512fcac1c4`.
+Across all six runs the required glossary roles passed. Both table
+descriptions passed twice in three attempts. Neither unsupported action
+recurred. Two gaps remained.
+
+- **Outgoing reference.** One Customer description was withheld. The
+  first draft failed local checks. The redraft and reviewer correction
+  still described join mechanics. The earlier change had removed the
+  generic grouping alternative, leaving no local wording for this case.
+  When exactly one named role is on a checked local key, a disputed
+  draft can now use a short assignment phrase based on that key's name.
+  This alternative must pass the same evidence checks and an independent
+  review. A partial match, unsuitable key name or negative vote cannot
+  authorize the wording.
+- **Incoming reference.** One Shippers definition explained only the
+  reference through a particular field. The revised instructions ask
+  what function the target serves. The local check flags a reference
+  path presented as the function. A reader should understand the purpose
+  without looking up another field.
+
+Two focused author and review trials per table used reconstructed
+evidence from the public sources. The carrier role explained delivery
+in both trials. In both customer trials the first draft failed and an
+independent vote accepted the local assignment. These diagnostic trials
+do not contribute to the before-and-after scores.
