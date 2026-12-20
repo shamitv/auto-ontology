@@ -117,3 +117,19 @@ use other schemas, wide batches, mismatched prefixes, mixed strings,
 nullable columns, a declared foreign key, restricted data and reviewer
 rewrites. The address role is inferred from context and still needs
 owner judgment if local usage differs.
+
+### Two checks on a different schema
+
+The first revision grouped the right fields but could still suggest
+the same prose for two addresses on one record. With separate billing
+and shipping groups, its validator allowed the shipping district to
+describe the billing district. The final revision retains the qualifier
+in the suggested definition and checks it again after review. Each of
+the two suggestions passes for its own field and fails for the other.
+
+The earlier rule also interpreted any use of “or” as uncertainty about
+the format. On mixed text it accepted “State or province code of the
+site address.” The alternatives in that phrase concern the subdivision.
+The final validator flags it and accepts “Province name or code of the
+site address.” These are conservative English wording checks. Unusual
+synonyms and abbreviations may still need human review.

@@ -12,10 +12,17 @@ and SHA-256 values distinguish the artifacts.
 
 | Identity | Control | Revised |
 | --- | --- | --- |
-| Revision | `fa68aa53f9f5282815484844468226eeaf67d78d` | `0a0cbc2b6db0f8bfc28e80b8f7cf2bb10a953812` |
-| Dictionary | `dictionary-18` | `dictionary-19` |
-| Wheel | `081f397eecb44cbb08a7f82e0701f955a0e8e14bb23d7ad92068d13769efe0e0` | `4c65d1b4617ed5b455ad5cb68747d75379d928eca70b24083392f86f31222840` |
-| Python source distribution | `ea0ff606b5c0b7227157ff44e3940babf73e86b8aa0ab18a48ee35b5c20a531e` | `230d39fc8abb4a587fc52afceb452a5e989de9180138b9552bbc39cedc04f114` |
+| Revision | `fa68aa53f9f5282815484844468226eeaf67d78d` | `6fd36e322897b61b8859f2685fd86e49299f4ac2` |
+| Dictionary | `dictionary-18` | `dictionary-20` |
+| Wheel | `081f397eecb44cbb08a7f82e0701f955a0e8e14bb23d7ad92068d13769efe0e0` | `523a78bc7c051001a10812b80b4c3b3dd45f0558a82f41f2cc884c07f01f0371` |
+| Python source distribution | `ea0ff606b5c0b7227157ff44e3940babf73e86b8aa0ab18a48ee35b5c20a531e` | `b6f5076a27826dfed87509917d625432e740801f6e3cb533847315d18c8aa0f5` |
+
+An intermediate build used `dictionary-19` at
+`0a0cbc2b6db0f8bfc28e80b8f7cf2bb10a953812`.
+Its wheel SHA-256 was `4c65d1b4617ed5b455ad5cb68747d75379d928eca70b24083392f86f31222840`.
+The source package SHA-256 was `230d39fc8abb4a587fc52afceb452a5e989de9180138b9552bbc39cedc04f114`.
+The [additional address checks](investigation.md#two-checks-on-a-different-schema)
+motivated the final revision.
 
 ## Package checks
 
@@ -28,7 +35,7 @@ The wheel added one documentation module and changed six others plus
 the build manifest and wheel inventory.
 
 In the clean checkout, `python -m pytest -q dev_tools/tests auto_ontology/dal/tests/local`
-passed **494 tests**. Starlette emitted one deprecation warning about
+passed **495 tests**. Starlette emitted one deprecation warning about
 its test client. Ruff and format verification passed on all ten changed
 Python files. A new virtual environment installed the wheel offline.
 The dependency check, [package](../../../../dev_tools/check_wheel.py)
@@ -53,11 +60,13 @@ isolated Python outside the checkout. No package was uploaded.
    evaluation criteria out of the model requests.
 3. Use a new instance, read-only source copy and output directory per
    run. Run both databases concurrently in this order for each source.
-   Control 1, revised 1, revised 2, control 2, control 3, revised 3.
-   This changes the original sequential schedule to alternate the order
-   within pairs and share inference capacity. The separate assignment
-   replay also overlapped the first control. Timing comparisons are
-   descriptive only.
+   Control 1, intermediate 1, intermediate 2, control 2, control 3,
+   intermediate 3, then final 1, 2 and 3. Pair the three controls with
+   the corresponding final runs by repetition. The six intermediate
+   captures remain separate. This differs from the original sequential
+   schedule. The final runs followed all controls, inference capacity
+   was shared and the assignment replay overlapped the first control.
+   Timing comparisons are descriptive only.
 4. Check source digests after shutdown, hash the schema and typed row
    values, compare installed files against wheel contents and check
    run and database identities against one another and earlier trials.
