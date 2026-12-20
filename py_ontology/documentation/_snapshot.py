@@ -187,6 +187,7 @@ def _scan(
         table.facts[key]["type"] = kind or "undeclared"
         if pk:
             table.keys.add(col)
+            table.facts[key]["primary_key"] = True
         if _RESTRICTED.search(col):
             table.facts[key]["withheld"] = "restricted field"
             continue

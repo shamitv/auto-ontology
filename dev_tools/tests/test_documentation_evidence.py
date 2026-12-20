@@ -87,6 +87,22 @@ def test_prefix_cannot_prove_keys(
         assert not table.columns
 
 
+def test_declared_key_columns_stay_distinct_from_observed_measures(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sensors.sqlite"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE buffer (slot, bytes, used, PRIMARY KEY (slot, bytes))")
+        db.execute("INSERT INTO buffer VALUES (1, 2, 3)")
+    with closing(SQLiteDatabase(str(path), read_only=True)) as source:
+        facts = _snapshot.read(
+            source, {"buffer": ["slot", "bytes", "used"]}, examples=False
+        )["buffer"].facts
+    assert facts["C0"]["primary_key"] and facts["C1"]["primary_key"]
+    assert "primary_key" not in facts["C2"]
+    assert all(facts[f"C{i}"]["withheld"] == "minimum support" for i in range(3))
+
+
 @pytest.mark.parametrize(
     ("tail", "expected"),
     [
