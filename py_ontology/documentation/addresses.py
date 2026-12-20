@@ -1,15 +1,18 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 # SPDX-License-Identifier: Apache-2.0
 
-"""Infer a subdivision from a scoped group of address field names."""
+"""Infer roles from scoped groups of address field names."""
 
 from __future__ import annotations
 
 import re
 
 from ._snapshot import Record, Table
-from .provider import Scope
+from .provider import Relation, Scope
 
+SUBDIVISION = "geographic subdivision"
+RECIPIENT = "delivery recipient"
+_DELIVERY = {"ship", "ship to", "shipping", "deliver to", "delivery", "mail to"}
 _SUBDIVISIONS = {"region", "state", "province", "county", "district", "prefecture"}
 _COMPANIONS = (
     {"city", "town", "locality", "municipality"},
@@ -21,38 +24,79 @@ _FORMAT_ALTERNATIVES = re.compile(
     rf"\b(?:{_SHORT_FORM} or (?:a )?(?:full )?names?|"
     rf"(?:full )?names? or (?:an? )?{_SHORT_FORM})\b"
 )
+# Accept short role descriptions in either word order. Just mentioning
+# a recipient somewhere in a sentence about another party is insufficient.
+_PARTY = r"(?:(?:intended|delivery|shipment|shipping) )?(?:recipient|addressee|consignee|receiving party)"
+_RECIPIENT_NAME = re.compile(
+    rf"(?:the )?(?:name (?:of|for) (?:the )?{_PARTY}|{_PARTY}(?: s)? name)"
+    r"(?: (?:at|for|on) (?:the |this )?(?:(?:delivery|shipping|ship to|destination) address|shipment|delivery|destination))?"
+)
 
 
 def _label(name: str) -> str:
     return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", " ").lower()
 
 
-def _annotate_group(table: Table, names: dict[str, str], keys: set[str]) -> None:
-    candidates = [name for name, label in names.items() if label in _SUBDIVISIONS]
-    if len(candidates) != 1 or candidates[0] in keys:
-        return
-    slot = next(
-        k for k, field in table.packet["slots"].items() if field == candidates[0]
-    )
-    fact = table.facts[slot]
-    if (
-        fact.get("coverage") != "full"
-        or fact.get("withheld")
-        or fact.get("primary_key")
-        or fact.get("measure")
-        or fact.get("mixed_storage")
-        or not (fact.get("text_shapes") or fact.get("mixed_text_shapes"))
-        or fact.get("rows", 0) <= fact.get("nulls", 0) + fact.get("blanks", 0)
+def _destination(prefix: str, relation: Relation) -> bool:
+    """A name may identify a record, vessel or site instead of an addressee."""
+    if prefix not in _DELIVERY:
+        return False
+    record = _label(relation.name)
+    if record in {prefix, prefix + "s"} or (
+        prefix == "delivery" and record == "deliveries"
     ):
-        return
-    companions = [
-        [field for field, label in names.items() if label in group]
-        for group in _COMPANIONS
-    ]
-    if all(companions):
-        fact["address_role"] = dict(
-            role="geographic subdivision", companions=[group[0] for group in companions]
-        )
+        return False
+    for field in relation.columns:
+        label = _label(field)
+        component = label.removeprefix(prefix + " ")
+        if re.fullmatch(r"(?:recipient|addressee|consignee)(?: name)?", component):
+            return False
+        if component != label and (
+            component.endswith(" name") or component in {"id", "number", "code"}
+        ):
+            return False
+        if prefix == "ship" and re.search(
+            r"\b(?:vessels?|ships?|fleet|hull|imo|mmsi)\b", record + " " + component
+        ):
+            return False
+    return True
+
+
+def _profiled_text(fact: Record) -> bool:
+    return bool(
+        fact.get("coverage") == "full"
+        and not fact.get("withheld")
+        and not fact.get("primary_key")
+        and not fact.get("measure")
+        and not fact.get("mixed_storage")
+        and (fact.get("text_shapes") or fact.get("mixed_text_shapes"))
+        and fact.get("rows", 0) > fact.get("nulls", 0) + fact.get("blanks", 0)
+    )
+
+
+def _annotate_group(
+    relation: Relation,
+    prefix: str,
+    names: dict[str, str],
+    profiles: dict[str, Record],
+    keys: set[str],
+) -> None:
+    companions = []
+    for group in _COMPANIONS:
+        matches = [field for field, label in names.items() if label in group]
+        if not matches:
+            return
+        companions.append(matches[0])
+    roles = {SUBDIVISION: _SUBDIVISIONS}
+    if "name" in names.values() and _destination(prefix, relation):
+        roles[RECIPIENT] = {"name"}
+    for role, labels in roles.items():
+        candidates = [name for name, label in names.items() if label in labels]
+        if len(candidates) != 1 or candidates[0] in keys:
+            continue
+        fact = profiles.get(candidates[0], {})
+        if _profiled_text(fact):
+            fact["address_role"] = dict(role=role, companions=companions)
 
 
 def annotate(data: dict[str, Table], scope: Scope) -> None:
@@ -86,12 +130,19 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
             | table.composite_refs
             | {k for key in relation.keys for k in key}
         )
-        for names in groups.values():
-            _annotate_group(table, names, keys)
+        profiles = {
+            name: table.facts[slot]
+            for slot, name in table.packet["slots"].items()
+            if slot.startswith("C") and slot in table.facts
+        }
+        for prefix, names in groups.items():
+            _annotate_group(relation, prefix, names, profiles, keys)
 
 
 def guidance(slot: str, facts: Record) -> Record | None:
     if slot.startswith("C") and facts[slot].get("address_role"):
+        if facts[slot]["address_role"]["role"] == RECIPIENT:
+            return dict(text="Name of the recipient at the delivery address.", refs=[])
         prefix, _, _ = _label(facts[slot]["field"]).rpartition(" ")
         return dict(
             text=f"Geographic subdivision of the {prefix or 'recorded'} address.",
@@ -101,12 +152,16 @@ def guidance(slot: str, facts: Record) -> Record | None:
 
 
 def problem(slot: str, text: str, facts: Record) -> str:
-    """A mix of spelling formats limits format claims, not the address role."""
+    """Preserve the supported role in both authored text and reviewer edits."""
     if not facts[slot].get("address_role"):
         return ""
     prose = " ".join(re.findall(r"[a-z]+", text.casefold()))
     words = set(prose.split())
     profile = facts[slot]
+    if profile["address_role"]["role"] == RECIPIENT:
+        if not _RECIPIENT_NAME.fullmatch(prose):
+            return "Identify the delivery recipient by role without assuming identity or receipt"
+        return ""
     prefix, _, label = _label(profile["field"]).rpartition(" ")
     # Preserve the address qualifier even when its siblings are in another
     # batch. Allow the last verb to be spelled out (e.g. bill -> billing).

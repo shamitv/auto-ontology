@@ -221,3 +221,100 @@ def test_ambiguous_or_unverified_subdivisions_are_left_open(fields: list[str]) -
     assert not check(fields, mixed_storage=True)
     assert not check(fields, nulls=10)
     assert not check(fields, measure={"role": "count"})
+
+
+@pytest.mark.parametrize("examples", [False, True])
+def test_delivery_name_and_subdivision_have_separate_roles(
+    tmp_path: Path, examples: bool
+) -> None:
+    path = tmp_path / "survey.sqlite"
+    fillers = [f"label{i}" for i in range(review.MAX_FIELDS)]
+    siblings = ["delivery_town", "delivery_country_code", "delivery_street_address"]
+    fields = ["delivery_name", *fillers, "delivery_county", *siblings]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE Plots (" + ", ".join(f + " TEXT" for f in fields) + ")"
+        )
+        db.executemany(
+            "INSERT INTO Plots(delivery_name,delivery_county,delivery_town,"
+            "delivery_country_code,delivery_street_address) VALUES(?,?,?,?,?)",
+            [("Research lab", "West", "private town", "XX", "private street")] * 12,
+        )
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        facts = evidence.for_scope(
+            provider.SQLiteProvider(db), _scope(fields), include_examples=examples
+        )["plot"]["evidence"]
+    assert facts["C0"]["address_role"] == dict(
+        role="delivery recipient", companions=siblings
+    )
+    assert facts[f"C{len(fillers) + 1}"]["address_role"] == dict(
+        role="geographic subdivision", companions=siblings
+    )
+    assert facts[f"C{len(fields) - 1}"]["withheld"] == "restricted field"
+    batch = {s: facts[s] for s in ("T", "C0")}
+    hint = addresses.guidance("C0", batch)
+    assert hint and not hint["refs"] and "recipient" in hint["text"]
+    for text in (
+        hint["text"],
+        "Name of the intended recipient.",
+        "Delivery addressee’s name.",
+        "Name of the receiving party at the shipping address.",
+    ):
+        assert not addresses.problem("C0", text, batch)
+    for text in (
+        "Name under which the parcel was sent.",
+        "Name of the carrier.",
+        "Name of the sender or recipient.",
+        "Customer company name used as the recipient.",
+        "Name of the person who received the parcel.",
+        "Name of the recipient who signed for the delivery.",
+    ):
+        assert "recipient" in addresses.problem("C0", text, batch)
+
+
+@pytest.mark.parametrize(
+    "prefix,expected",
+    [
+        ("ship", True),
+        ("shipping", True),
+        ("ship_to", True),
+        ("deliver_to", True),
+        ("mail_to", True),
+        ("billing", False),
+        ("ship_from", False),
+        ("friendship", False),
+        ("warehouse", False),
+        ("carrier", False),
+        ("", False),
+    ],
+)
+def test_requires_explicit_destination_and_matching_family(
+    prefix: str, expected: bool
+) -> None:
+    fields = [
+        "_".join(filter(None, [prefix, label]))
+        for label in ("name", "city", "country", "postcode")
+    ]
+
+    def supported(names: list[str], **options: object) -> bool:
+        profile = dict(
+            field=names[0], coverage="full", rows=15, text_shapes={"long string": 15}
+        )
+        table = Table(
+            dict(
+                slots={"C0": names[0]},
+                evidence=dict(T=dict(coverage="full"), C0=profile),
+            )
+        )
+        addresses.annotate({"plot": table}, _scope(names, **options))
+        return bool(addresses.guidance("C0", table.facts))
+
+    assert supported(fields) == expected
+    assert not supported([*fields[:-1], "office_postcode"])
+    assert not supported([*fields, "consignee_name"])
+    assert not supported([*fields, f"{prefix}_contact_name"])
+    assert not supported(fields, unique_keys=[[fields[0]]])
+    assert not supported(fields, table_type="view")
+    if prefix == "ship":
+        assert not supported([*fields, "vessel_registration"])
+        assert not supported([*fields, "ship_id"])

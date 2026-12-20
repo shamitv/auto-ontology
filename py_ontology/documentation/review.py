@@ -29,7 +29,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-21"
+PROMPT_VERSION = "dictionary-22"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -186,11 +186,21 @@ refer only to the current draft."""
 For a field marked temporal_precision, describe the calendar date only.
 Do not imply a clock time, even if the storage type can hold one.
 Explain which event or target date the value describes when present."""
-        if not binary and any(
-            data["evidence"].get(k, {}).get("address_role") for k in data["slots"]
-        ):
+        address_roles = {
+            role["role"]
+            for k in data["slots"]
+            if not binary and (role := data["evidence"].get(k, {}).get("address_role"))
+        }
+        if addresses.RECIPIENT in address_roles:
             prompt += """
-For a field marked address_role, the companion names support a geographic
+For a delivery recipient name, identify the intended recipient at the
+delivery address. Companion names support the role only. Do not assume
+who the recipient is or that delivery took place. Keep the role distinct
+from a sender, carrier or purchaser. Leave other address fields independent."""
+        if addresses.SUBDIVISION in address_roles:
+            marker = addresses.SUBDIVISION if len(address_roles) > 1 else "address_role"
+            prompt += f"""
+For a field marked {marker}, the companion names support a geographic
 subdivision of the recorded address. Preserve that meaning in drafts and
 revisions. Avoid guessing the format, listing administrative subtypes or
 requiring a value. Keep any explicit address qualifier. Companion names
