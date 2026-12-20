@@ -10,6 +10,8 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
+import pytest
+
 from auto_ontology.connectors.sqlite import SQLiteDatabase
 from py_ontology.documentation import evidence, grounding, pipeline, review, roles
 
@@ -31,7 +33,8 @@ def _read(path: Path) -> Row:
     return {k: pipeline._model_packet(v)["evidence"] for k, v in packets.items()}
 
 
-def test_local_classifications_and_target_roles_are_checked(tmp_path: Path) -> None:
+@pytest.fixture
+def parcels(tmp_path: Path) -> Path:
     path = tmp_path / "area.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
         db.executescript("""
@@ -42,7 +45,11 @@ def test_local_classifications_and_target_roles_are_checked(tmp_path: Path) -> N
         CREATE TABLE LandUse(kind, label);
         INSERT INTO LandUse VALUES(1,'trees'),(2,'field');
         """)
-    facts = _read(path)
+    return path
+
+
+def test_local_classifications_and_target_roles_are_checked(parcels: Path) -> None:
+    facts = _read(parcels)
     local = facts["Parcel"]
     role = roles.guidance("T", local)
     assert role and role["text"] == "One parcel record classified by zone and land use."
@@ -63,10 +70,57 @@ def test_local_classifications_and_target_roles_are_checked(tmp_path: Path) -> N
     assert roles.guidance("T", local) is None
     facts["Zone"]["C0"]["withheld"] = "minimum support"
     assert roles.guidance("C0", facts["Zone"]) is None
-    with closing(sqlite3.connect(path)) as db, db:
+    with closing(sqlite3.connect(parcels)) as db, db:
         db.execute("UPDATE Parcel SET area=NULL WHERE no=1")
         db.execute("UPDATE LandUse SET label=NULL WHERE kind=2")
-    assert roles.guidance("T", _read(path)["Parcel"]) is None
+    assert roles.guidance("T", _read(parcels)["Parcel"]) is None
+
+
+@pytest.mark.parametrize(
+    "draft,reason",
+    [
+        ("A residential parcel.", "qualifier"),
+        ("A parcel, forest or field.", "subtypes"),
+    ],
+)
+@pytest.mark.parametrize("decision", ["accept", "withhold"])
+def test_disputed_table_gets_a_new_review_of_the_checked_role(
+    parcels: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    draft: str,
+    reason: str,
+    decision: str,
+) -> None:
+    facts = _read(parcels)["Parcel"]
+    calls = []
+    author = review.Author()
+
+    def ask(data: Row, *, review: bool) -> Row:
+        calls.append(data)
+        if not review:
+            return {"T": definition}
+        return {"T": verdict if "issues" in data else accepted}
+
+    definition = review.Definition(text=draft, basis="inferred", refs=[])
+    accepted = review.Verdict(
+        decision="accept", text="", issue="", basis="inferred", refs=[]
+    )
+    verdict = accepted.model_copy(update={"decision": decision})
+    monkeypatch.setattr(author, "ask", ask)
+    result = review.describe(author, dict(slots={"T": "Parcel"}, evidence=facts))["T"]
+    initial, first, retry = calls
+    assert reason in first["conflicts"]["T"]
+    assert retry["issues"] == first["conflicts"]
+    assert retry["draft"] == initial["suggestions"]
+    assert retry["conflicts"] == {}
+    assert author.usage["local_redrafts"] == 1
+    if decision == "accept":
+        assert result["status"] == "reviewed"
+        assert result["text"] == "One parcel record classified by zone and land use."
+        assert set(result["refs"]) == {"T", "D0.1", "L0", "D1.1", "L1"}
+    else:
+        assert result["status"] == "withheld"
+        assert not result["text"] and not result["refs"]
 
 
 def test_self_reference_claim_does_not_infer_a_hierarchy(tmp_path: Path) -> None:
