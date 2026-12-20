@@ -435,3 +435,22 @@ def test_checked_table_redraft_gets_a_verdict_without_another_rewrite(
     assert model.invoke.call_args.kwargs["response_format"]["json_schema"]["schema"][
         "properties"
     ]["T"] == {"type": "boolean"}
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_vote_only_for_new_wording_after_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
+    mock = client(
+        monkeypatch,
+        answer("An industry code."),
+        answer(decision="withhold", issue="Unsupported industry role."),
+        GOOD if changed else answer("AN INDUSTRY  CODE"),
+        answer(decision="accept", issue="I propose a change."),
+        SimpleNamespace(content='{"C0":true}', usage_metadata={}),
+    )
+    item = r.describe(r.Author(), PACKET)["C0"]
+    assert item["status"] == ("reviewed" if changed else "withheld")
+    assert mock.invoke.call_count == (5 if changed else 4)
+    if changed:
+        assert "industry" not in mock.invoke.call_args.args[0][-1].content.lower()

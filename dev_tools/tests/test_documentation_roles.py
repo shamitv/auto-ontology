@@ -361,3 +361,26 @@ def test_late_role_evidence_moves_into_one_bounded_batch(
     assert "V7" in batches[0][1] and all("V7" not in b for _, b in batches[1:])
     assert sorted(s for batch, _ in batches for s in batch) == sorted(slots)
     assert max(len(batch) for batch, _ in batches) <= review.MAX_FIELDS
+
+
+@pytest.mark.parametrize(
+    "record,field,text,ambiguous",
+    [
+        ("Workshops", "organizer_name", "Name of the workshop.", True),
+        ("Workshops", "CoordinatorName", "The workshop's name.", True),
+        ("Workshops", "CoordinatorName", "Name of the workshop coordinator.", False),
+        ("Workshops", "WorkshopName", "Workshop name.", False),
+        ("Workshops", "Name", "Workshop name.", False),
+        ("Agencies", "billing_name", "The name of this agency.", True),
+        ("Agencies", "billing_name", "Name used on the bill.", False),
+    ],
+)
+def test_name_has_a_role_independent_of_the_record(
+    record: str, field: str, text: str, ambiguous: bool
+) -> None:
+    facts = {"T": {"table": record}, "C0": {"field": field}}
+    proposed = review.Definition(text=text, refs=[], basis="inferred")
+    reason = review._problem("C0", proposed, facts, grounding.context(facts))
+    assert bool(reason) == ambiguous
+    if ambiguous:
+        assert "whose name" in reason

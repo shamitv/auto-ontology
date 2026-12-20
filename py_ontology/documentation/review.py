@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-10"
+PROMPT_VERSION = "dictionary-11"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -273,6 +273,10 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     if slot != "T" and proposal.basis == "inferred":
         if why := grounding.field_problem(text, facts[slot]):
             return why
+        if roles.loses_name_role(
+            text, facts["T"]["table"], facts[slot].get("field", "")
+        ):
+            return "Preserve whose name this column records. The table name alone loses the field's distinguishing role"
     if (
         slot == "T"
         and proposal.basis == "inferred"
@@ -406,14 +410,14 @@ def _verify_conflicts(
 ) -> None:
     """One independent vote on clean redrafts with an inconsistent acceptance.
 
-    Never retry a refusal, a proposed revision or a failed local check.
+    Never retry refused wording, a proposed revision or a failed local check.
     Keep the conflicting verdict on any error, including an exhausted budget.
     """
     verify = {
         s: d.model_dump()
         for s, d in drafts.items()
         if s not in issues
-        and s not in refused
+        and refused.get(s) != _normalize(d.text)
         and d.basis == "inferred"
         and isinstance(checks[s], Verdict)
         and _conflicting(checks[s], d, data["evidence"])

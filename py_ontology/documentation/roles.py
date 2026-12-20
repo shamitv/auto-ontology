@@ -146,6 +146,21 @@ def restates_label(text: str, facts: Row, scope: Row) -> bool:
     )
 
 
+def loses_name_role(text: str, table: str, field: str) -> bool:
+    """A record's name alone cannot explain whose qualified name it holds."""
+    record, name = _record(table), _noun(field)
+    if not record or not name.endswith(" name") or name == record + " name":
+        return False
+    subject = re.escape(record)
+    return bool(
+        re.fullmatch(
+            rf"(?:the )?(?:name (?:of|for) (?:the |this )?{subject}|{subject}(?:['’]s)? name)\.?",
+            text.strip(),
+            re.I,
+        )
+    )
+
+
 def without_cited_classification(text: str, facts: Row, refs: set[str]) -> str | None:
     """Separate a cited classification clause, returning None for unsupported pairs."""
     match = re.search(r",\s+classified by ([a-z ]+) and ([a-z ]+)\.?$", text, re.I)
