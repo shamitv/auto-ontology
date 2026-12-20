@@ -380,8 +380,14 @@ def decide(
             for k in ("payload", "bindings", "fingerprint", "evidence", "status")
         }
         if action == "edit":
+            edited = _edit(source["payload"], name, definition, keep_links)
+            if edited == source["payload"] or (
+                draft["status"] == "unresolved"
+                and edited["definition"] == source["payload"]["definition"]
+            ):
+                raise ValueError("Review the wording before publishing this concept")
             event.update(
-                payload=_edit(source["payload"], name, definition, keep_links),
+                payload=edited,
                 status="reviewed",
             )
         _append(

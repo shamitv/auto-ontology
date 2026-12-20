@@ -183,3 +183,78 @@ def test_invalidate_dependent_publications(
     )
     with pytest.raises(docs.Conflict):
         _decide(before, "edit", definition="stale")
+
+
+def test_import_needs_local_evidence_and_owner_wording(
+    local: Any, source: Path
+) -> None:
+    _seed()
+    _generate()
+    _decide(_item(), "approve")
+    approved = concepts.portable(docs.catalog("example"))
+    external = approved["concepts"][0]
+    external.update(id="portable", definition="Untrusted wording.")
+    # Never let external approval replace the existing owner decision.
+    concepts.stage_import(["db"], approved)
+    assert concepts.imported("db")[0]["id"] == _item()["id"]
+    assert _item()["published"]["definition"] != external["definition"]
+    _generate()
+    assert _item()["decision"] == "approve"
+    assert _item()["published"]["definition"] != external["definition"]
+    # A new installation can stage a validated path, but publishing it
+    # requires explicit owner review and fresh wording.
+    store().query_write(app.documentation_concepts.delete())
+    store().query_write(app.concept_revisions.delete())
+    _generate()
+    imported = _item()
+    assert imported["status"] == "unresolved"
+    assert imported["proposed"]["definition"] == external["definition"]
+    assert imported["published"] is None
+    with pytest.raises(ValueError):
+        _decide(imported, "approve")
+    with pytest.raises(ValueError):
+        _decide(imported, "edit", definition=external["definition"])
+    _decide(imported, "edit", definition="Reviewed locally.")
+    assert _item()["published"]["definition"] == "Reviewed locally."
+
+
+def test_reject_reversed_dangling_and_ambiguous_imports(
+    local: Any, source: Path
+) -> None:
+    from copy import deepcopy
+
+    _seed()
+    _generate()
+    _decide(_item(), "approve")
+    _decide(_item("plan-col"), "approve")
+    scope = docs.catalog("example")
+    portable = concepts.portable(scope)
+    native = dict(
+        data_layer=dict(
+            databases=[dict(schemas=[dict(name="main", tables=scope["tables"])])]
+        ),
+        semantic_layer=dict(
+            documentation=dict(structure=dict(relationships=scope["relationships"]))
+        ),
+    )
+    concepts.validate_glossary(portable, native)
+    for change in (
+        "wrong direction",
+        "missing target",
+        "mixed anchor",
+        "unsupported link",
+    ):
+        data = deepcopy(portable)
+        entry = next(c for c in data["concepts"] if len(c["links"]) > 1)
+        link = entry["links"][1]
+        match change:
+            case "wrong direction":
+                link.update(concept_id=None, table="entry")
+            case "missing target":
+                link.update(concept_id="dangling")
+            case "mixed anchor":
+                link.update(concept_id=entry["id"])
+            case "unsupported link":
+                link.update(role="recorded_in")
+        with pytest.raises(ValueError):
+            concepts.validate_glossary(data, native)
