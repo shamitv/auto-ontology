@@ -12,10 +12,10 @@ distinguish them. Both were built locally. Neither was uploaded to PyPI.
 
 | Identity | Control | Revised |
 | --- | --- | --- |
-| Packaged revision | `7a45676685c2ed97a1fba2300846e1035a2fdf37` | `ae661f8b733cc7d0e6f84059f9a1428016c4c775` |
-| Dictionary revision | `dictionary-14` | `dictionary-15` |
-| Wheel | `58d05ee50e996e30ddd49720ae73a5c7a8f58c29a90516582e8eed2b773184b6` | `4953f64a462c401852d0aed69961677d1d98da8513e252595d82921bf8b64fba` |
-| Source distribution | `fccca493cac22c9a12338ae683b890fd111c2f8f81cbb70f15187e31dbb59ae9` | `acacefee7deceb71e93f94dc48147ff3396c1878e1f54bf31f2666a0de9707ff` |
+| Packaged revision | `7a45676685c2ed97a1fba2300846e1035a2fdf37` | `e19cead5455f536b83cf947544775a35063112d6` |
+| Dictionary revision | `dictionary-14` | `dictionary-16` |
+| Wheel | `58d05ee50e996e30ddd49720ae73a5c7a8f58c29a90516582e8eed2b773184b6` | `027763d19dda3b855f8e39c7a85227e0472d2f323589aa0f6384d8512fcac1c4` |
+| Source distribution | `fccca493cac22c9a12338ae683b890fd111c2f8f81cbb70f15187e31dbb59ae9` | `39f63787d5846175fcef958afd1cfeae75707413aa1520d6ceeb1b2312e2ba7a` |
 
 ## Build and test checks
 
@@ -25,11 +25,11 @@ distinguish them. Both were built locally. Neither was uploaded to PyPI.
   174 UI assets, 47 browser notices and the bundled frontend source.
   The frontend tarball SHA-256 is
   `df84bbc395ccc37599c953dfb8d123f883ab83ca1809648a9dbfa33f0bc9780b`.
-  Comparing wheel members showed changes only to the three Python
+  Comparing wheel members showed changes only to the four Python
   documentation modules, source manifest and wheel file inventory.
-- Ruff checks and format verification passed for the five changed Python
+- Ruff checks and format verification passed for the six changed Python
   files. In a clean checkout, `python -m pytest -q dev_tools/tests auto_ontology/dal/tests/local`
-  passed **479 tests**. Starlette issued one deprecation warning about
+  passed **481 tests**. Starlette issued one deprecation warning about
   using httpx in its test client.
 - Installed the wheel in an empty virtual environment, checked dependency
   compatibility and ran the installed [package](../../../../dev_tools/check_wheel.py)
@@ -53,11 +53,14 @@ distinguish them. Both were built locally. Neither was uploaded to PyPI.
    on connection. Example sharing is enabled for these public fixtures.
    Field restrictions still apply.
 3. Run the two fixtures concurrently, as in the most recent follow-up.
-   The order for each source is control 1, revised 1, revised 2, control 2,
-   control 3, revised 3. This differs from the original sequential
-   protocol. Shared load limits elapsed-time comparisons. Include every
-   completed run, including partial dictionaries. Keep the position
-   experiment out of the scores.
+   The order for each source is control 1, intermediate 1 and 2,
+   control 2 and 3, revised 3, revised 1 and 2. Pair numbers denote
+   repetitions. The [intermediate results](intermediate.csv) stay
+   separate because they came from a different wheel. Keep all three
+   controls, whose package and inputs did not change. Include every
+   run of the final wheel, including partial dictionaries. This differs
+   from the original sequential protocol. Shared load and order limit
+   timing comparisons. Keep the position experiment out of the scores.
 4. Compare installed files to wheel members, verify source digests and
    compare schema SQL and typed row values with the references. Check
    that run and database identities are new and that there are no prior
