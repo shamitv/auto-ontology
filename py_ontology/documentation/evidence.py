@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.semantic.cancellation import is_cancelled
 
+from .provider import Provider, Scope
 from .rules import add_checks
 from ._snapshot import (
     Edge,
@@ -234,6 +235,42 @@ def collect(
 ) -> dict[str, Record]:
     """Use only permitted fields and active bindings supplied by the local DAL."""
     data = read(connector, tables, examples=include_examples)
+    return _checks(data, tables, links)
+
+
+def for_scope(
+    source: Provider, scope: Scope, *, include_examples: bool
+) -> dict[str, Record]:
+    """Project an engine's observations through the same visibility and link checks."""
+    data = source.snapshot(scope, examples=include_examples)
+    if data.keys() != scope.relations.keys():
+        raise ValueError("Source does not match this catalog")
+    labels = {}
+    fields = {}
+    for ident, t in scope.relations.items():
+        table = data[ident]
+        if table.packet["slots"] != {
+            "T": "",
+            **{f"C{i}": name for i, name in enumerate(t.columns)},
+        }:
+            raise ValueError("Columns do not match this catalog")
+        table.facts["T"]["table"] = t.label
+        if not source.capabilities.metadata:
+            table.omit("metadata unavailable")
+        if not source.capabilities.profiles:
+            table.omit("profiling unavailable")
+            table.columns.clear()
+        if t.kind == "view" and not source.capabilities.view_definitions:
+            table.omit("view definition unavailable")
+        labels[t.label] = table
+        fields[t.label] = list(t.columns)
+    _checks(labels, fields, list(scope.links))
+    return {ident: table.packet for ident, table in data.items()}
+
+
+def _checks(
+    data: dict[str, Table], tables: dict[str, list[str]], links: list[Link]
+) -> dict[str, Record]:
     if len(links) > _MAX_LINKS:
         for table in data.values():
             table.omit("relationship budget")

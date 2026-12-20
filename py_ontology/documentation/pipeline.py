@@ -14,20 +14,10 @@ from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.dal import documentation as dal
 from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.cancellation import is_cancelled
-from py_ontology.documentation import evidence, review
+from py_ontology.documentation import evidence, provider, review
 from py_ontology.documentation.policy import Policy
 
 Row = dict[str, Any]
-
-
-def _inputs(scope: Row) -> tuple[dict[str, list[str]], list[tuple[str, str, str, str]]]:
-    fields = {t["name"]: [c["name"] for c in t["columns"]] for t in scope["tables"]}
-    keys = {
-        c["id"]: (t["name"], c["name"]) for t in scope["tables"] for c in t["columns"]
-    }
-    return fields, [
-        (*keys[e["child_id"]], *keys[e["parent_id"]]) for e in scope["links"]
-    ]
 
 
 def _rule(key: str, row: Row) -> Row:
@@ -64,14 +54,19 @@ def _summaries(facts: Row) -> Row:
         "counts",
         "distinct_records_by_category",
     }
-    return {
-        k: {
-            f: v
-            for f, v in info.items()
-            if f not in private and not f.startswith("linked_examples_for_")
-        }
-        for k, info in facts.items()
-    }
+
+    def filtered(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                k: filtered(v)
+                for k, v in value.items()
+                if k not in private and not k.startswith("linked_examples_for_")
+            }
+        if isinstance(value, (list, tuple)):
+            return [filtered(v) for v in value]
+        return value
+
+    return filtered(facts)
 
 
 def _model_packet(packet: Row) -> Row:
@@ -99,10 +94,15 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     if not is_flag_enabled("data_profiling_enabled"):
         return "profiling_disabled"
     scope = dal.catalog(connector.database_name)
-    fields, links = _inputs(scope)
+    scope.setdefault("database_name", connector.database_name)
+    source = provider.resolve(connector)
+    if source is None:
+        return "unsupported_source"
     started = monotonic()
-    packets = evidence.collect(
-        connector, fields, links, include_examples=policy.include_examples
+    packets = evidence.for_scope(
+        source,
+        provider.Scope.from_catalog(scope),
+        include_examples=policy.include_examples,
     )
     scan_ms = round((monotonic() - started) * 1000)
     author = review.Author()
@@ -114,7 +114,7 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
             return "cancelled"
         if monotonic() - started > 1800:
             return "time_budget"
-        packet = packets[table["name"]]
+        packet = packets[table["id"]]
         ids = {c["name"]: c["id"] for c in table["columns"]}
         ids[""] = table["id"]
         before = author.usage.copy()
@@ -132,7 +132,8 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
         rules = [
             _rule(k, r)
             for k, r in packet["evidence"].items()
-            if k.startswith("R") and r["parent_table"] == table["name"]
+            if k.startswith("R")
+            and r["parent_table"] == packet["evidence"]["T"]["table"]
         ]
         dal.checkpoint(
             run["id"],
