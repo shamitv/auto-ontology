@@ -76,6 +76,7 @@ class Settings:
     rerank_enabled: bool
     sources: tuple[str, ...] = field(repr=False)
     managed: tuple[str, ...] = ()
+    documentation_examples: bool = False
     reviewer: ModelEndpoint | None = None
 
 
@@ -107,12 +108,12 @@ def _model(role: str, raw: Any) -> ModelEndpoint | None:
     )
 
 
-def _boolean(value: Any) -> bool:
+def _boolean(value: Any, name: str = "rerank_enabled") -> bool:
     if isinstance(value, bool):
         return value
     if isinstance(value, str) and value.lower() in ("true", "false"):
         return value.lower() == "true"
-    raise ValueError("rerank_enabled must be true or false")
+    raise ValueError(f"{name} must be true or false")
 
 
 class ServiceOptions(TypedDict, total=False):
@@ -130,6 +131,7 @@ class ServiceOptions(TypedDict, total=False):
     rerank: ModelEndpoint
     rerank_enabled: bool
     sources: Sequence[str]
+    documentation_examples: bool
 
 
 def load_settings(
@@ -164,6 +166,7 @@ def load_settings(
         "admin_email": "AUTO_ONTOLOGY_ADMIN_EMAIL",
         "admin_password": "AUTO_ONTOLOGY_ADMIN_PASSWORD",
         "rerank_enabled": "RERANK_ENABLED",
+        "documentation_examples": "PY_ONTOLOGY_DOCUMENTATION_EXAMPLES",
     }.items():
         if env.get(name):
             values[key] = env[name]
@@ -260,4 +263,7 @@ def load_settings(
         rerank=rank,
         rerank_enabled=enabled,
         sources=tuple(urls),
+        documentation_examples=_boolean(
+            values.get("documentation_examples", False), "documentation_examples"
+        ),
     )

@@ -110,14 +110,15 @@ def pipeline(spec: Snapshot, stage: str, notify: Callable[[str], None]) -> None:
                 history.record_run_finish(run, history.RUN_FAILED)
                 raise
             history.record_run_finish(run, history.RUN_SUCCEEDED)
-        if stage in {"compilation", "documentation"}:
+            notify("indexing")
+        if stage == "documentation":
             if spec.documentation.enabled and source.dialect == "sqlite":
                 from py_ontology.documentation.pipeline import generate
 
-                notify("documentation")
                 generate(source, spec.documentation)
-            notify("indexing")
-        # Also repair any missing vectors after interrupted inline work.
+            return
+        # Publish completion to the coordinator first. Only a verified index
+        # can release a separate documentation job or a query worker.
         reindex.rebuild(databases={name})
 
 

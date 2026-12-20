@@ -292,3 +292,111 @@ def test_metadata_and_chart_clients_use_current_revision(
                 {"response": "Tracks", "sql_response_from_db": ['[{"tracks":3503}]']},
             )
             assert analyze.call_args.kwargs["llm"].model_name == model
+
+
+def test_automatic_pass_follows_index_and_keeps_chat_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    config = settings(tmp_path, "sqlite:///station.sqlite")
+    with open_storage(tmp_path), closing(Coordinator(config)) as jobs:
+        jobs.load()
+        job = jobs.jobs["station"]
+        jobs._validated = jobs.models
+        monkeypatch.setattr(jobs, "_check_index", Mock())
+        monkeypatch.setattr(Job, "launch", Mock())
+        job.stage = "compilation"
+        job.pipe = Mock()
+        job.process = Mock()
+        job.pipe.recv.side_effect = ["indexing", "complete"]
+        jobs.pool = Mock(failed=False)
+        jobs.pool.spec.sources = (job.source,)
+        jobs.pool.available = {"station"}
+        jobs._advance()
+        assert job.stage == "documentation"
+        assert jobs.status()["compilation"] == "compiled"
+        assert jobs.chat("station") is jobs.pool
+        assert jobs.dictionary_sources()[0]["state"] == "documentation"
+        job.pipe = Mock()
+        job.process = Mock()
+        job.pipe.recv.return_value = "failed"
+        jobs._advance()
+        assert job.stage == "complete" and not job.error
+        assert (
+            jobs.dictionary_sources()[0]["documentation_error"]
+            == "documentation failed"
+        )
+        pool = jobs.pool
+        jobs.document("station", enabled=True, include_examples=False)
+        assert jobs.chat("station") is pool
+        jobs.document("station", enabled=False, include_examples=False)
+        assert jobs.chat("station") is pool
+        pool.shutdown.assert_not_called()
+
+
+def test_restart_keeps_opt_out_and_revokes_examples_on_model_change(tmp_path: Path):
+    from dataclasses import replace
+    from py_ontology.documentation import policy
+
+    config = replace(
+        settings(tmp_path, "sqlite:///station.sqlite"), documentation_examples=True
+    )
+    with open_storage(tmp_path):
+        with closing(Coordinator(config)) as jobs:
+            jobs.load()
+            job = jobs.jobs["station"]
+            setting = policy.read("station", job.identity)
+            assert setting.enabled and setting.include_examples
+            job.checkpoint()
+            jobs.load()
+            assert policy.read("station", job.identity) == setting
+        other = replace(
+            config, reasoning=ModelEndpoint("https://example.com/v1", "new")
+        )
+        with closing(Coordinator(other)) as jobs:
+            jobs.load()
+            assert not jobs.dictionary_sources()[0]["include_examples"]
+        with closing(Coordinator(config)) as jobs:
+            jobs.load()
+            assert not jobs.dictionary_sources()[0]["include_examples"]
+            job = jobs.jobs["station"]
+            job.process = Mock()
+            jobs.document("station", enabled=False, include_examples=False)
+            job.process.terminate.assert_not_called()
+            job.process = None
+            jobs.load()
+            assert not jobs.dictionary_sources()[0]["enabled"]
+
+
+def test_web_registration_is_once_and_consent_dies_on_removal(tmp_path: Path):
+    import sqlite3
+
+    config = load_settings(
+        data_dir=tmp_path / "instance",
+        environ={},
+        reasoning=ENDPOINT,
+        embedding=ENDPOINT,
+    )
+    config.data_dir.mkdir(mode=0o700)
+    source = tmp_path / "demo.sqlite"
+    with closing(sqlite3.connect(source)) as db:
+        db.execute("CREATE TABLE metric(v)")
+    data = dict(connection=dict(database="demo", type="sqlite", path=str(source)))
+    url = "/api/connections"
+    with (
+        open_storage(config.data_dir),
+        closing(Coordinator(config)) as jobs,
+        TestClient(create_app(settings=config)) as client,
+    ):
+        accounts.bootstrap(OWNER, PASSWORD)
+        login(client)
+        jobs.load()
+        client.app.state.coordinator = jobs
+        assert client.post(url + "/test", json=data).is_success
+        assert not jobs.jobs
+        assert client.post(url, json=dict(data, documentation_examples=True)).is_success
+        assert jobs.dictionary_sources()[0]["include_examples"]
+        assert client.delete(url + "/demo").is_success
+        assert not jobs.jobs
+        assert client.post(url, json=data).is_success
+        result = jobs.dictionary_sources()[0]
+        assert result["enabled"] and not result["include_examples"]

@@ -27,6 +27,7 @@ from auto_ontology.server.responses import (
     StatusResponse,
 )
 from py_ontology.web.settings import save
+from py_ontology.documentation import policy
 from auto_ontology.semantic import local_relationships
 from py_ontology._jobs import changing, PREFIX
 
@@ -124,15 +125,28 @@ def test(request: Request, body: ConnectionTestBody) -> dict[str, Any]:
     return {"success": True, "schemas": schemas}
 
 
+class NewConnection(ConnectionBody):
+    documentation_examples: bool = False
+
+
 def _put(
     request: Request, body: ConnectionBody, name: str | None = None
 ) -> dict[str, Any]:
     revision, row, _ = _check(request, body.connection, name)
     database = row["database"]
+    if name is not None and _secrets.read("source:" + name) == (revision, row):
+        # A repeated Save must not invalidate a running draft or reingest.
+        return {"data": _present(row)}
     with changing(request), write_transaction():
         _secrets.save("source:" + database, row, revision)
         if name is None and row["type"] == "sqlite":
             local_relationships.register_new_source(database)
+            save(
+                policy.PENDING + database,
+                json.dumps(
+                    isinstance(body, NewConnection) and body.documentation_examples
+                ),
+            )
         connections.insert_connection(
             database_name=database,
             connection=json.dumps({"database": database, "type": row["type"]}),
@@ -142,7 +156,7 @@ def _put(
 
 
 @router.post("/connections", response_model=ConnectionResponse, status_code=201)
-def create(request: Request, body: ConnectionBody) -> dict[str, Any]:
+def create(request: Request, body: NewConnection) -> dict[str, Any]:
     return _put(request, body)
 
 
@@ -169,7 +183,12 @@ def remove(database_name: str, request: Request) -> dict[str, Any]:
         store().query_write(
             config.delete().where(
                 config.c.key.in_(
-                    ["pending_ingest:" + database_name, PREFIX + database_name]
+                    [
+                        "pending_ingest:" + database_name,
+                        PREFIX + database_name,
+                        policy.KEY + database_name,
+                        policy.PENDING + database_name,
+                    ]
                 )
             )
         )

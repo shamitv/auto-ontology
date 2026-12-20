@@ -55,7 +55,7 @@ def _describe(author: Any, packet: dict) -> dict:
     }
 
 
-def test_opt_in_checkpoint_and_guarded_readback(
+def test_default_checkpoint_and_guarded_readback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = tmp_path / "station.sqlite"
@@ -76,7 +76,7 @@ def test_opt_in_checkpoint_and_guarded_readback(
         viewer = invite_viewer(c)
         job = jobs.jobs["station"]
         job.stage = "complete"
-        assert not c.get(API).json()["sources"][0]["enabled"]
+        assert c.get(API).json()["sources"][0]["enabled"]
         body = dict(database_name="station", enabled=True, include_examples=True)
         assert c.post(API + "/refresh", json=body).status_code == 202
         assert job.stage == "documentation"
@@ -150,7 +150,7 @@ def test_partial_work_can_resume_without_reingesting(
             assert done["id"] == report["id"] and done["status"] == "complete"
             jobs.jobs["station"].stage = "documentation"
             jobs.document("station", enabled=False, include_examples=False)
-            assert jobs.jobs["station"].stage == "indexing"
+            assert jobs.jobs["station"].stage == "complete"
 
 
 def test_ambiguous_candidates_preserve_only_complete_matches_for_author() -> None:

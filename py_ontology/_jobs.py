@@ -51,6 +51,12 @@ class Job:
     started: float = 0
     completed: float = 0
     resume: str = "complete"
+    last_documented: str = ""
+    documentation_error: str = ""
+
+    @property
+    def indexed(self) -> bool:
+        return self.stage in {"complete", "documentation"} and not self.error
 
     def checkpoint(self) -> None:
         save(
@@ -61,6 +67,9 @@ class Job:
                     stage=self.stage,
                     completed=self.completed,
                     resume=self.resume,
+                    indexed_before_draft=True,
+                    documentation_error=self.documentation_error,
+                    last_documented=self.last_documented,
                 )
             ),
         )
@@ -112,6 +121,12 @@ class Job:
                 self.checkpoint()
                 self.stop()
                 return
+            if update == "indexing":
+                # Only a freshly compiled catalog emits this transition. A
+                # standalone vector repair keeps its own resume checkpoint.
+                self.documentation_error = ""
+                if policy.read(self.source.name, self.identity).enabled:
+                    self.resume = "documentation"
             self.stage = update
             self.started = monotonic()
             if update == "complete":
@@ -215,8 +230,30 @@ class Coordinator(IntervalScheduler):
                 job.stage = record["stage"]
                 job.completed = record["completed"]
                 job.resume = record.get("resume", "complete")
+                job.last_documented = record.get("last_documented", "")
+                job.documentation_error = record.get("documentation_error", "")
+                if job.stage == "documentation" and not record.get(
+                    "indexed_before_draft"
+                ):
+                    job.stage, job.resume = "indexing", "documentation"
             key = "pending_ingest:" + name
-            if key in values and "sources" not in self._settings.managed:
+            managed = "sources" in self._settings.managed
+            enrollment = policy.PENDING + name
+            if source.url.startswith("sqlite://"):
+                with write_transaction():
+                    policy.enroll(
+                        name,
+                        identity,
+                        new=not record if managed else enrollment in values,
+                        examples=self._settings.documentation_examples
+                        if managed
+                        else json.loads(values.get(enrollment, "false")),
+                    )
+                    if enrollment in values:
+                        store().query_write(
+                            config.delete().where(config.c.key == enrollment)
+                        )
+            if key in values and not managed:
                 job.stage = "ingestion"
                 job.resume = "complete"
                 with write_transaction():
@@ -224,7 +261,7 @@ class Coordinator(IntervalScheduler):
                     store().query_write(config.delete().where(config.c.key == key))
             if job.stage == "complete" and time() - job.completed >= REFRESH:
                 job.stage = "ingestion"
-            if job.stage == "complete" and "pending_semantic_compile" in values:
+            if job.indexed and "pending_semantic_compile" in values:
                 job.stage = "compilation"
                 job.checkpoint()
             self._check_index(job)
@@ -250,7 +287,7 @@ class Coordinator(IntervalScheduler):
         )
         if mismatch or any(e.state != "ready" for e in entries):
             job.error = "reindex required"
-        elif job.stage == "complete" and not REQUIRED.issubset(
+        elif job.indexed and not REQUIRED.issubset(
             {e.collection for e in entries if e.completed}
         ):
             job.error = "index incomplete"
@@ -308,7 +345,13 @@ class Coordinator(IntervalScheduler):
                             name=name,
                             enabled=setting.enabled,
                             include_examples=setting.include_examples,
-                            state=self._state(job),
+                            state="documentation"
+                            if job.stage == "documentation" and not job.error
+                            else self._state(job),
+                            query_state=self._state(job),
+                            documentation_error=job.documentation_error,
+                            last_documented=job.last_documented,
+                            progress=policy.progress(name),
                         )
                     )
             return result
@@ -333,10 +376,10 @@ class Coordinator(IntervalScheduler):
                 # A cancellation only interrupts documentation, never ingestion.
                 if job.stage == "documentation":
                     job.stop()
-                    job.stage = "indexing"
-                    job.error = ""
-                elif job.process:
-                    raise HTTPException(409, "Wait for the current stage to finish")
+                    job.stage = "complete"
+                    job.completed = time()
+                if job.resume == "documentation":
+                    job.resume = "complete"
             else:
                 if job.process or job.stage != "complete" or job.error or self.missing:
                     raise HTTPException(409, "Wait for the source to become ready")
@@ -348,9 +391,8 @@ class Coordinator(IntervalScheduler):
                     raise HTTPException(
                         409, "Enable compilation, data profiling and descriptions first"
                     )
-                if self.pool and job.source in self.pool.spec.sources:
-                    self._clear_pool()
                 job.stage = "documentation"
+            job.documentation_error = ""
             with write_transaction():
                 policy.configure(
                     name,
@@ -458,7 +500,22 @@ class Coordinator(IntervalScheduler):
                 return
             for job in self.jobs.values():
                 if job.process:
+                    drafting = job.stage == "documentation"
                     job.poll()
+                    if drafting and not job.process and not job.error:
+                        result = policy.progress(job.source.name)
+                        if result.get("status") == "complete":
+                            job.last_documented = result["finished_at"].isoformat()
+                        elif not result:
+                            job.documentation_error = (
+                                "No current evidence. Refresh the connection."
+                            )
+                        job.checkpoint()
+                    if drafting and job.error:
+                        job.documentation_error, job.error = job.error, ""
+                        job.stage = "complete"
+                        job.completed = time()
+                        job.checkpoint()
                     if not job.process and not job.error:
                         self._check_index(job)
                 if (
@@ -485,11 +542,7 @@ class Coordinator(IntervalScheduler):
                     )
                 )
                 slots -= 1
-            ready = tuple(
-                j.source
-                for j in self.jobs.values()
-                if j.stage == "complete" and not j.error
-            )
+            ready = tuple(j.source for j in self.jobs.values() if j.indexed)
             self._draining = [p for p in self._draining if p.busy()]
             self._refresh_chat(() if self._reviewer_error else ready)
             _runtime.publish_ready(self.pool.available if self.pool else set())
@@ -528,9 +581,9 @@ class Coordinator(IntervalScheduler):
             return "pending model checks"
         if job.error:
             return job.error
-        if job.process:
+        if job.process and not job.indexed:
             return job.stage
-        if job.stage == "complete":
+        if job.indexed:
             if self._reviewer_error:
                 return self._reviewer_error
             if self.pool and job.source not in self.pool.spec.sources:
@@ -562,12 +615,12 @@ class Coordinator(IntervalScheduler):
                 missing=self.missing,
                 queryable=ready,
                 worker_available=ready,
-                calculated=any(j.stage == "complete" for j in self.jobs.values()),
+                calculated=any(j.indexed for j in self.jobs.values()),
                 running=active,
                 compilation="paused"
                 if not self.compile_enabled
                 else "running"
-                if active
+                if any(j.process and not j.indexed for j in self.jobs.values())
                 else "compiled"
                 if ready
                 else "pending",
