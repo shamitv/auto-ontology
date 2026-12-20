@@ -59,6 +59,12 @@ def test_review_rejects_disputed_claim_even_on_accept(
     )
     assert "conflicts" in mock.invoke.call_args_list[1].args[0][-1].content
     assert "Uniqueness" in mock.invoke.call_args_list[2].args[0][-1].content
+    first, retry, verdict = [
+        json.loads(call.args[0][-1].content) for call in mock.invoke.call_args_list[1:]
+    ]
+    assert first["conflicts"] == retry["issues"] == verdict["issues"]
+    assert not verdict["conflicts"] and verdict["draft"] != first["draft"]
+    assert "The unique code" not in str(verdict)
 
 
 @pytest.mark.parametrize(

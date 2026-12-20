@@ -20,7 +20,7 @@ from py_ontology import _runtime
 from py_ontology.documentation import grounding
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-5"
+PROMPT_VERSION = "dictionary-6"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -117,6 +117,11 @@ class Author:
     def ask(self, data: Row, *, review: bool) -> dict[str, Definition]:
         schema = _schema(list(data["slots"]), list(data["evidence"]), review)
         prompt = _REVIEW if review else _AUTHOR
+        if review and data.get("issues"):
+            prompt += """
+The issues refer to a previous attempt. Evaluate the new draft independently.
+Do not reintroduce the previous problem in a replacement. The conflicts
+refer only to the current draft."""
         if "lookup_role" in data.get("scope", {}) and "T" in data["slots"]:
             prompt += """
 For T the checked lookup role in scope describes which records can use
@@ -265,9 +270,7 @@ def _batch(
             author.usage["flagged_drafts"] += len(issues)
             checks = author.ask(
                 dict(
-                    slots=slots,
-                    evidence=facts,
-                    scope=scope,
+                    **data,
                     draft={s: d.model_dump() for s, d in draft.items()},
                     conflicts=issues,
                 ),
