@@ -11,6 +11,12 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
+**[Latest follow-up on both databases](follow-up/results.md).** The revised
+wheel passed 22/23 Northwind and 23/23 Chinook definition checks in each
+of three fresh comparisons. It recovered two definitions across the pairs.
+Inventory direction still needs owner input. The report also records a
+missed glossary role and weaker table wording outside the fixed lists.
+
 **[Northwind regression follow-up](regressions/results.md).** Three new
 comparisons with names and DDL intact improved primary definitions from
 6/9 to 9/9 and view field descriptions from 92/102 to 102/102 in every
