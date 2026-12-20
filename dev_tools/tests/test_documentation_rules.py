@@ -175,3 +175,32 @@ def test_identifier_exclusion(tmp_path: Path) -> None:
 def test_invalid_relationship_not_used(tmp_path: Path, change: str) -> None:
     facts = _experiment(tmp_path / "invalid.sqlite", alter=change)
     assert not any(k.startswith(("L", "R", "V")) for k in facts)
+
+
+def test_compare_each_measure_in_its_own_context(tmp_path: Path) -> None:
+    facts = _experiment(
+        tmp_path / "units.db",
+        alter="""
+        ALTER TABLE circuit ADD COLUMN contents_per_unit;
+        UPDATE circuit SET contents_per_unit='box of '||node;
+        ALTER TABLE feeder ADD COLUMN duration_unit;
+        UPDATE feeder SET duration_unit=CASE WHEN load=8 THEN 's' ELSE 'h' END;
+    """,
+    )
+    assert facts["V0.0"]["mismatched"] == 3
+    assert facts["V0.0"]["unit"] == "unverified"
+    assert facts["R0"]["incompatible_alternatives"] == 2
+    assert [x["factors"] for x in facts["R0"]["alternatives"]] == [["load"]]
+
+
+def test_conflicting_measure_currency_cannot_create_a_match(tmp_path: Path) -> None:
+    facts = _experiment(
+        tmp_path / "currency.db",
+        alter="""
+        ALTER TABLE circuit ADD COLUMN load_currency;
+        ALTER TABLE feeder ADD COLUMN load_currency;
+        UPDATE circuit SET load_currency='A';
+        UPDATE feeder SET load_currency=CASE WHEN load=8 THEN 'A' ELSE 'B' END;
+    """,
+    )
+    assert "V0.0" not in facts and "R0" not in facts

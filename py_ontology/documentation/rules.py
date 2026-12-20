@@ -40,19 +40,41 @@ def _tokens(name: str) -> list[str]:
     return re.findall(r"[a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower())
 
 
-def _comparable(left: Table, right: Table) -> bool:
-    # Reject comparisons where units or accounting periods can vary or
-    # cannot be aligned. A numerical fit never establishes a unit.
+def _qualifiers(
+    table: Table, candidates: dict[str, Numbers], selected: tuple[str, ...]
+) -> set[str]:
+    """Apply generic units to all fields and explicit measure qualifiers locally."""
+    labels = {name: tuple(_tokens(name)) for name in candidates}
     qualifiers = set()
-    for table in (left, right):
-        for name in table.packet["slots"].values():
-            parts = _tokens(name)
-            if parts and (
-                parts[-1] in _UNITS
-                or parts[-1] in {"id", "code"}
-                and _UNITS.intersection(parts)
-            ):
-                qualifiers.add(name)
+    for name in table.packet["slots"].values():
+        words = _tokens(name)
+        if words and words[-1] in {"code", "id"}:
+            words = words[:-1]
+        if not words or words[-1] not in _UNITS:
+            continue
+        # A quantity per unit describes contents of the unit. It is not
+        # evidence that other quantities use different measurement systems.
+        if words[-2:] == ["per", "unit"]:
+            continue
+        prefix = tuple(words[:-1])
+        specific = {n for n, parts in labels.items() if parts == prefix}
+        if specific and not specific.intersection(selected):
+            continue
+        qualifiers.add(name)
+    return qualifiers
+
+
+def _comparable(
+    left: Table,
+    right: Table,
+    source: dict[str, Numbers],
+    target: dict[str, Numbers],
+    factors: tuple[str, ...],
+    measure: str,
+) -> bool:
+    qualifiers = _qualifiers(left, source, factors) | _qualifiers(
+        right, target, (measure,)
+    )
     for name in qualifiers:
         values = set(left.columns.get(name, ()))
         if (
@@ -60,6 +82,7 @@ def _comparable(left: Table, right: Table) -> bool:
             or None in values
             or values != set(right.columns.get(name, ()))
         ):
+            left.omit("incompatible or variable units or periods")
             return False
     return True
 
@@ -120,6 +143,7 @@ def _pair(edge: Edge, name: str, child: Numbers, parent: Numbers) -> Record:
         excluded=len(child) - compared,
         coverage_complete=complete,
         status=_disposition(compared, compared - matched, complete),
+        unit="unverified",
         intent_confirmed=False,
     )
 
@@ -227,9 +251,6 @@ def add_checks(data: dict[str, Table], edges: list[Edge]) -> None:
         source, target = measures[child], measures[parent]
         if child == parent or not source or not target:
             continue
-        if not _comparable(left, right):
-            left.omit("incompatible or variable units or periods")
-            continue
         expressions = [(field,) for field in source] + list(combinations(source, 2))
         budget -= (
             (len(edge.parents) + edge.population["parent_rows"])
@@ -240,6 +261,8 @@ def add_checks(data: dict[str, Table], edges: list[Edge]) -> None:
             left.omit("comparison budget")
             continue
         for j, field in enumerate(sorted(source.keys() & target.keys())):
+            if not _comparable(left, right, source, target, (field,), field):
+                continue
             key = f"V{edge.label[1:]}.{j}"
             left.facts[key] = right.facts[key] = _pair(
                 edge, field, source[field], target[field]
@@ -256,6 +279,22 @@ def add_checks(data: dict[str, Table], edges: list[Edge]) -> None:
             for measure, values in target.items():
                 if is_cancelled():
                     raise InterruptedError("Documentation cancelled")
-                result = _group(edge, groups, measure, values, source, expressions)
+                permitted = [
+                    expr
+                    for expr in expressions
+                    if _comparable(left, right, source, target, expr, measure)
+                ]
+                if not permitted:
+                    continue
+                result = _group(edge, groups, measure, values, source, permitted)
+                if len(permitted) < len(expressions):
+                    result["incompatible_alternatives"] = len(expressions) - len(
+                        permitted
+                    )
+                    if result["status"] == "snapshot_consistent":
+                        result.update(
+                            status="ambiguous",
+                            next_check="Some alternative units or periods could not be aligned.",
+                        )
                 left.facts[f"R{count}"] = right.facts[f"R{count}"] = result
                 count += 1

@@ -245,6 +245,8 @@ def _scale(expr: exp.Expression, columns: dict[int, Record]) -> list[Record]:
         while isinstance(parent, exp.Paren):
             parent = parent.parent
         if not isinstance(parent, exp.Mul):
+            if isinstance(left, (exp.Column, exp.Mul)):
+                tag(right, "same unit as minuend")
             continue
         if isinstance(left, exp.Literal) and left.is_number and left.this == "1":
             if (
