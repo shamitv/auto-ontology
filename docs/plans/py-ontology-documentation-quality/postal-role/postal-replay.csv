@@ -1,0 +1,85 @@
+study,run,field,previous_status,previous_text,previous_pass,reviewer_changed_to_unresolved,extra_votes,new_status,new_text,new_pass
+intact-implementation,chinook-after1,Invoice.BillingPostalCode,reviewed,Postal code for the billing address on the invoice.,1,0,0,reviewed,Postal code for the billing address on the invoice.,1
+intact-implementation,chinook-after2,Invoice.BillingPostalCode,reviewed,Inferred: postal code associated with the invoice's billing address.,1,0,0,reviewed,Inferred: postal code associated with the invoice's billing address.,1
+intact-implementation,chinook-after3,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice's billing address.,1,0,0,reviewed,Billing postal code associated with the invoice's billing address.,1
+intact-implementation,chinook-before1,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-implementation,chinook-before2,Invoice.BillingPostalCode,reviewed,Inferred postal code associated with the billing address on the invoice.,1,0,0,reviewed,Inferred postal code associated with the billing address on the invoice.,1
+intact-implementation,chinook-before3,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-regressions,chinook-after1,Invoice.BillingPostalCode,reviewed,Restricted field whose role is unknown. possibly a postal code associated with the invoice's billing address.,0,0,1,reviewed,Postal code for the billing address.,1
+intact-regressions,chinook-after2,Invoice.BillingPostalCode,reviewed,Postal code for the billing address on the invoice.,1,0,0,reviewed,Postal code for the billing address on the invoice.,1
+intact-regressions,chinook-after3,Invoice.BillingPostalCode,reviewed,Inferred postal code associated with the invoice's billing address.,1,0,0,reviewed,Inferred postal code associated with the invoice's billing address.,1
+intact-regressions,chinook-before1,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice's billing address.,1,0,0,reviewed,Billing postal code associated with the invoice's billing address.,1
+intact-regressions,chinook-before2,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice's billing address.,1,0,0,reviewed,Billing postal code associated with the invoice's billing address.,1
+intact-regressions,chinook-before3,Invoice.BillingPostalCode,reviewed,Postal code associated with the billing address on the invoice.,1,0,0,reviewed,Postal code associated with the billing address on the invoice.,1
+intact-followthrough,chinook-after1,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-followthrough,chinook-after2,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-followthrough,chinook-after3,Invoice.BillingPostalCode,reviewed,Restricted field. basic role unclear from name alone.,0,0,1,reviewed,Postal code for the billing address.,1
+intact-followthrough,chinook-before1,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-followthrough,chinook-before2,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-followthrough,chinook-before3,Invoice.BillingPostalCode,reviewed,Postal code associated with the billing address on the invoice.,1,0,0,reviewed,Postal code associated with the billing address on the invoice.,1
+intact-glossary,chinook-after1,Invoice.BillingPostalCode,unresolved,Restricted field. basic role unknown.,0,0,1,reviewed,Postal code for the billing address.,1
+intact-glossary,chinook-after2,Invoice.BillingPostalCode,reviewed,Inferred billing-related postal code for the invoice.,1,0,0,reviewed,Inferred billing-related postal code for the invoice.,1
+intact-glossary,chinook-after3,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice.,1,0,0,reviewed,Billing postal code associated with the invoice.,1
+intact-glossary,chinook-before1,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice.,1,0,0,reviewed,Billing postal code associated with the invoice.,1
+intact-glossary,chinook-before2,Invoice.BillingPostalCode,unresolved,Restricted field whose basic role is unknown.,0,1,1,reviewed,Postal code for the billing address.,1
+intact-glossary,chinook-before3,Invoice.BillingPostalCode,reviewed,Postal code associated with the billing address on the invoice.,1,0,0,reviewed,Postal code associated with the billing address on the invoice.,1
+intact-consistency,chinook-after1,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-consistency,chinook-after2,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-consistency,chinook-after3,Invoice.BillingPostalCode,reviewed,Restricted field whose basic role is unclear. possibly a postal code for the billing address.,0,0,1,reviewed,Postal code for the billing address.,1
+intact-consistency,chinook-before1,Invoice.BillingPostalCode,reviewed,Postal code associated with the invoice's billing address.,1,0,0,reviewed,Postal code associated with the invoice's billing address.,1
+intact-consistency,chinook-before2,Invoice.BillingPostalCode,unresolved,Restricted field. role unknown.,0,0,1,reviewed,Postal code for the billing address.,1
+intact-consistency,chinook-before3,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice.,1,0,0,reviewed,Billing postal code associated with the invoice.,1
+intact-stock,chinook-after1,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-stock,chinook-after2,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice's billing address.,1,0,0,reviewed,Billing postal code associated with the invoice's billing address.,1
+intact-stock,chinook-after3,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice's billing address.,1,0,0,reviewed,Billing postal code associated with the invoice's billing address.,1
+intact-stock,chinook-before1,Invoice.BillingPostalCode,reviewed,Inferred postal code for the billing address on the invoice.,1,0,0,reviewed,Inferred postal code for the billing address on the invoice.,1
+intact-stock,chinook-before2,Invoice.BillingPostalCode,reviewed,Postal code associated with the billing address on the invoice.,1,0,0,reviewed,Postal code associated with the billing address on the invoice.,1
+intact-stock,chinook-before3,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice's billing address.,1,0,0,reviewed,Billing postal code associated with the invoice's billing address.,1
+intact-recipient,chinook-after1,Invoice.BillingPostalCode,unresolved,Restricted field. basic role unknown.,0,0,1,reviewed,Postal code for the billing address.,1
+intact-recipient,chinook-after2,Invoice.BillingPostalCode,reviewed,Billing postal code associated with the invoice.,1,0,0,reviewed,Billing postal code associated with the invoice.,1
+intact-recipient,chinook-after3,Invoice.BillingPostalCode,reviewed,Postal code for the billing address on the invoice.,1,0,0,reviewed,Postal code for the billing address on the invoice.,1
+intact-recipient,chinook-before1,Invoice.BillingPostalCode,reviewed,Postal code associated with the billing address on the invoice.,1,0,0,reviewed,Postal code associated with the billing address on the invoice.,1
+intact-recipient,chinook-before2,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-recipient,chinook-before3,Invoice.BillingPostalCode,reviewed,Inferred billing postal code associated with the invoice.,1,0,0,reviewed,Inferred billing postal code associated with the invoice.,1
+intact-implementation,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-implementation,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-implementation,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-implementation,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-implementation,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-implementation,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-regressions,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-regressions,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-regressions,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-regressions,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-regressions,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-regressions,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-followthrough,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-followthrough,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-followthrough,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-followthrough,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-followthrough,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-followthrough,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-glossary,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-glossary,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-glossary,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-glossary,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-glossary,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-glossary,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-consistency,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-consistency,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-consistency,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-consistency,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-consistency,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-consistency,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
+intact-stock,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code for the ship address.,1,0,0,reviewed,Postal code for the ship address.,1
+intact-stock,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-stock,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-stock,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-stock,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-stock,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-recipient,northwind-after1,Orders.ShipPostalCode,reviewed,Postal code of the delivery address.,1,0,0,reviewed,Postal code of the delivery address.,1
+intact-recipient,northwind-after2,Orders.ShipPostalCode,reviewed,Postal code of the delivery address.,1,0,0,reviewed,Postal code of the delivery address.,1
+intact-recipient,northwind-after3,Orders.ShipPostalCode,reviewed,Postal code of the delivery address.,1,0,0,reviewed,Postal code of the delivery address.,1
+intact-recipient,northwind-before1,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-recipient,northwind-before2,Orders.ShipPostalCode,reviewed,Postal code of the shipping address.,1,0,0,reviewed,Postal code of the shipping address.,1
+intact-recipient,northwind-before3,Orders.ShipPostalCode,reviewed,Postal code of the shipping destination.,1,0,0,reviewed,Postal code of the shipping destination.,1
