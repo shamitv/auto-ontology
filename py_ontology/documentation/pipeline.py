@@ -16,6 +16,7 @@ from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.cancellation import is_cancelled
 from py_ontology.documentation import evidence, provider, review
 from py_ontology.documentation.policy import Policy
+from py_ontology.documentation.concepts import generate as generate_concepts
 
 Row = dict[str, Any]
 
@@ -94,7 +95,6 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     if not is_flag_enabled("data_profiling_enabled"):
         return "profiling_disabled"
     scope = dal.catalog(connector.database_name)
-    scope.setdefault("database_name", connector.database_name)
     source = provider.resolve(connector)
     if source is None:
         return "unsupported_source"
@@ -106,8 +106,13 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     )
     scan_ms = round((monotonic() - started) * 1000)
     author = review.Author()
+    previous = run["usage"]
+    author.calls_left -= previous.get("drafts", 0) + previous.get("reviews", 0)
+    author.tokens_left -= previous.get("reserved_tokens", 0)
     gaps = False
-    for table in scope["tables"]:
+    for table in sorted(
+        scope["tables"], key=lambda t: "view" in packets[t["id"]]["evidence"]["T"]
+    ):
         if table["id"] in run["done"]:
             continue
         if is_cancelled():
@@ -143,6 +148,9 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
             rules=rules,
             usage=usage,
         )
+    generate_concepts(connector.database_name, run["id"])
+    if author.usage["budget_gaps"] or previous.get("budget_gaps"):
+        return "model_budget"
     return "withheld_definitions" if gaps or run["usage"].get("withheld") else None
 
 

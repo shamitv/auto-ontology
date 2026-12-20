@@ -177,3 +177,47 @@ def test_cycles_and_unsupported_expressions_are_local_gaps() -> None:
             result.facts["status"] == "unresolved"
             and result.field("value")["status"] == "unresolved"
         )
+
+
+def test_sql_summary_review_keeps_lineage_on_abstention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from py_ontology.documentation import review
+
+    data = observe(
+        tmp_path / "cash.db",
+        """
+        CREATE TABLE income (sector text, amount real, region text);
+        CREATE VIEW payments AS SELECT sector, SUM(amount) AS sum_value FROM income
+        WHERE region='unshared' GROUP BY sector;
+    """,
+    )["payments"]
+    packet = dict(slots=dict(T="", C0="sector", C1="sum_value"), evidence=data)
+    model = Mock()
+    model.invoke.return_value = SimpleNamespace(
+        content='{"T":true,"C0":false,"C1":true}',
+        usage_metadata={"input_tokens": 100, "output_tokens": 20, "total_tokens": 120},
+    )
+    monkeypatch.setattr(review, "get_llm_client", lambda **kwargs: model)
+    author = review.Author()
+    docs = review.describe(author, packet)
+    assert (
+        docs["T"]["status"] == "reviewed"
+        and "group per income.sector" in docs["T"]["text"]
+    )
+    assert docs["C0"]["status"] == "unresolved" and "C0" in docs["C0"]["refs"]
+    assert "SUM(income.amount)" in docs["C1"]["text"]
+    assert not any(
+        token in str(model.invoke.call_args)
+        for token in ("unshared", "SELECT sector", "column_id")
+    )
+    assert author.usage["reviews"] == 1 and author.usage["view_input_tokens"] == 100
+    exhausted = review.Author(tokens_left=10)
+    gaps = review.describe(exhausted, packet)
+    assert exhausted.usage["budget_gaps"] == 3
+    assert all(
+        s in item["refs"] and item["status"] == "unresolved" for s, item in gaps.items()
+    )
+    model.invoke.assert_called_once()
