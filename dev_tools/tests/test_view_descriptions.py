@@ -135,8 +135,11 @@ def test_resume_roles_require_fresh_reviewed_fields_and_exclude_private_edits() 
     assert not roles()
 
 
+@pytest.mark.parametrize(
+    "change", ["edit", "reject", "restore", "external", "approve", "published"]
+)
 def test_resume_after_base_checkpoint_supplies_role_to_view_reviewer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     from contextlib import closing
     import sqlite3
@@ -195,6 +198,51 @@ def test_resume_after_base_checkpoint_supplies_role_to_view_reviewer(
             assert completed["run"]["status"] == "complete"
             assert "Observation code (from point.code)." in str(model.invoke.call_args)
             assert "observation-one" not in str(model.invoke.call_args)
+            assert "_role_source" not in str(completed)
+
+            def item(target: str) -> dict:
+                return next(
+                    entry
+                    for batch in dal.read("station")["tables"]
+                    for entry in batch["proposals"]
+                    if entry["target_id"] == target
+                )
+
+            def decide(target: str, action: str) -> None:
+                dal.decide(
+                    "station",
+                    target,
+                    action=action,
+                    actor="owner",
+                    version=item(target)["version"],
+                    text="Updated role.",
+                )
+
+            version = item("m")["version"]
+            if change == "external":
+                save(
+                    s.catalog_column.update()
+                    .where(s.catalog_column.c.id == "c")
+                    .values(description="Changed.")
+                )
+            elif change == "published":
+                decide("m", "approve")
+                decide("c", "reject")
+                assert not item("m")["stale"]
+                decide("m", "restore")
+            else:
+                if change == "restore":
+                    decide("c", "approve")
+                decide("c", change)
+            if change == "approve":
+                assert not item("m")["stale"]
+                decide("m", "approve")
+            else:
+                assert item("m")["stale"]
+                with pytest.raises(dal.Conflict, match="changed proposal"):
+                    dal.decide(
+                        "station", "m", actor="owner", action="approve", version=version
+                    )
 
 
 def test_reviewer_receives_grain_only_for_key_checked_joins(

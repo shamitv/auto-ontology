@@ -192,6 +192,9 @@ def describe(author: Author, packet: Record) -> Record:
                     text=items[key],
                     issue="",
                 )
+                if key in roles:
+                    origin = facts[key]["lineage"]["origins"][0]
+                    out[key]["_role_source"] = origin["column_id"]
                 author.usage["accept"] += 1
             else:
                 out[key]["issue"] = (

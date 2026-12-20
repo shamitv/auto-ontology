@@ -697,6 +697,36 @@ def _entry(run: Row, obj: Row | None, item: Row, history: list[Row]) -> Row:
     )
 
 
+def _checked_entries(
+    run: Row, scope: Row, batches: list[Row], events: dict[str, list[Row]]
+) -> dict[str, Row]:
+    """Apply the same source-role guards to display and transactional decisions."""
+    objects = {k: obj for t in scope["tables"] for k, obj in _targets(t).items()}
+    entries = {
+        item["target_id"]: _entry(
+            run, objects.get(item["target_id"]), item, events[item["target_id"]]
+        )
+        for batch in batches
+        for item in (*batch["proposals"], *batch["rules"])
+    }
+    for entry in entries.values():
+        origin = entry.pop("_role_source", None)
+        # An owner has independently taken responsibility for published
+        # view wording. In particular, its restore must remain available.
+        if origin is None or entry["decision"] in ("approve", "edit", "reject"):
+            continue
+        source = entries.get(origin)
+        if (
+            origin not in objects
+            or not source
+            or source["protected"]
+            or source["status"] != "reviewed"
+            or source["decision"] not in (None, "approve")
+        ):
+            entry.update(stale=True, protected=True)
+    return entries
+
+
 def read(database_name: str) -> Row:
     """Return only the current scope. Failed revalidation never exposes evidence."""
     with write_transaction():
@@ -715,21 +745,14 @@ def read(database_name: str) -> Row:
         events = _events(run)
         tables = {t["id"]: t for t in scope["tables"]}
         data = []
-        for batch in store().query_read(
+        batches = store().query_read(
             select(_batches).where(_batches.c.run_id == run["id"])
-        ):
+        )
+        entries = _checked_entries(run, scope, batches, events)
+        for batch in batches:
             table = tables[batch["table_id"]]
-            targets = _targets(table)
             for group in ("proposals", "rules"):
-                batch[group] = [
-                    _entry(
-                        run,
-                        targets.get(item["target_id"]),
-                        item,
-                        events[item["target_id"]],
-                    )
-                    for item in batch[group]
-                ]
+                batch[group] = [entries[item["target_id"]] for item in batch[group]]
             data.append(dict(**batch, name=table["name"]))
         return dict(run=summary, tables=sorted(data, key=lambda t: t["name"]))
 
@@ -800,8 +823,9 @@ def decide(
         batch, item = match
         table = next(t for t in scope["tables"] if t["id"] == batch["table_id"])
         obj = _targets(table).get(target_id)
-        history = _events(run)[target_id]
-        entry = _entry(run, obj, item, history)
+        events = _events(run)
+        history = events[target_id]
+        entry = _checked_entries(run, scope, rows, events)[target_id]
         if entry["version"] != version or entry["stale"]:
             raise Conflict("Refresh the changed proposal.")
         previous = entry["decision"]
