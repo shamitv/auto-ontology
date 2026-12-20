@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Documentation quality benchmark
 
-[Implementation plan](README.md) · [Prototype](results.md) · [Installed wheels](wheel-results.md) · [Dictionary revisions](correction-results.md)
+[Implementation plan](README.md) · [Prototype](results.md) · [Installed wheels](wheel-results.md) · [Dictionary revisions](correction-results.md) · [Withheld definitions](recovery-results.md)
 
 The baseline is a fresh database with **original table and column names**.
 The project succeeds when a reader can tell what a record represents, what

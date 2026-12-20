@@ -7,7 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 **Status — opt-in SQLite pilot implemented in the standalone wheel.**
 See the [administrator guide](../py-ontology/local-api.md#review-a-sqlite-data-dictionary),
-[latest Qwen comparison](correction-results.md) and
+[latest Qwen comparison](recovery-results.md),
+[earlier corrections](correction-results.md) and
 [first installed-wheel comparison](wheel-results.md). The earlier
 [isolated prototype](results.md) is a separate experiment. The phases and
 release gates below describe the design and its acceptance criteria.
