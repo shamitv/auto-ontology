@@ -55,3 +55,66 @@ The defensible inference is the name of the recipient at the delivery
 address. The evidence does not establish a person, company, registered
 name, contractual buyer or actual receipt. These joins and counts are
 diagnostics for the benchmark only.
+
+## Package changes
+
+The [address pass](../../../../py_ontology/documentation/addresses.py)
+groups fields before the dictionary splits a wide table into batches.
+A recipient inference requires a delivery qualifier shared by one name,
+a locality, a country and a street or postal field. It accepts forms such
+as `deliver_to_name` and `ShippingName`. A billing group or a city from
+a different group cannot supply the missing context.
+
+The name must have a complete, populated text profile. Keys, restricted
+names, ambiguous candidates, mixed storage, views and competing roles
+are excluded. The pass screens for vessel identifiers and carrier records.
+The role carries three scoped field names. It copies no companion values
+and works with examples disabled. There are no dataset names, expected
+counts, sample values or query templates in the rule.
+
+The [draft and review checks](../../../../py_ontology/documentation/review.py)
+apply the same test to an inference at either stage. A short phrase must
+identify whose name it is. The check recognizes recipient, addressee,
+consignee and receiving party, including possessive forms. Mentioning
+the recipient in a sentence about a carrier is insufficient. A conflicting
+draft can receive a supported revision. A failed check on the final
+wording triggers the existing bounded correction path. The suggested
+replacement still needs a fresh verdict. A veto can leave the proposal
+withheld. No proposal is automatically published.
+
+The English phrasing check deliberately covers a small set of forms.
+An accurate, unusual paraphrase may require a second review. An omitted
+or conflicting address group leaves the field on the ordinary review
+path. The rule cannot establish the identity of the party or interpret
+arbitrary masked names.
+
+## Controlled tests outside the scored runs
+
+We applied each installed wheel's local validator to the same complete
+field profile. The [earlier comparison](../stock-direction/results.md)
+and preceding reports contain 36 reviewed instances of this name, with
+three distinct phrasings. Repetitions are useful for checking compatibility
+but do not represent independent examples.
+
+| Test input | Old validator | New validator |
+| --- | ---: | ---: |
+| Recipient at the shipping destination | Accepted 26/26 | Accepted 26/26 |
+| Recipient at the shipping address | Accepted 9/9 | Accepted 9/9 |
+| Ambiguous “under which” wording | Accepted 1/1 | Blocked 1/1 |
+| Unsupported company, sender, carrier or completed receipt | Accepted 4/4 | Blocked 4/4 |
+| “Intended addressee’s name.” | Accepted | Accepted |
+
+We then injected the exact ambiguous draft and an accepting first verdict
+into each wheel. This isolates what happens when the reviewer misses the
+problem. We used only the relevant field profile, the table summary and
+any companion labels, without examples. The second fixture was a synthetic
+20-row parcel table with `deliver_to_name` separated from the locality,
+country code and postcode by nine unrelated fields.
+
+In three replays per fixture the old package retained the injected text
+all six times. The revised package blocked it in all six and submitted
+“Name of the recipient at the delivery address.” for a new independent
+yes-or-no decision. Qwen verified it six times. Only the final votes in
+this diagnostic were live model calls. The [automated tests](../../../../dev_tools/tests/test_documentation_addresses.py)
+also exercise an incorrect reviewer rewrite, a negative final vote,
+insufficient evidence and a geographic subdivision in the same address.
