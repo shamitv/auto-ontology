@@ -212,7 +212,7 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
         return "Remove literal values, technical identifiers or markup"
     if re.search(
         r"\b(?:primary key|foreign key|enforced|guarantee\w*|always|never|"
-        r"must be|mandatory|required|compulsory|non[- ]?null|not null|"
+        r"must (?:be|have)|mandatory|required|compulsory|non[- ]?null|not null|"
         r"restricted to|(?:fixed|closed|predefined) (?:list|vocabulary|set))\b",
         text,
         re.I,
@@ -306,6 +306,7 @@ def _batch(
     """Retry only disputed items. Every corrected draft receives a fresh verdict."""
     out = {}
     disputes = {}
+    refused = {}
     options = _suggestions(slots, facts, scope)
     for attempt in range(2):
         data = dict(slots=slots, evidence=facts, scope=scope)
@@ -351,7 +352,16 @@ def _batch(
             item = check if revision else d
             error = _problem(s, item, facts, scope)
             if check.decision == "withhold":
+                # Never offer the same declined wording for another vote.
+                # Keep it local, including when the option was model-authored.
+                refused[s] = _normalize(d.text)
+                if s in options and _normalize(options[s].text) == refused[s]:
+                    del options[s]
                 error = "Review could not verify this claim"
+            elif s in refused and _normalize(item.text) == refused[s]:
+                error = (
+                    "The correction repeated a definition that review could not verify"
+                )
             elif check.decision == "accept" and (
                 check.issue
                 or (check.text and _normalize(check.text) != _normalize(d.text))

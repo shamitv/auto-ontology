@@ -75,6 +75,7 @@ def test_review_rejects_disputed_claim_even_on_accept(
         answer("Sum of rates."),
         answer("A category.", ("D666",)),
         answer("The primary key."),
+        answer("Each record must have a code."),
         answer("It has 99 values."),
     ],
 )
@@ -310,3 +311,41 @@ def test_mixed_disputes_share_one_fresh_review(monkeypatch: pytest.MonkeyPatch) 
     assert out["C2"]["text"] == "Relative rank."
     assert author.usage["retried_slots"] == 2
     assert author.usage["local_redrafts"] == author.usage["local_accepted"] == 1
+
+
+@pytest.mark.parametrize("repeat", ["author", "reviewer", "neither"])
+def test_refused_suggestion_needs_different_wording(
+    monkeypatch: pytest.MonkeyPatch, repeat: str
+) -> None:
+    packet = {
+        "slots": {"C0": "Bytes"},
+        "evidence": {
+            "C0": dict(
+                field="Bytes", coverage="full", rows=20, integral=True, nonnegative=True
+            ),
+            "T": dict(table="Message"),
+        },
+    }
+    original = "Size of the data for this message, in bytes."
+    repeated = original.upper().rstrip(".").replace(" ", "  ")
+    changed = "Message size in bytes."
+    mock = client(
+        monkeypatch,
+        answer(original),
+        answer(decision="withhold", issue="Cannot establish the role"),
+        answer(repeated if repeat == "author" else changed),
+        answer(repeated, decision="revise", issue="Prefer simpler wording")
+        if repeat == "reviewer"
+        else OK,
+    )
+    author = r.Author()
+    result = r.describe(author, packet)["C0"]
+    assert mock.invoke.call_count == 4
+    assert not author.usage["local_redrafts"]
+    retry = json.loads(mock.invoke.call_args_list[2].args[0][-1].content)
+    assert "suggestions" not in retry and original not in str(retry)
+    if repeat == "neither":
+        assert result["status"] == "reviewed" and result["text"] == changed
+    else:
+        assert result["status"] == "withheld" and not result["text"]
+        assert "repeated" in result["issue"]
