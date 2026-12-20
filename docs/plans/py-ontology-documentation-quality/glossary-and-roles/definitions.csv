@@ -1,0 +1,553 @@
+run,stage,group,binding,status,passed,review_id,reason,description
+chinook-before1,catalog,primary,Album,available,0,5e9c558,The catalog includes TV seasons.,"A music album in the catalog, identified by a unique integer and described by its title."
+chinook-before1,proposal,primary,Album,reviewed,1,66ea312,Supported by the binding and fixture checks,"An album in the catalogue, grouping tracks under a single artist."
+chinook-before1,catalog,primary,Artist,available,0,6de6ce0,Credits include shows as well as musicians.,A musical artist or band represented in the catalog.
+chinook-before1,proposal,primary,Artist,reviewed,1,c1122ea,Supported by the binding and fixture checks,An entry in the Artist lookup that Album records can reference. Some records have no incoming reference from Album.ArtistId in this snapshot.
+chinook-before1,catalog,additional,Artist.Name,available,0,3933b4a,Credits include shows as well as musicians.,"The display name of the musical artist or band, such as a solo performer or group, used for catalog presentation."
+chinook-before1,proposal,additional,Artist.Name,reviewed,1,f9c03f4,Supported by the binding and fixture checks,Name of the artist.
+chinook-before1,catalog,additional,Customer.Company,available,1,543e5ad,Supported by the binding and fixture checks,"The organization or company with which the customer is affiliated, up to 80 characters."
+chinook-before1,proposal,additional,Customer.Company,reviewed,1,6f96fe7,Supported by the binding and fixture checks,Company name associated with the customer.
+chinook-before1,catalog,additional,Customer.City,available,1,fd6a7ab,Supported by the binding and fixture checks,The city where the customer is geographically located.
+chinook-before1,proposal,additional,Customer.City,reviewed,1,022f069,Supported by the binding and fixture checks,City where the customer is located.
+chinook-before1,catalog,primary,Customer.State,available,1,b6f6e5b,Supported by the binding and fixture checks,"The state, province, or regional subdivision of the customer's location, often abbreviated."
+chinook-before1,proposal,primary,Customer.State,reviewed,1,854b5ef,Supported by the binding and fixture checks,State or region of the customer. Some rows in this snapshot have no value here.
+chinook-before1,catalog,primary,Customer.Country,available,1,3db9263,Supported by the binding and fixture checks,The country in which the customer resides or operates.
+chinook-before1,proposal,primary,Customer.Country,reviewed,1,092d542,Supported by the binding and fixture checks,Country of the customer's location.
+chinook-before1,catalog,additional,Customer.Phone,available,0,9a91f1e,The recorded phone number does not establish required country and area codes.,The customer's telephone number including country and area codes for contact purposes.
+chinook-before1,proposal,additional,Customer.Phone,reviewed,1,e135107,Supported by the binding and fixture checks,Phone number for the customer.
+chinook-before1,catalog,additional,Employee.ReportsTo,absent,0,,No definition,
+chinook-before1,proposal,additional,Employee.ReportsTo,reviewed,1,4d151d7,Supported by the binding and fixture checks,EmployeeId of the employee to whom this employee reports. Some rows in this snapshot have no value here.
+chinook-before1,catalog,primary,Employee.Address,available,0,7d1e783,The source leaves the purpose of the address open.,The street address of the employee's work location.
+chinook-before1,proposal,primary,Employee.Address,reviewed,1,eb7704b,Supported by the binding and fixture checks,Address associated with this employee.
+chinook-before1,catalog,primary,Genre,available,0,0a0df67,Video genre labels include nonmusical categories.,"A category or classification of music used to organize and group musical works by style, such as Rock, Jazz, or Metal."
+chinook-before1,proposal,primary,Genre,reviewed,1,df5bbc8,Supported by the binding and fixture checks,One genre category used to classify track records.
+chinook-before1,catalog,primary,Invoice.BillingCountry,available,1,75bf6b8,Supported by the binding and fixture checks,Country where the customer is located for billing purposes on this invoice.
+chinook-before1,proposal,primary,Invoice.BillingCountry,reviewed,1,aa10e34,Supported by the binding and fixture checks,Country portion of the billing address for this invoice.
+chinook-before1,catalog,additional,Invoice.Total,available,1,4906000,Supported by the binding and fixture checks,"Aggregate monetary amount the customer owes on this bill, expressed as a decimal with two decimal places."
+chinook-before1,proposal,additional,Invoice.Total,reviewed,1,322c75e,Supported by the binding and fixture checks,Total amount recorded for the local invoice. The available data does not establish how this value is calculated.
+chinook-before1,catalog,additional,InvoiceLine.UnitPrice,available,1,0cf761e,Supported by the binding and fixture checks,"Represents the monetary cost charged per single unit of the invoiced product or service, expressed as a decimal value."
+chinook-before1,proposal,additional,InvoiceLine.UnitPrice,reviewed,1,c85de5a,Supported by the binding and fixture checks,Unit price recorded on this invoice line for the associated track. Values agree with Track.UnitPrice on the linked rows in this snapshot.
+chinook-before1,catalog,additional,InvoiceLine.Quantity,available,1,0341209,Supported by the binding and fixture checks,Indicates the total number of units of the specific product or service purchased on this invoice line.
+chinook-before1,proposal,additional,InvoiceLine.Quantity,reviewed,1,18572a5,Supported by the binding and fixture checks,Number of units of the track purchased on this invoice line.
+chinook-before1,catalog,additional,Playlist,available,1,174cbd2,Supported by the binding and fixture checks,A curated collection or themed grouping of media items identified by a unique ID and display name.
+chinook-before1,proposal,additional,Playlist,reviewed,1,152d52d,Supported by the binding and fixture checks,"A playlist grouping tracks together in this database. In this snapshot, some records link to multiple Track records through PlaylistTrack. Some records have no matches through this link."
+chinook-before1,catalog,additional,Playlist.PlaylistId,available,1,760ecbe,Supported by the binding and fixture checks,Unique integer key that identifies each playlist and links it to its associated tracks.
+chinook-before1,proposal,additional,Playlist.PlaylistId,reviewed,1,d00b1f2,Supported by the binding and fixture checks,Identifier of this playlist record.
+chinook-before1,catalog,additional,PlaylistTrack,absent,0,,No definition,
+chinook-before1,proposal,additional,PlaylistTrack,reviewed,1,7c0712b,Supported by the binding and fixture checks,Association linking a playlist to a track it contains.
+chinook-before1,catalog,primary,Track,available,0,cb9a5e2,A music-only definition excludes the 214 video tracks.,A musical track in the catalog
+chinook-before1,proposal,primary,Track,reviewed,1,873bef0,Supported by the binding and fixture checks,"One track listed with its unit price, classified by genre and media type. Some records have no incoming reference from InvoiceLine.TrackId in this snapshot."
+chinook-before1,catalog,additional,Track.GenreId,absent,0,,No definition,
+chinook-before1,proposal,additional,Track.GenreId,reviewed,1,bd68088,Supported by the binding and fixture checks,Genre classification of this track.
+chinook-before1,catalog,additional,Track.Composer,available,0,cbac5d3,The creator field need not identify the performing artist.,The artist or composer credited with creating the musical track.
+chinook-before1,proposal,additional,Track.Composer,reviewed,1,c1f7024,Supported by the binding and fixture checks,Composer of the track. Some rows in this snapshot have no value here.
+chinook-before1,catalog,primary,Track.Bytes,available,0,bfe9175,Media include 214 videos.,"The storage size of the track's digital audio file, measured in bytes."
+chinook-before1,proposal,primary,Track.Bytes,reviewed,1,8f73473,Supported by the binding and fixture checks,"Size of the data for this track, in bytes."
+chinook-before1,catalog,additional,Track.UnitPrice,available,1,c386e50,Supported by the binding and fixture checks,The retail price at which the track is sold in the store.
+chinook-before1,proposal,additional,Track.UnitPrice,reviewed,1,0af7aa7,Supported by the binding and fixture checks,Unit price recorded on this track record. Values agree with InvoiceLine.UnitPrice on the linked rows in this snapshot.
+northwind-before1,catalog,additional,Customers.CompanyName,available,0,7178e47,The recorded customer company label does not establish an official registered name.,Official registered name of the business or organization representing the customer.
+northwind-before1,proposal,additional,Customers.CompanyName,reviewed,1,64b896d,Supported by the binding and fixture checks,Company name recorded for this customer.
+northwind-before1,catalog,primary,Customers.Region,available,0,6c0d2b1,Six populated regional values are longer names. The regional field need not be abbreviated.,"State, province, or regional abbreviation associated with the customer's business location."
+northwind-before1,proposal,primary,Customers.Region,reviewed,1,f204e77,Supported by the binding and fixture checks,Region or state of the customer. Some rows in this snapshot have no value here.
+northwind-before1,catalog,additional,Employees.TitleOfCourtesy,available,1,2b8bfe7,Supported by the binding and fixture checks,"The honorific prefix such as Mr., Ms., Mrs., or Dr. used before the employee's name."
+northwind-before1,proposal,additional,Employees.TitleOfCourtesy,reviewed,1,906e4f7,Supported by the binding and fixture checks,Social courtesy title of the employee.
+northwind-before1,catalog,additional,Employees.ReportsTo,absent,0,,No definition,
+northwind-before1,proposal,additional,Employees.ReportsTo,reviewed,1,62f526c,Supported by the binding and fixture checks,EmployeeID of the employee this employee reports to. Some rows in this snapshot have no value here.
+northwind-before1,catalog,additional,EmployeeTerritories,absent,0,,No definition,
+northwind-before1,proposal,additional,EmployeeTerritories,reviewed,1,d223630,Supported by the binding and fixture checks,One association pairing one employee with one territory.
+northwind-before1,catalog,primary,Order Details,available,1,84eb463,Supported by the binding and fixture checks,"Line-item detail within an order, capturing the unit price, quantity, and discount applied to a specific product in the order."
+northwind-before1,proposal,primary,Order Details,reviewed,1,50609c5,Supported by the binding and fixture checks,One order detail line recording a specific product within a specific order.
+northwind-before1,catalog,primary,Order Details.UnitPrice,available,1,080cda9,Supported by the binding and fixture checks,Represents the pre-discount selling price charged per individual unit of the product on the order line.
+northwind-before1,proposal,primary,Order Details.UnitPrice,reviewed,1,2f3cd13,Supported by the binding and fixture checks,Unit price recorded on this order detail record for the associated product.
+northwind-before1,catalog,additional,Order Details.Quantity,available,1,1d7e0b9,Supported by the binding and fixture checks,Indicates how many units of the product were purchased on that particular order line item.
+northwind-before1,proposal,additional,Order Details.Quantity,reviewed,1,11cb091,Supported by the binding and fixture checks,Quantity of the product on this order detail line.
+northwind-before1,catalog,primary,Order Details.Discount,available,1,2b0b0b9,Supported by the binding and fixture checks,"Expresses the proportional reduction applied to the unit price as a decimal fraction, where 0.1 means 10% off."
+northwind-before1,proposal,primary,Order Details.Discount,reviewed,1,4d53e07,Supported by the binding and fixture checks,"Discount rate on this record, expressed as a fraction in a view calculation."
+northwind-before1,catalog,additional,Orders.RequiredDate,available,0,35c1392,A required date does not establish a guaranteed timestamp format or the customer's own expectation.,"Indicates the date by which the customer expects to receive the order, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-before1,proposal,additional,Orders.RequiredDate,reviewed,1,a6ad1f3,Supported by the binding and fixture checks,Calendar date by which the order is expected to be fulfilled.
+northwind-before1,catalog,primary,Orders.ShippedDate,available,0,fa41e91,The shipment date does not establish a precise time of dispatch or guaranteed timestamp format.,"Captures the date and time the order was dispatched to the customer, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-before1,proposal,primary,Orders.ShippedDate,reviewed,1,b7bc8d4,Supported by the binding and fixture checks,Calendar date this order was shipped. Some rows in this snapshot have no value here.
+northwind-before1,catalog,primary,Orders.ShipVia,absent,0,,No definition,
+northwind-before1,proposal,primary,Orders.ShipVia,reviewed,1,e26df41,Supported by the binding and fixture checks,Shipping carrier used to fulfill this order.
+northwind-before1,catalog,additional,Orders.Freight,available,0,623d047,Orders.Freight records shipping cost without identifying who was billed.,Represents the monetary shipping cost billed to the customer for delivering the order.
+northwind-before1,proposal,additional,Orders.Freight,reviewed,1,1beedd1,Supported by the binding and fixture checks,Shipping cost charged for the order.
+northwind-before1,catalog,additional,Orders.ShipName,available,0,e366b3f,Confuses the ship-to recipient with the carrier identified separately by ShipVia.,Identifies the shipping company or recipient responsible for receiving the delivered order.
+northwind-before1,proposal,additional,Orders.ShipName,reviewed,1,4f8a821,Supported by the binding and fixture checks,Name of the recipient at the shipping destination.
+northwind-before1,catalog,primary,Orders.ShipAddress,available,1,d27083c,Supported by the binding and fixture checks,Specifies the street-level address where the order is to be delivered.
+northwind-before1,proposal,primary,Orders.ShipAddress,reviewed,1,d00a4d1,Supported by the binding and fixture checks,Shipping address for the order
+northwind-before1,catalog,additional,Orders.ShipPostalCode,available,1,f9ad3bf,Supported by the binding and fixture checks,Contains the postal or zip code associated with the order's shipping destination.
+northwind-before1,proposal,additional,Orders.ShipPostalCode,reviewed,1,41df3e7,Supported by the binding and fixture checks,Postal code of the shipping destination.
+northwind-before1,catalog,primary,Products.QuantityPerUnit,available,0,147afce,"Requires both a count and a size, though pack descriptions can give only one.","Describes the packaging configuration, specifying the number of units and their size contained in each selling unit."
+northwind-before1,proposal,primary,Products.QuantityPerUnit,reviewed,1,41612b9,Supported by the binding and fixture checks,Description of the contents of one unit by count or size.
+northwind-before1,catalog,primary,Products.UnitPrice,available,0,faa64e8,The price recorded on Products need not be the price charged. 658 lines differ from product prices.,The monetary price charged for one individual unit of the product when sold to a customer.
+northwind-before1,proposal,primary,Products.UnitPrice,reviewed,1,b5b626b,Supported by the binding and fixture checks,Unit price recorded for this product.
+northwind-before1,catalog,additional,Products.UnitsOnOrder,available,0,c89c344,Supplier direction and receipt status are not established for units on order.,The count of product units already ordered from the supplier but not yet received into available inventory.
+northwind-before1,proposal,additional,Products.UnitsOnOrder,unresolved,0,,No reviewed definition,"Quantity on order for this item, recorded separately from stock on hand. Confirm whether this quantity represents incoming supply or outgoing demand."
+northwind-before1,catalog,additional,Products.ReorderLevel,available,0,232735b,Stock below threshold without an order does not support an automatic trigger.,The minimum stock threshold that triggers a replenishment order when on-hand inventory falls to or below this level.
+northwind-before1,proposal,additional,Products.ReorderLevel,reviewed,1,b127cfe,Supported by the binding and fixture checks,Reorder threshold level for the product.
+northwind-before1,catalog,additional,Products.Discontinued,available,1,17e1a26,Supported by the binding and fixture checks,Indicates whether the product is no longer offered for sale (1) or remains active in the catalog (0).
+northwind-before1,proposal,additional,Products.Discontinued,reviewed,1,dbd4d37,Supported by the binding and fixture checks,Flag indicating whether the product is discontinued.
+northwind-before1,catalog,additional,Territories.TerritoryID,available,1,82f034c,Supported by the binding and fixture checks,"Unique code identifying each sales territory, used to link employees to the geographic areas they are assigned to cover."
+northwind-before1,proposal,additional,Territories.TerritoryID,reviewed,1,26ad67a,Supported by the binding and fixture checks,Unique identifier for this territory record.
+northwind-before1,catalog,additional,Territories.RegionID,absent,0,,No definition,
+northwind-before1,proposal,additional,Territories.RegionID,reviewed,1,318937f,Supported by the binding and fixture checks,Identifier of the region this territory belongs to.
+chinook-before2,catalog,primary,Album,available,0,aeb7210,The catalog includes TV seasons.,"A music album in the catalog, identified by a unique ID and characterized by its title."
+chinook-before2,proposal,primary,Album,reviewed,1,66ea312,Supported by the binding and fixture checks,"An album in the catalogue, grouping tracks under a single artist."
+chinook-before2,catalog,primary,Artist,available,0,7c77aaa,Credits include shows as well as musicians.,A musical artist or band in the catalog.
+chinook-before2,proposal,primary,Artist,reviewed,1,c1122ea,Supported by the binding and fixture checks,An entry in the Artist lookup that Album records can reference. Some records have no incoming reference from Album.ArtistId in this snapshot.
+chinook-before2,catalog,additional,Artist.Name,available,0,ffa7616,Restricting credits to musicians excludes shows credited for video releases.,"The display name of the musical artist or band, such as a solo performer or group, as listed in the catalog."
+chinook-before2,proposal,additional,Artist.Name,reviewed,1,215d432,Supported by the binding and fixture checks,Name of this artist.
+chinook-before2,catalog,additional,Customer.Company,available,1,01e41b9,Supported by the binding and fixture checks,The name of the company or organization the customer is affiliated with.
+chinook-before2,proposal,additional,Customer.Company,reviewed,1,6f96fe7,Supported by the binding and fixture checks,Company name associated with the customer.
+chinook-before2,catalog,additional,Customer.City,available,1,ae8f128,Supported by the binding and fixture checks,The city where the customer is located.
+chinook-before2,proposal,additional,Customer.City,reviewed,1,022f069,Supported by the binding and fixture checks,City where the customer is located.
+chinook-before2,catalog,primary,Customer.State,available,1,898f470,Supported by the binding and fixture checks,"The state, province, or regional subdivision of the customer's location."
+chinook-before2,proposal,primary,Customer.State,reviewed,1,8702e7b,Supported by the binding and fixture checks,State or region of the customer's location. Some rows in this snapshot have no value here.
+chinook-before2,catalog,primary,Customer.Country,available,1,cc5a68b,Supported by the binding and fixture checks,The country in which the customer is based.
+chinook-before2,proposal,primary,Customer.Country,reviewed,1,092d542,Supported by the binding and fixture checks,Country of the customer's location.
+chinook-before2,catalog,additional,Customer.Phone,available,0,a61c1be,A region-specific telephone format is not guaranteed.,"The customer's telephone number, including country code and area code."
+chinook-before2,proposal,additional,Customer.Phone,reviewed,1,e135107,Supported by the binding and fixture checks,Phone number for the customer.
+chinook-before2,catalog,additional,Employee.ReportsTo,absent,0,,No definition,
+chinook-before2,proposal,additional,Employee.ReportsTo,reviewed,1,6aba3c2,Supported by the binding and fixture checks,EmployeeId of the employee this one reports to. Some rows in this snapshot have no value here.
+chinook-before2,catalog,primary,Employee.Address,available,0,45ca916,The employee address does not establish a workplace or mailing purpose.,The street-level address associated with the employee's place of work or mailing location.
+chinook-before2,proposal,primary,Employee.Address,reviewed,1,eb7704b,Supported by the binding and fixture checks,Address associated with this employee.
+chinook-before2,catalog,primary,Genre,available,0,0a0df67,Video genre labels include nonmusical categories.,"A category or classification of music used to organize and group musical works by style, such as Rock, Jazz, or Metal."
+chinook-before2,proposal,primary,Genre,reviewed,1,df5bbc8,Supported by the binding and fixture checks,One genre category used to classify track records.
+chinook-before2,catalog,primary,Invoice.BillingCountry,available,1,75bf6b8,Supported by the binding and fixture checks,Country where the customer is located for billing purposes on this invoice.
+chinook-before2,proposal,primary,Invoice.BillingCountry,reviewed,1,aa10e34,Supported by the binding and fixture checks,Country portion of the billing address for this invoice.
+chinook-before2,catalog,additional,Invoice.Total,available,0,344789f,Matching totals on this snapshot do not establish the calculation as policy.,"Aggregate monetary amount due on the invoice, calculated as the sum of all its line items."
+chinook-before2,proposal,additional,Invoice.Total,reviewed,1,004663f,Supported by the binding and fixture checks,Monetary amount recorded for the local invoice. unit is unknown. The available data does not establish how this value is calculated.
+chinook-before2,catalog,additional,InvoiceLine.UnitPrice,available,0,3a46983,InvoiceLine links billed items to tracks. The descriptions add unsupported service billing.,"Represents the monetary cost charged per single unit of the product or service on the invoice line, expressed as a decimal value."
+chinook-before2,proposal,additional,InvoiceLine.UnitPrice,reviewed,1,c85de5a,Supported by the binding and fixture checks,Unit price recorded on this invoice line for the associated track. Values agree with Track.UnitPrice on the linked rows in this snapshot.
+chinook-before2,catalog,additional,InvoiceLine.Quantity,available,1,bcefa92,Supported by the binding and fixture checks,Indicates the total number of units of the product or service purchased on this invoice line.
+chinook-before2,proposal,additional,InvoiceLine.Quantity,reviewed,1,239713a,Supported by the binding and fixture checks,Quantity of the track purchased on this invoice line.
+chinook-before2,catalog,additional,Playlist,available,1,3dd9cac,Supported by the binding and fixture checks,"A curated list or collection of media items, identified by a unique identifier and a human-readable name."
+chinook-before2,proposal,additional,Playlist,reviewed,1,4a32d5b,Supported by the binding and fixture checks,"A playlist containing a collection of tracks. In this snapshot, some records link to multiple Track records through PlaylistTrack. Some records have no matches through this link."
+chinook-before2,catalog,additional,Playlist.PlaylistId,available,1,abb50c8,Supported by the binding and fixture checks,Unique integer key that identifies each playlist and links it to the individual tracks it contains.
+chinook-before2,proposal,additional,Playlist.PlaylistId,reviewed,1,398cc98,Supported by the binding and fixture checks,Unique identifier of this playlist record.
+chinook-before2,catalog,additional,PlaylistTrack,absent,0,,No definition,
+chinook-before2,proposal,additional,PlaylistTrack,reviewed,1,20a0956,Supported by the binding and fixture checks,Association linking a track to a playlist it belongs to.
+chinook-before2,catalog,primary,Track,available,0,75f71a1,The 214 video tracks fall outside a music-only description.,"A musical track in the catalog, including its identifying information, creative credits, technical attributes, and pricing."
+chinook-before2,proposal,primary,Track,reviewed,1,873bef0,Supported by the binding and fixture checks,"One track listed with its unit price, classified by genre and media type. Some records have no incoming reference from InvoiceLine.TrackId in this snapshot."
+chinook-before2,catalog,additional,Track.GenreId,absent,0,,No definition,
+chinook-before2,proposal,additional,Track.GenreId,reviewed,1,bd68088,Supported by the binding and fixture checks,Genre classification of this track.
+chinook-before2,catalog,additional,Track.Composer,available,0,cbac5d3,The creator field need not identify the performing artist.,The artist or composer credited with creating the musical track.
+chinook-before2,proposal,additional,Track.Composer,reviewed,1,c1f7024,Supported by the binding and fixture checks,Composer of the track. Some rows in this snapshot have no value here.
+chinook-before2,catalog,primary,Track.Bytes,available,0,fbeaccf,Media include 214 videos.,"The digital file size of the track's audio data, measured in bytes."
+chinook-before2,proposal,primary,Track.Bytes,reviewed,1,8f73473,Supported by the binding and fixture checks,"Size of the data for this track, in bytes."
+chinook-before2,catalog,additional,Track.UnitPrice,available,1,23eb4d5,Supported by the binding and fixture checks,"The retail purchase price of the track in the store's currency, typically 0.99."
+chinook-before2,proposal,additional,Track.UnitPrice,reviewed,1,0af7aa7,Supported by the binding and fixture checks,Unit price recorded on this track record. Values agree with InvoiceLine.UnitPrice on the linked rows in this snapshot.
+northwind-before2,catalog,additional,Customers.CompanyName,available,0,46f3b8f,Customers.CompanyName records a company label without certifying legal registration.,Official registered name of the business or organization that holds the customer account.
+northwind-before2,proposal,additional,Customers.CompanyName,reviewed,1,64b896d,Supported by the binding and fixture checks,Company name recorded for this customer.
+northwind-before2,catalog,primary,Customers.Region,available,1,c20ba3f,Supported by the binding and fixture checks,"State, province, or regional territory associated with the customer's business location."
+northwind-before2,proposal,primary,Customers.Region,reviewed,1,5e40c66,Supported by the binding and fixture checks,"State, province, or region of the customer. Some rows in this snapshot have no value here."
+northwind-before2,catalog,additional,Employees.TitleOfCourtesy,available,1,2e7401b,Supported by the binding and fixture checks,"Stores the honorific prefix (e.g., Mr., Ms., Mrs., Dr.) preceding the employee's name for formal address."
+northwind-before2,proposal,additional,Employees.TitleOfCourtesy,reviewed,1,906e4f7,Supported by the binding and fixture checks,Social courtesy title of the employee.
+northwind-before2,catalog,additional,Employees.ReportsTo,absent,0,,No definition,
+northwind-before2,proposal,additional,Employees.ReportsTo,reviewed,1,62f526c,Supported by the binding and fixture checks,EmployeeID of the employee this employee reports to. Some rows in this snapshot have no value here.
+northwind-before2,catalog,additional,EmployeeTerritories,absent,0,,No definition,
+northwind-before2,proposal,additional,EmployeeTerritories,reviewed,1,db7040a,Supported by the binding and fixture checks,One assignment linking an employee to a territory they are responsible for.
+northwind-before2,catalog,primary,Order Details,available,1,b4115bf,Supported by the binding and fixture checks,"Line-item detail within an order, capturing the unit price, quantity, and discount applied to a product in a specific order."
+northwind-before2,proposal,primary,Order Details,reviewed,1,ed707e1,Supported by the binding and fixture checks,One order detail record pairing one order with one product.
+northwind-before2,catalog,primary,Order Details.UnitPrice,available,1,eed4011,Supported by the binding and fixture checks,Represents the pre-discount selling price charged per individual unit of the product on a given order line item.
+northwind-before2,proposal,primary,Order Details.UnitPrice,reviewed,1,2f3cd13,Supported by the binding and fixture checks,Unit price recorded on this order detail record for the associated product.
+northwind-before2,catalog,additional,Order Details.Quantity,available,1,7a76d52,Supported by the binding and fixture checks,Indicates how many units of the product were purchased within a single order line item.
+northwind-before2,proposal,additional,Order Details.Quantity,reviewed,1,4db14bc,Supported by the binding and fixture checks,Number of units of the product on this order detail line.
+northwind-before2,catalog,primary,Order Details.Discount,available,1,49d2e72,Supported by the binding and fixture checks,"Expresses the proportional reduction applied to the unit price as a decimal fraction, where values like 0.1 represent a 10% discount."
+northwind-before2,proposal,primary,Order Details.Discount,reviewed,1,4d53e07,Supported by the binding and fixture checks,"Discount rate on this record, expressed as a fraction in a view calculation."
+northwind-before2,catalog,additional,Orders.RequiredDate,available,1,1e8149a,Supported by the binding and fixture checks,"Timestamp indicating the date by which the customer expects delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-before2,proposal,additional,Orders.RequiredDate,reviewed,1,a6ad1f3,Supported by the binding and fixture checks,Calendar date by which the order is expected to be fulfilled.
+northwind-before2,catalog,primary,Orders.ShippedDate,available,0,0d89b35,Recorded dates do not establish a dispatch time with millisecond precision.,"Timestamp recording when the order was dispatched to the customer, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-before2,proposal,primary,Orders.ShippedDate,reviewed,1,04fc748,Supported by the binding and fixture checks,Calendar date the order was shipped. Some rows in this snapshot have no value here.
+northwind-before2,catalog,primary,Orders.ShipVia,absent,0,,No definition,
+northwind-before2,proposal,primary,Orders.ShipVia,reviewed,1,a695ba9,Supported by the binding and fixture checks,Shipper used to deliver the order.
+northwind-before2,catalog,additional,Orders.Freight,available,0,a821559,Freight does not identify the paying party.,Monetary shipping cost charged to the customer for delivering the order.
+northwind-before2,proposal,additional,Orders.Freight,reviewed,1,1beedd1,Supported by the binding and fixture checks,Shipping cost charged for the order.
+northwind-before2,catalog,additional,Orders.ShipName,available,1,51b7817,Supported by the binding and fixture checks,Name of the customer or company that is receiving the shipment for the order.
+northwind-before2,proposal,additional,Orders.ShipName,reviewed,1,4f8a821,Supported by the binding and fixture checks,Name of the recipient at the shipping destination.
+northwind-before2,catalog,primary,Orders.ShipAddress,available,0,588d365,Street-only wording excludes nine recorded post office box destinations.,Street-level address where the order shipment is to be delivered to the customer.
+northwind-before2,proposal,primary,Orders.ShipAddress,reviewed,1,d00a4d1,Supported by the binding and fixture checks,Shipping address for the order
+northwind-before2,catalog,additional,Orders.ShipPostalCode,available,1,ca8e18a,Supported by the binding and fixture checks,Postal or zip code for the customer's shipping address where the order is delivered.
+northwind-before2,proposal,additional,Orders.ShipPostalCode,reviewed,1,41df3e7,Supported by the binding and fixture checks,Postal code of the shipping destination.
+northwind-before2,catalog,primary,Products.QuantityPerUnit,available,0,41fbd26,Requires both packaging size and number of units although descriptions can supply only one.,"Describes the packaging size and number of units contained in each selling unit, such as bottles or packages."
+northwind-before2,proposal,primary,Products.QuantityPerUnit,reviewed,1,41612b9,Supported by the binding and fixture checks,Description of the contents of one unit by count or size.
+northwind-before2,catalog,primary,Products.UnitPrice,available,0,faa64e8,The price recorded on Products need not be the price charged. 658 lines differ from product prices.,The monetary price charged for one individual unit of the product when sold to a customer.
+northwind-before2,proposal,primary,Products.UnitPrice,reviewed,1,b5b626b,Supported by the binding and fixture checks,Unit price recorded for this product.
+northwind-before2,catalog,additional,Products.UnitsOnOrder,available,0,e921c11,Incoming supplier orders are plausible but the source does not verify inventory direction.,The count of product units already ordered from suppliers but not yet received into available inventory.
+northwind-before2,proposal,additional,Products.UnitsOnOrder,unresolved,0,,No reviewed definition,"Quantity on order for this item, recorded separately from stock on hand. Confirm whether this quantity represents incoming supply or outgoing demand."
+northwind-before2,catalog,additional,Products.ReorderLevel,available,0,380166c,The threshold need not trigger a replenishment order. Products exist below the level with none on order.,The minimum inventory quantity that triggers a replenishment order to restock the product.
+northwind-before2,proposal,additional,Products.ReorderLevel,reviewed,1,b127cfe,Supported by the binding and fixture checks,Reorder threshold level for the product.
+northwind-before2,catalog,additional,Products.Discontinued,available,1,4f8b31d,Supported by the binding and fixture checks,A binary flag (0 or 1) indicating whether the product is still actively offered or has been retired from the catalog.
+northwind-before2,proposal,additional,Products.Discontinued,reviewed,1,dbd4d37,Supported by the binding and fixture checks,Flag indicating whether the product is discontinued.
+northwind-before2,catalog,additional,Territories.TerritoryID,available,1,c1a1027,Supported by the binding and fixture checks,"Unique code identifying each sales territory, referenced by employee assignments to link staff members to their designated geographic regions."
+northwind-before2,proposal,additional,Territories.TerritoryID,reviewed,1,26ad67a,Supported by the binding and fixture checks,Unique identifier for this territory record.
+northwind-before2,catalog,additional,Territories.RegionID,absent,0,,No definition,
+northwind-before2,proposal,additional,Territories.RegionID,reviewed,1,318937f,Supported by the binding and fixture checks,Identifier of the region this territory belongs to.
+chinook-before3,catalog,primary,Album,available,0,5e9c558,The catalog includes TV seasons.,"A music album in the catalog, identified by a unique integer and described by its title."
+chinook-before3,proposal,primary,Album,reviewed,1,f6e3c9c,Supported by the binding and fixture checks,One album grouping related track records.
+chinook-before3,catalog,primary,Artist,available,0,7c77aaa,Credits include shows as well as musicians.,A musical artist or band in the catalog.
+chinook-before3,proposal,primary,Artist,reviewed,1,c1122ea,Supported by the binding and fixture checks,An entry in the Artist lookup that Album records can reference. Some records have no incoming reference from Album.ArtistId in this snapshot.
+chinook-before3,catalog,additional,Artist.Name,available,0,a751fa2,Limiting names to musicians and bands excludes show credits.,"The display name of the musical artist or band, such as a solo performer or group, stored as text up to 120 characters."
+chinook-before3,proposal,additional,Artist.Name,reviewed,1,f9c03f4,Supported by the binding and fixture checks,Name of the artist.
+chinook-before3,catalog,additional,Customer.Company,available,1,cf148c3,Supported by the binding and fixture checks,The organization or company the customer is affiliated with.
+chinook-before3,proposal,additional,Customer.Company,reviewed,1,6f96fe7,Supported by the binding and fixture checks,Company name associated with the customer.
+chinook-before3,catalog,additional,Customer.City,available,1,dfed94e,Supported by the binding and fixture checks,The city in which the customer is based.
+chinook-before3,proposal,additional,Customer.City,reviewed,1,022f069,Supported by the binding and fixture checks,City where the customer is located.
+chinook-before3,catalog,primary,Customer.State,available,1,898f470,Supported by the binding and fixture checks,"The state, province, or regional subdivision of the customer's location."
+chinook-before3,proposal,primary,Customer.State,reviewed,1,cd66892,Supported by the binding and fixture checks,"State, province, or region of the customer. Some rows in this snapshot have no value here."
+chinook-before3,catalog,primary,Customer.Country,available,1,7a33353,Supported by the binding and fixture checks,The country where the customer is based.
+chinook-before3,proposal,primary,Customer.Country,reviewed,1,092d542,Supported by the binding and fixture checks,Country of the customer's location.
+chinook-before3,catalog,additional,Customer.Phone,available,0,e077cc0,Customer.Phone does not guarantee a country code.,"The customer's telephone number, including country code."
+chinook-before3,proposal,additional,Customer.Phone,reviewed,1,e135107,Supported by the binding and fixture checks,Phone number for the customer.
+chinook-before3,catalog,additional,Employee.ReportsTo,absent,0,,No definition,
+chinook-before3,proposal,additional,Employee.ReportsTo,reviewed,1,4d151d7,Supported by the binding and fixture checks,EmployeeId of the employee to whom this employee reports. Some rows in this snapshot have no value here.
+chinook-before3,catalog,primary,Employee.Address,available,0,7d1e783,The source leaves the purpose of the address open.,The street address of the employee's work location.
+chinook-before3,proposal,primary,Employee.Address,reviewed,1,eb7704b,Supported by the binding and fixture checks,Address associated with this employee.
+chinook-before3,catalog,primary,Genre,available,0,ead36c9,Video categories extend beyond music.,"A classification category for music, used to organize and group tracks by style or type."
+chinook-before3,proposal,primary,Genre,reviewed,1,df5bbc8,Supported by the binding and fixture checks,One genre category used to classify track records.
+chinook-before3,catalog,primary,Invoice.BillingCountry,available,1,6156d63,Supported by the binding and fixture checks,Country where the customer is located for billing purposes on the invoice.
+chinook-before3,proposal,primary,Invoice.BillingCountry,reviewed,1,072c401,Supported by the binding and fixture checks,Country of the billing address on this invoice.
+chinook-before3,catalog,additional,Invoice.Total,available,0,6d50cb7,The matching totals do not establish a rule for computing the invoice amount from line charges.,"Sum of all line-item charges on the bill, representing the total monetary amount the customer owes."
+chinook-before3,proposal,additional,Invoice.Total,reviewed,1,fdd0c3f,Supported by the binding and fixture checks,"Monetary amount recorded for the invoice, in an unknown unit. The available data does not establish how this value is calculated."
+chinook-before3,catalog,additional,InvoiceLine.UnitPrice,available,0,3a46983,InvoiceLine links billed items to tracks. The descriptions add unsupported service billing.,"Represents the monetary cost charged per single unit of the product or service on the invoice line, expressed as a decimal value."
+chinook-before3,proposal,additional,InvoiceLine.UnitPrice,reviewed,1,c85de5a,Supported by the binding and fixture checks,Unit price recorded on this invoice line for the associated track. Values agree with Track.UnitPrice on the linked rows in this snapshot.
+chinook-before3,catalog,additional,InvoiceLine.Quantity,available,0,9a19179,InvoiceLine identifies a billed track. The broadened service role is unsupported by the TrackId binding.,Indicates the total number of units of the product or service purchased on the invoice line.
+chinook-before3,proposal,additional,InvoiceLine.Quantity,reviewed,1,239713a,Supported by the binding and fixture checks,Quantity of the track purchased on this invoice line.
+chinook-before3,catalog,additional,Playlist,available,1,174cbd2,Supported by the binding and fixture checks,A curated collection or themed grouping of media items identified by a unique ID and display name.
+chinook-before3,proposal,additional,Playlist,reviewed,1,32db43b,Supported by the binding and fixture checks,"One playlist with a possibly empty set of associated track records. In this snapshot, some records link to multiple Track records through PlaylistTrack. Some records have no matches through this link."
+chinook-before3,catalog,additional,Playlist.PlaylistId,available,1,e1940dc,Supported by the binding and fixture checks,"Serves as the unique surrogate key for each playlist, linking it to the tracks assigned to that collection."
+chinook-before3,proposal,additional,Playlist.PlaylistId,reviewed,1,d00b1f2,Supported by the binding and fixture checks,Identifier of this playlist record.
+chinook-before3,catalog,additional,PlaylistTrack,absent,0,,No definition,
+chinook-before3,proposal,additional,PlaylistTrack,reviewed,1,66f7cb6,Supported by the binding and fixture checks,One association between a playlist and a track it contains.
+chinook-before3,catalog,primary,Track,available,0,75f71a1,The 214 video tracks fall outside a music-only description.,"A musical track in the catalog, including its identifying information, creative credits, technical attributes, and pricing."
+chinook-before3,proposal,primary,Track,reviewed,1,873bef0,Supported by the binding and fixture checks,"One track listed with its unit price, classified by genre and media type. Some records have no incoming reference from InvoiceLine.TrackId in this snapshot."
+chinook-before3,catalog,additional,Track.GenreId,absent,0,,No definition,
+chinook-before3,proposal,additional,Track.GenreId,reviewed,1,bd68088,Supported by the binding and fixture checks,Genre classification of this track.
+chinook-before3,catalog,additional,Track.Composer,available,0,cbac5d3,The creator field need not identify the performing artist.,The artist or composer credited with creating the musical track.
+chinook-before3,proposal,additional,Track.Composer,reviewed,1,c1f7024,Supported by the binding and fixture checks,Composer of the track. Some rows in this snapshot have no value here.
+chinook-before3,catalog,primary,Track.Bytes,available,0,03627c3,Video files also have a recorded size.,Digital file size of the track's audio data measured in bytes.
+chinook-before3,proposal,primary,Track.Bytes,reviewed,1,8f73473,Supported by the binding and fixture checks,"Size of the data for this track, in bytes."
+chinook-before3,catalog,additional,Track.UnitPrice,available,0,033e806,"Calls the track price an amount charged, which conflates the catalog price with an invoiced unit price.",Retail purchase price charged for the individual track.
+chinook-before3,proposal,additional,Track.UnitPrice,reviewed,1,0af7aa7,Supported by the binding and fixture checks,Unit price recorded on this track record. Values agree with InvoiceLine.UnitPrice on the linked rows in this snapshot.
+northwind-before3,catalog,additional,Customers.CompanyName,available,0,c7c9397,A customer company label is not evidence of legal registration.,Official registered name of the business entity associated with the customer account.
+northwind-before3,proposal,additional,Customers.CompanyName,reviewed,1,64b896d,Supported by the binding and fixture checks,Company name recorded for this customer.
+northwind-before3,catalog,primary,Customers.Region,available,0,6c0d2b1,Six populated regional values are longer names. The regional field need not be abbreviated.,"State, province, or regional abbreviation associated with the customer's business location."
+northwind-before3,proposal,primary,Customers.Region,reviewed,1,5e40c66,Supported by the binding and fixture checks,"State, province, or region of the customer. Some rows in this snapshot have no value here."
+northwind-before3,catalog,additional,Employees.TitleOfCourtesy,available,1,9e9415e,Supported by the binding and fixture checks,"Indicates the honorific prefix such as Mr., Ms., Mrs., or Dr. used before the employee's name."
+northwind-before3,proposal,additional,Employees.TitleOfCourtesy,reviewed,1,906e4f7,Supported by the binding and fixture checks,Social courtesy title of the employee.
+northwind-before3,catalog,additional,Employees.ReportsTo,absent,0,,No definition,
+northwind-before3,proposal,additional,Employees.ReportsTo,reviewed,1,62f526c,Supported by the binding and fixture checks,EmployeeID of the employee this employee reports to. Some rows in this snapshot have no value here.
+northwind-before3,catalog,additional,EmployeeTerritories,absent,0,,No definition,
+northwind-before3,proposal,additional,EmployeeTerritories,reviewed,1,7f90c8e,Supported by the binding and fixture checks,Assignment linking an employee to a territory they are responsible for.
+northwind-before3,catalog,primary,Order Details,available,1,cb32088,Supported by the binding and fixture checks,"Represents a line-item within an order, capturing the pricing, quantity, and discount details for a specific product in the order."
+northwind-before3,proposal,primary,Order Details,reviewed,1,50609c5,Supported by the binding and fixture checks,One order detail line recording a specific product within a specific order.
+northwind-before3,catalog,primary,Order Details.UnitPrice,available,1,9f7018b,Supported by the binding and fixture checks,The pre-discount selling price charged per individual unit of the product on this order line item.
+northwind-before3,proposal,primary,Order Details.UnitPrice,reviewed,1,2f3cd13,Supported by the binding and fixture checks,Unit price recorded on this order detail record for the associated product.
+northwind-before3,catalog,additional,Order Details.Quantity,available,1,06c413a,Supported by the binding and fixture checks,The total count of product units the customer ordered for this specific line item.
+northwind-before3,proposal,additional,Order Details.Quantity,reviewed,1,11cb091,Supported by the binding and fixture checks,Quantity of the product on this order detail line.
+northwind-before3,catalog,primary,Order Details.Discount,available,1,0cb4227,Supported by the binding and fixture checks,"The proportional discount rate, expressed as a decimal between 0 and 1, applied to the unit price for this order line."
+northwind-before3,proposal,primary,Order Details.Discount,reviewed,1,4d53e07,Supported by the binding and fixture checks,"Discount rate on this record, expressed as a fraction in a view calculation."
+northwind-before3,catalog,additional,Orders.RequiredDate,available,1,48e978b,Supported by the binding and fixture checks,"Indicates the date by which the customer expects delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-before3,proposal,additional,Orders.RequiredDate,reviewed,1,a6ad1f3,Supported by the binding and fixture checks,Calendar date by which the order is expected to be fulfilled.
+northwind-before3,catalog,primary,Orders.ShippedDate,available,1,ec4f64a,Supported by the binding and fixture checks,"Records when the order was actually dispatched for delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-before3,proposal,primary,Orders.ShippedDate,reviewed,1,04fc748,Supported by the binding and fixture checks,Calendar date the order was shipped. Some rows in this snapshot have no value here.
+northwind-before3,catalog,primary,Orders.ShipVia,absent,0,,No definition,
+northwind-before3,proposal,primary,Orders.ShipVia,reviewed,1,95f438d,Supported by the binding and fixture checks,Shipper responsible for delivering this order.
+northwind-before3,catalog,additional,Orders.Freight,available,0,5b872b9,Freight records an order shipping cost. Who bears the charge is not established.,Represents the shipping cost charged to the customer for delivering the order.
+northwind-before3,proposal,additional,Orders.Freight,reviewed,1,1beedd1,Supported by the binding and fixture checks,Shipping cost charged for the order.
+northwind-before3,catalog,additional,Orders.ShipName,available,1,432833a,Supported by the binding and fixture checks,Identifies the customer or company receiving the shipment at the delivery destination.
+northwind-before3,proposal,additional,Orders.ShipName,reviewed,1,4f8a821,Supported by the binding and fixture checks,Name of the recipient at the shipping destination.
+northwind-before3,catalog,primary,Orders.ShipAddress,available,1,d27083c,Supported by the binding and fixture checks,Specifies the street-level address where the order is to be delivered.
+northwind-before3,proposal,primary,Orders.ShipAddress,reviewed,1,3695a6d,Supported by the binding and fixture checks,Address of the shipping destination.
+northwind-before3,catalog,additional,Orders.ShipPostalCode,available,1,0f4b90b,Supported by the binding and fixture checks,Provides the postal or zip code associated with the shipping destination address.
+northwind-before3,proposal,additional,Orders.ShipPostalCode,reviewed,1,41df3e7,Supported by the binding and fixture checks,Postal code of the shipping destination.
+northwind-before3,catalog,primary,Products.QuantityPerUnit,available,0,8127440,Requires both count and size or weight although a pack description can give just one.,Describes the number of units and their size or weight contained in each selling unit of the product.
+northwind-before3,proposal,primary,Products.QuantityPerUnit,reviewed,1,41612b9,Supported by the binding and fixture checks,Description of the contents of one unit by count or size.
+northwind-before3,catalog,primary,Products.UnitPrice,available,0,dd4e1b4,Products.UnitPrice records a product price. The price on 658 order lines differs from it.,The monetary amount charged for a single unit of the product when sold to customers.
+northwind-before3,proposal,primary,Products.UnitPrice,reviewed,1,b5b626b,Supported by the binding and fixture checks,Unit price recorded for this product.
+northwind-before3,catalog,additional,Products.UnitsOnOrder,available,0,3f9e459,Units on order do not establish supplier direction or whether stock has been received.,The number of product units ordered from suppliers that have not yet been received into inventory.
+northwind-before3,proposal,additional,Products.UnitsOnOrder,unresolved,0,,No reviewed definition,"Quantity on order for this item, recorded separately from stock on hand. Confirm whether this quantity represents incoming supply or outgoing demand."
+northwind-before3,catalog,additional,Products.ReorderLevel,available,0,a69280a,Stock below threshold without an order does not support an automatic trigger.,The minimum stock quantity that triggers a replenishment order when inventory falls to or below this threshold.
+northwind-before3,proposal,additional,Products.ReorderLevel,reviewed,1,b127cfe,Supported by the binding and fixture checks,Reorder threshold level for the product.
+northwind-before3,catalog,additional,Products.Discontinued,available,1,b147cfa,Supported by the binding and fixture checks,A flag where 1 indicates the product is no longer actively offered and 0 indicates it remains active in the catalog.
+northwind-before3,proposal,additional,Products.Discontinued,reviewed,1,1bb09b4,Supported by the binding and fixture checks,Indicator of whether the product is discontinued.
+northwind-before3,catalog,additional,Territories.TerritoryID,available,1,56f178a,Supported by the binding and fixture checks,"Unique code identifying each sales territory, referenced by employee territory assignments to link staff members to their assigned geographic regions."
+northwind-before3,proposal,additional,Territories.TerritoryID,reviewed,1,26ad67a,Supported by the binding and fixture checks,Unique identifier for this territory record.
+northwind-before3,catalog,additional,Territories.RegionID,absent,0,,No definition,
+northwind-before3,proposal,additional,Territories.RegionID,reviewed,1,318937f,Supported by the binding and fixture checks,Identifier of the region this territory belongs to.
+chinook-after1,catalog,primary,Album,available,0,aeb7210,The catalog includes TV seasons.,"A music album in the catalog, identified by a unique ID and characterized by its title."
+chinook-after1,proposal,primary,Album,reviewed,1,66ea312,Supported by the binding and fixture checks,"An album in the catalogue, grouping tracks under a single artist."
+chinook-after1,catalog,primary,Artist,available,0,7c77aaa,Credits include shows as well as musicians.,A musical artist or band in the catalog.
+chinook-after1,proposal,primary,Artist,reviewed,1,c1122ea,Supported by the binding and fixture checks,An entry in the Artist lookup that Album records can reference. Some records have no incoming reference from Album.ArtistId in this snapshot.
+chinook-after1,catalog,additional,Artist.Name,available,0,d013ca2,Credits include shows as well as musicians.,"The display name of a musical artist or band, such as a solo performer or group, as listed in the catalog."
+chinook-after1,proposal,additional,Artist.Name,reviewed,1,f9c03f4,Supported by the binding and fixture checks,Name of the artist.
+chinook-after1,catalog,additional,Customer.Company,available,1,a93bb52,Supported by the binding and fixture checks,The name of the organization or company with which the customer is affiliated.
+chinook-after1,proposal,additional,Customer.Company,reviewed,1,6f96fe7,Supported by the binding and fixture checks,Company name associated with the customer.
+chinook-after1,catalog,additional,Customer.City,available,1,fd6a7ab,Supported by the binding and fixture checks,The city where the customer is geographically located.
+chinook-after1,proposal,additional,Customer.City,reviewed,1,022f069,Supported by the binding and fixture checks,City where the customer is located.
+chinook-after1,catalog,primary,Customer.State,available,1,da2ede3,Supported by the binding and fixture checks,"The state, province, or regional subdivision of the customer's location, often represented by an abbreviation."
+chinook-after1,proposal,primary,Customer.State,reviewed,1,f1e942c,Supported by the binding and fixture checks,State or regional division of the customer's location. Some rows in this snapshot have no value here.
+chinook-after1,catalog,primary,Customer.Country,available,1,cc5a68b,Supported by the binding and fixture checks,The country in which the customer is based.
+chinook-after1,proposal,primary,Customer.Country,reviewed,1,092d542,Supported by the binding and fixture checks,Country of the customer's location.
+chinook-after1,catalog,additional,Customer.Phone,available,0,d9192f4,Customer.Phone does not guarantee both country and area codes for each number.,"The customer's telephone number, including country and area codes."
+chinook-after1,proposal,additional,Customer.Phone,reviewed,1,e135107,Supported by the binding and fixture checks,Phone number for the customer.
+chinook-after1,catalog,additional,Employee.ReportsTo,absent,0,,No definition,
+chinook-after1,proposal,additional,Employee.ReportsTo,reviewed,1,16a0fb8,Supported by the binding and fixture checks,EmployeeId of the employee's reporting superior. Some rows in this snapshot have no value here.
+chinook-after1,catalog,primary,Employee.Address,available,0,9ca571f,The employee's address does not establish a business or work location.,The street address of the employee's business work location.
+chinook-after1,proposal,primary,Employee.Address,reviewed,1,eb7704b,Supported by the binding and fixture checks,Address associated with this employee.
+chinook-after1,catalog,primary,Genre,available,0,e825541,"Restricting genres to music excludes the categories assigned to video tracks, and the classification is on tracks.",A classification category for music that groups tracks or albums by stylistic characteristics.
+chinook-after1,proposal,primary,Genre,reviewed,1,df5bbc8,Supported by the binding and fixture checks,One genre category used to classify track records.
+chinook-after1,catalog,primary,Invoice.BillingCountry,available,1,550b077,Supported by the binding and fixture checks,Country where the customer's billing address is located for this invoice.
+chinook-after1,proposal,primary,Invoice.BillingCountry,reviewed,1,aa10e34,Supported by the binding and fixture checks,Country portion of the billing address for this invoice.
+chinook-after1,catalog,additional,Invoice.Total,available,1,1f1171e,Supported by the binding and fixture checks,"Total monetary amount due on the invoice, expressed as a numeric value with two decimal places."
+chinook-after1,proposal,additional,Invoice.Total,reviewed,1,c7fa1e4,Supported by the binding and fixture checks,Monetary amount recorded for the local invoice. The available data does not establish how this value is calculated.
+chinook-after1,catalog,additional,InvoiceLine.UnitPrice,available,1,9250d1f,Supported by the binding and fixture checks,"Represents the monetary charge applied per single unit of the invoiced item, expressed as a decimal value with two decimal places."
+chinook-after1,proposal,additional,InvoiceLine.UnitPrice,reviewed,1,c85de5a,Supported by the binding and fixture checks,Unit price recorded on this invoice line for the associated track. Values agree with Track.UnitPrice on the linked rows in this snapshot.
+chinook-after1,catalog,additional,InvoiceLine.Quantity,available,1,f35218f,Supported by the binding and fixture checks,Indicates the total number of units of the specific item purchased as recorded on the invoice line.
+chinook-after1,proposal,additional,InvoiceLine.Quantity,reviewed,1,239713a,Supported by the binding and fixture checks,Quantity of the track purchased on this invoice line.
+chinook-after1,catalog,additional,Playlist,available,0,ae239b5,The source does not identify who named a playlist.,A curated collection of media items organized under a user-defined name.
+chinook-after1,proposal,additional,Playlist,reviewed,1,9331a9e,Supported by the binding and fixture checks,"A playlist grouping tracks. In this snapshot, some records link to multiple Track records through PlaylistTrack. Some records have no matches through this link."
+chinook-after1,catalog,additional,Playlist.PlaylistId,available,1,7f75a65,Supported by the binding and fixture checks,Unique system-generated integer that identifies each curated media collection and links it to its associated tracks.
+chinook-after1,proposal,additional,Playlist.PlaylistId,reviewed,1,d00b1f2,Supported by the binding and fixture checks,Identifier of this playlist record.
+chinook-after1,catalog,additional,PlaylistTrack,absent,0,,No definition,
+chinook-after1,proposal,additional,PlaylistTrack,reviewed,1,7c0712b,Supported by the binding and fixture checks,Association linking a playlist to a track it contains.
+chinook-after1,catalog,primary,Track,available,0,75f71a1,The 214 video tracks fall outside a music-only description.,"A musical track in the catalog, including its identifying information, creative credits, technical attributes, and pricing."
+chinook-after1,proposal,primary,Track,reviewed,1,873bef0,Supported by the binding and fixture checks,"One track listed with its unit price, classified by genre and media type. Some records have no incoming reference from InvoiceLine.TrackId in this snapshot."
+chinook-after1,catalog,additional,Track.GenreId,absent,0,,No definition,
+chinook-after1,proposal,additional,Track.GenreId,reviewed,1,bd68088,Supported by the binding and fixture checks,Genre classification of this track.
+chinook-after1,catalog,additional,Track.Composer,available,0,bb2ee66,The creator field need not identify the performing artist.,"The artist, composer, or band credited with creating the musical track."
+chinook-after1,proposal,additional,Track.Composer,reviewed,1,9b28df1,Supported by the binding and fixture checks,Composer credited for this track. Some rows in this snapshot have no value here.
+chinook-after1,catalog,primary,Track.Bytes,available,0,03627c3,Video files also have a recorded size.,Digital file size of the track's audio data measured in bytes.
+chinook-after1,proposal,primary,Track.Bytes,reviewed,1,8f73473,Supported by the binding and fixture checks,"Size of the data for this track, in bytes."
+chinook-after1,catalog,additional,Track.UnitPrice,available,0,d31b629,Track.UnitPrice records a catalog price. A retail purchase price and fixed-price convention are not established by that field.,"Retail purchase price of the track in the store's currency, typically a fixed amount such as 0.99."
+chinook-after1,proposal,additional,Track.UnitPrice,reviewed,1,0af7aa7,Supported by the binding and fixture checks,Unit price recorded on this track record. Values agree with InvoiceLine.UnitPrice on the linked rows in this snapshot.
+northwind-after1,catalog,additional,Customers.CompanyName,available,0,46f3b8f,Customers.CompanyName records a company label without certifying legal registration.,Official registered name of the business or organization that holds the customer account.
+northwind-after1,proposal,additional,Customers.CompanyName,reviewed,1,64b896d,Supported by the binding and fixture checks,Company name recorded for this customer.
+northwind-after1,catalog,primary,Customers.Region,available,1,aa9128c,Supported by the binding and fixture checks,"State, province, or regional subdivision of the customer's business location, typically expressed as an abbreviation."
+northwind-after1,proposal,primary,Customers.Region,reviewed,0,fb40499,Repeats customer region without identifying it as a geographic subdivision of the address.,Region of the customer. Some rows in this snapshot have no value here.
+northwind-after1,catalog,additional,Employees.TitleOfCourtesy,available,1,708d32c,Supported by the binding and fixture checks,"The honorific prefix such as Mr., Ms., Mrs., or Dr. preceding the employee's name."
+northwind-after1,proposal,additional,Employees.TitleOfCourtesy,reviewed,1,77daa4a,Supported by the binding and fixture checks,Honorific or courtesy title of the employee.
+northwind-after1,catalog,additional,Employees.ReportsTo,absent,0,,No definition,
+northwind-after1,proposal,additional,Employees.ReportsTo,reviewed,1,db46d91,Supported by the binding and fixture checks,EmployeeID of the employee to whom this employee reports. Some rows in this snapshot have no value here.
+northwind-after1,catalog,additional,EmployeeTerritories,absent,0,,No definition,
+northwind-after1,proposal,additional,EmployeeTerritories,reviewed,1,db7040a,Supported by the binding and fixture checks,One assignment linking an employee to a territory they are responsible for.
+northwind-after1,catalog,primary,Order Details,available,1,f59e663,Supported by the binding and fixture checks,"Represents the individual line-item details within an order, including pricing, quantity, and discount information for each product."
+northwind-after1,proposal,primary,Order Details,reviewed,1,afeb1d1,Supported by the binding and fixture checks,A line item recording a specific product within a specific order.
+northwind-after1,catalog,primary,Order Details.UnitPrice,available,1,8fd4a51,Supported by the binding and fixture checks,The selling price of one unit of the ordered product before any line-level discount is applied.
+northwind-after1,proposal,primary,Order Details.UnitPrice,reviewed,1,2f3cd13,Supported by the binding and fixture checks,Unit price recorded on this order detail record for the associated product.
+northwind-after1,catalog,additional,Order Details.Quantity,available,1,2498c9d,Supported by the binding and fixture checks,The count of individual product units purchased within a specific order line item.
+northwind-after1,proposal,additional,Order Details.Quantity,reviewed,1,b516030,Supported by the binding and fixture checks,Number of units of the product ordered in this line item.
+northwind-after1,catalog,primary,Order Details.Discount,available,1,57fab91,Supported by the binding and fixture checks,"The fractional discount rate, expressed as a decimal, applied to the unit price for a given order line."
+northwind-after1,proposal,primary,Order Details.Discount,reviewed,1,4d53e07,Supported by the binding and fixture checks,"Discount rate on this record, expressed as a fraction in a view calculation."
+northwind-after1,catalog,additional,Orders.RequiredDate,available,1,48e978b,Supported by the binding and fixture checks,"Indicates the date by which the customer expects delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-after1,proposal,additional,Orders.RequiredDate,reviewed,1,a6ad1f3,Supported by the binding and fixture checks,Calendar date by which the order is expected to be fulfilled.
+northwind-after1,catalog,primary,Orders.ShippedDate,available,0,c5d4cf3,Recorded shipping dates do not establish a dispatch time or millisecond precision.,"Captures the date and time the order was dispatched for delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-after1,proposal,primary,Orders.ShippedDate,reviewed,1,04fc748,Supported by the binding and fixture checks,Calendar date the order was shipped. Some rows in this snapshot have no value here.
+northwind-after1,catalog,primary,Orders.ShipVia,absent,0,,No definition,
+northwind-after1,proposal,primary,Orders.ShipVia,reviewed,1,a673a23,Supported by the binding and fixture checks,Shipper responsible for delivering the order.
+northwind-after1,catalog,additional,Orders.Freight,available,0,c2ef382,Freight does not identify the paying party.,Represents the shipping cost billed to the customer for delivering the order.
+northwind-after1,proposal,additional,Orders.Freight,reviewed,1,1beedd1,Supported by the binding and fixture checks,Shipping cost charged for the order.
+northwind-after1,catalog,additional,Orders.ShipName,available,1,cf9e474,Supported by the binding and fixture checks,Identifies the customer or company that is receiving the shipment.
+northwind-after1,proposal,additional,Orders.ShipName,reviewed,1,4f8a821,Supported by the binding and fixture checks,Name of the recipient at the shipping destination.
+northwind-after1,catalog,primary,Orders.ShipAddress,available,0,986aa66,Street-level wording excludes the nine recorded post office box destinations.,Specifies the street-level delivery address where the order shipment is sent.
+northwind-after1,proposal,primary,Orders.ShipAddress,reviewed,1,405d72a,Supported by the binding and fixture checks,Shipping address for the order.
+northwind-after1,catalog,additional,Orders.ShipPostalCode,available,1,5aab216,Supported by the binding and fixture checks,Provides the postal or zip code for the shipping destination address.
+northwind-after1,proposal,additional,Orders.ShipPostalCode,reviewed,1,41df3e7,Supported by the binding and fixture checks,Postal code of the shipping destination.
+northwind-after1,catalog,primary,Products.QuantityPerUnit,available,0,790c5fb,Package descriptions can give a count or volume alone. They need not specify both number and size.,"Describes the number and size of units contained in each selling package, expressed as a text string."
+northwind-after1,proposal,primary,Products.QuantityPerUnit,reviewed,1,41612b9,Supported by the binding and fixture checks,Description of the contents of one unit by count or size.
+northwind-after1,catalog,primary,Products.UnitPrice,available,0,d29e4dc,658 order lines differ from product prices. Products.UnitPrice is not a guaranteed charge.,The selling price charged for one individual unit of the product.
+northwind-after1,proposal,primary,Products.UnitPrice,reviewed,1,b5b626b,Supported by the binding and fixture checks,Unit price recorded for this product.
+northwind-after1,catalog,additional,Products.UnitsOnOrder,available,0,49abf96,UnitsOnOrder does not establish supplier direction or receipt status.,The count of product units already ordered from suppliers but not yet received into inventory.
+northwind-after1,proposal,additional,Products.UnitsOnOrder,unresolved,0,,No reviewed definition,"Quantity on order for this item, recorded separately from stock on hand. Confirm whether this quantity represents incoming supply or outgoing demand."
+northwind-after1,catalog,additional,Products.ReorderLevel,available,0,0dab090,Stock below threshold without an order does not support an automatic trigger.,The minimum inventory quantity that triggers a replenishment order when stock falls to or below this threshold.
+northwind-after1,proposal,additional,Products.ReorderLevel,reviewed,1,b127cfe,Supported by the binding and fixture checks,Reorder threshold level for the product.
+northwind-after1,catalog,additional,Products.Discontinued,available,1,3349306,Supported by the binding and fixture checks,A binary flag where 1 indicates the product is no longer actively offered and 0 indicates it remains active in the catalog.
+northwind-after1,proposal,additional,Products.Discontinued,reviewed,1,dbd4d37,Supported by the binding and fixture checks,Flag indicating whether the product is discontinued.
+northwind-after1,catalog,additional,Territories.TerritoryID,available,1,1b92550,Supported by the binding and fixture checks,A unique five-digit text code that identifies each sales territory and is used to assign territories to employees.
+northwind-after1,proposal,additional,Territories.TerritoryID,reviewed,1,26ad67a,Supported by the binding and fixture checks,Unique identifier for this territory record.
+northwind-after1,catalog,additional,Territories.RegionID,absent,0,,No definition,
+northwind-after1,proposal,additional,Territories.RegionID,reviewed,1,318937f,Supported by the binding and fixture checks,Identifier of the region this territory belongs to.
+chinook-after2,catalog,primary,Album,available,0,41e1f0e,A music-only description excludes video seasons.,A music album in the catalog.
+chinook-after2,proposal,primary,Album,reviewed,1,f6e3c9c,Supported by the binding and fixture checks,One album grouping related track records.
+chinook-after2,catalog,primary,Artist,available,0,7c77aaa,Credits include shows as well as musicians.,A musical artist or band in the catalog.
+chinook-after2,proposal,primary,Artist,reviewed,1,c1122ea,Supported by the binding and fixture checks,An entry in the Artist lookup that Album records can reference. Some records have no incoming reference from Album.ArtistId in this snapshot.
+chinook-after2,catalog,additional,Artist.Name,available,0,a751fa2,Limiting names to musicians and bands excludes show credits.,"The display name of the musical artist or band, such as a solo performer or group, stored as text up to 120 characters."
+chinook-after2,proposal,additional,Artist.Name,reviewed,1,f9c03f4,Supported by the binding and fixture checks,Name of the artist.
+chinook-after2,catalog,additional,Customer.Company,available,1,cf148c3,Supported by the binding and fixture checks,The organization or company the customer is affiliated with.
+chinook-after2,proposal,additional,Customer.Company,reviewed,1,6f96fe7,Supported by the binding and fixture checks,Company name associated with the customer.
+chinook-after2,catalog,additional,Customer.City,available,1,fd6a7ab,Supported by the binding and fixture checks,The city where the customer is geographically located.
+chinook-after2,proposal,additional,Customer.City,reviewed,1,022f069,Supported by the binding and fixture checks,City where the customer is located.
+chinook-after2,catalog,primary,Customer.State,available,1,898f470,Supported by the binding and fixture checks,"The state, province, or regional subdivision of the customer's location."
+chinook-after2,proposal,primary,Customer.State,reviewed,1,a779364,Supported by the binding and fixture checks,State or regional subdivision of the customer's location. Some rows in this snapshot have no value here.
+chinook-after2,catalog,primary,Customer.Country,available,1,cc5a68b,Supported by the binding and fixture checks,The country in which the customer is based.
+chinook-after2,proposal,primary,Customer.Country,reviewed,1,092d542,Supported by the binding and fixture checks,Country of the customer's location.
+chinook-after2,catalog,additional,Customer.Phone,available,0,d9192f4,Customer.Phone does not guarantee both country and area codes for each number.,"The customer's telephone number, including country and area codes."
+chinook-after2,proposal,additional,Customer.Phone,reviewed,1,e135107,Supported by the binding and fixture checks,Phone number for the customer.
+chinook-after2,catalog,additional,Employee.ReportsTo,absent,0,,No definition,
+chinook-after2,proposal,additional,Employee.ReportsTo,reviewed,1,4d151d7,Supported by the binding and fixture checks,EmployeeId of the employee to whom this employee reports. Some rows in this snapshot have no value here.
+chinook-after2,catalog,primary,Employee.Address,available,0,362571f,The source leaves the purpose of the address open.,The street-level address associated with the employee's place of work or residence.
+chinook-after2,proposal,primary,Employee.Address,reviewed,1,eb7704b,Supported by the binding and fixture checks,Address associated with this employee.
+chinook-after2,catalog,primary,Genre,available,0,6643034,Video categories extend beyond music.,A category or classification of music style used to organize and group musical works.
+chinook-after2,proposal,primary,Genre,reviewed,1,df5bbc8,Supported by the binding and fixture checks,One genre category used to classify track records.
+chinook-after2,catalog,primary,Invoice.BillingCountry,available,1,75bf6b8,Supported by the binding and fixture checks,Country where the customer is located for billing purposes on this invoice.
+chinook-after2,proposal,primary,Invoice.BillingCountry,reviewed,1,aa10e34,Supported by the binding and fixture checks,Country portion of the billing address for this invoice.
+chinook-after2,catalog,additional,Invoice.Total,available,0,576033f,Matching totals do not establish a rule for summing line amounts on an invoice.,Sum of all line-item amounts representing the total monetary value due on the bill.
+chinook-after2,proposal,additional,Invoice.Total,reviewed,1,c7fa1e4,Supported by the binding and fixture checks,Monetary amount recorded for the local invoice. The available data does not establish how this value is calculated.
+chinook-after2,catalog,additional,InvoiceLine.UnitPrice,available,1,73fa47b,Supported by the binding and fixture checks,The monetary cost charged for each individual unit of the product or service on this invoice line item.
+chinook-after2,proposal,additional,InvoiceLine.UnitPrice,reviewed,1,c85de5a,Supported by the binding and fixture checks,Unit price recorded on this invoice line for the associated track. Values agree with Track.UnitPrice on the linked rows in this snapshot.
+chinook-after2,catalog,additional,InvoiceLine.Quantity,available,1,eac309f,Supported by the binding and fixture checks,The count of individual units of the product or service purchased on this invoice line item.
+chinook-after2,proposal,additional,InvoiceLine.Quantity,reviewed,1,239713a,Supported by the binding and fixture checks,Quantity of the track purchased on this invoice line.
+chinook-after2,catalog,additional,Playlist,available,1,18acbea,Supported by the binding and fixture checks,"A curated list or collection of media items, identified by a unique ID and labeled with a display name."
+chinook-after2,proposal,additional,Playlist,reviewed,1,32db43b,Supported by the binding and fixture checks,"One playlist with a possibly empty set of associated track records. In this snapshot, some records link to multiple Track records through PlaylistTrack. Some records have no matches through this link."
+chinook-after2,catalog,additional,Playlist.PlaylistId,available,1,7e857e1,Supported by the binding and fixture checks,"Unique numeric identifier for each playlist, used to link the playlist to its associated tracks."
+chinook-after2,proposal,additional,Playlist.PlaylistId,reviewed,1,f3a7f18,Supported by the binding and fixture checks,Unique integer identifier of this playlist record.
+chinook-after2,catalog,additional,PlaylistTrack,absent,0,,No definition,
+chinook-after2,proposal,additional,PlaylistTrack,reviewed,1,20a0956,Supported by the binding and fixture checks,Association linking a track to a playlist it belongs to.
+chinook-after2,catalog,primary,Track,available,0,764b89d,Restricting the catalog to musical tracks excludes the 214 video tracks.,"A musical track in the catalog, including its identifying information, creative credits, file attributes, and pricing."
+chinook-after2,proposal,primary,Track,reviewed,1,873bef0,Supported by the binding and fixture checks,"One track listed with its unit price, classified by genre and media type. Some records have no incoming reference from InvoiceLine.TrackId in this snapshot."
+chinook-after2,catalog,additional,Track.GenreId,absent,0,,No definition,
+chinook-after2,proposal,additional,Track.GenreId,reviewed,1,bd68088,Supported by the binding and fixture checks,Genre classification of this track.
+chinook-after2,catalog,additional,Track.Composer,available,0,bb2ee66,The creator field need not identify the performing artist.,"The artist, composer, or band credited with creating the musical track."
+chinook-after2,proposal,additional,Track.Composer,reviewed,1,c1f7024,Supported by the binding and fixture checks,Composer of the track. Some rows in this snapshot have no value here.
+chinook-after2,catalog,primary,Track.Bytes,available,0,7d488fa,Media include 214 videos.,"The storage size of the track's audio file, measured in bytes."
+chinook-after2,proposal,primary,Track.Bytes,reviewed,1,8f73473,Supported by the binding and fixture checks,"Size of the data for this track, in bytes."
+chinook-after2,catalog,additional,Track.UnitPrice,available,0,785570c,The price on a track is the catalog price and does not establish what a buyer paid.,The retail price a customer pays to purchase a single track.
+chinook-after2,proposal,additional,Track.UnitPrice,reviewed,1,0af7aa7,Supported by the binding and fixture checks,Unit price recorded on this track record. Values agree with InvoiceLine.UnitPrice on the linked rows in this snapshot.
+northwind-after2,catalog,additional,Customers.CompanyName,available,0,528427f,The company label has no verified legal registration status.,The official registered name of the business entity associated with the customer account.
+northwind-after2,proposal,additional,Customers.CompanyName,reviewed,1,64b896d,Supported by the binding and fixture checks,Company name recorded for this customer.
+northwind-after2,catalog,primary,Customers.Region,available,0,3787894,Six populated regional values are longer names. The regional field need not be abbreviated.,"A state, province, or regional abbreviation associated with the customer's business location."
+northwind-after2,proposal,primary,Customers.Region,reviewed,1,04780f9,Supported by the binding and fixture checks,"Region, state, or province of the customer's location. Some rows in this snapshot have no value here."
+northwind-after2,catalog,additional,Employees.TitleOfCourtesy,available,1,f4550e6,Supported by the binding and fixture checks,"Stores the honorific prefix used before the employee's name, such as Mr., Ms., Mrs., or Dr."
+northwind-after2,proposal,additional,Employees.TitleOfCourtesy,reviewed,1,da79ff8,Supported by the binding and fixture checks,Honorific prefix used before the employee's name.
+northwind-after2,catalog,additional,Employees.ReportsTo,absent,0,,No definition,
+northwind-after2,proposal,additional,Employees.ReportsTo,reviewed,1,db46d91,Supported by the binding and fixture checks,EmployeeID of the employee to whom this employee reports. Some rows in this snapshot have no value here.
+northwind-after2,catalog,additional,EmployeeTerritories,absent,0,,No definition,
+northwind-after2,proposal,additional,EmployeeTerritories,reviewed,1,bc3ac32,Supported by the binding and fixture checks,One employee-to-territory assignment linking a person to a sales region.
+northwind-after2,catalog,primary,Order Details,available,1,6ab03d3,Supported by the binding and fixture checks,"Captures the individual line-item details of an order, including pricing, quantity, and discount applied to each product within the order."
+northwind-after2,proposal,primary,Order Details,reviewed,1,2e4f58b,Supported by the binding and fixture checks,"One line item within an order, recording a specific product's price, quantity, and discount for that order."
+northwind-after2,catalog,primary,Order Details.UnitPrice,available,1,630fc5c,Supported by the binding and fixture checks,Represents the pre-discount selling price charged for one unit of the product on this order line.
+northwind-after2,proposal,primary,Order Details.UnitPrice,reviewed,1,2f3cd13,Supported by the binding and fixture checks,Unit price recorded on this order detail record for the associated product.
+northwind-after2,catalog,additional,Order Details.Quantity,available,1,b6a85e2,Supported by the binding and fixture checks,Indicates how many units of the product were purchased on this particular order line item.
+northwind-after2,proposal,additional,Order Details.Quantity,reviewed,1,2b54401,Supported by the binding and fixture checks,Number of units of the product ordered on this line.
+northwind-after2,catalog,primary,Order Details.Discount,available,1,2b0b0b9,Supported by the binding and fixture checks,"Expresses the proportional reduction applied to the unit price as a decimal fraction, where 0.1 means 10% off."
+northwind-after2,proposal,primary,Order Details.Discount,reviewed,1,4d53e07,Supported by the binding and fixture checks,"Discount rate on this record, expressed as a fraction in a view calculation."
+northwind-after2,catalog,additional,Orders.RequiredDate,available,1,48e978b,Supported by the binding and fixture checks,"Indicates the date by which the customer expects delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-after2,proposal,additional,Orders.RequiredDate,reviewed,1,b52708e,Supported by the binding and fixture checks,Calendar date on which the order is expected to be needed or fulfilled.
+northwind-after2,catalog,primary,Orders.ShippedDate,available,0,d6ad892,A warehouse origin is not established.,"Captures the date and time the order was dispatched from the warehouse, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-after2,proposal,primary,Orders.ShippedDate,reviewed,1,04fc748,Supported by the binding and fixture checks,Calendar date the order was shipped. Some rows in this snapshot have no value here.
+northwind-after2,catalog,primary,Orders.ShipVia,absent,0,,No definition,
+northwind-after2,proposal,primary,Orders.ShipVia,reviewed,1,d5e128e,Supported by the binding and fixture checks,Shipper selected to deliver this order.
+northwind-after2,catalog,additional,Orders.Freight,available,0,c2ef382,Freight does not identify the paying party.,Represents the shipping cost billed to the customer for delivering the order.
+northwind-after2,proposal,additional,Orders.Freight,reviewed,1,1beedd1,Supported by the binding and fixture checks,Shipping cost charged for the order.
+northwind-after2,catalog,additional,Orders.ShipName,available,1,cf9e474,Supported by the binding and fixture checks,Identifies the customer or company that is receiving the shipment.
+northwind-after2,proposal,additional,Orders.ShipName,reviewed,1,e9fe1e0,Supported by the binding and fixture checks,Name of the recipient at the shipping address.
+northwind-after2,catalog,primary,Orders.ShipAddress,available,1,d27083c,Supported by the binding and fixture checks,Specifies the street-level address where the order is to be delivered.
+northwind-after2,proposal,primary,Orders.ShipAddress,reviewed,1,b1a998f,Supported by the binding and fixture checks,"Shipping address for the order, recorded as a restricted field."
+northwind-after2,catalog,additional,Orders.ShipPostalCode,available,1,b115546,Supported by the binding and fixture checks,Provides the postal or zip code associated with the shipping destination.
+northwind-after2,proposal,additional,Orders.ShipPostalCode,reviewed,1,41df3e7,Supported by the binding and fixture checks,Postal code of the shipping destination.
+northwind-after2,catalog,primary,Products.QuantityPerUnit,available,0,8c89734,"A count or a size alone can describe the package, so requiring both is too narrow.","Describes the packaging configuration, specifying how many units and what size are contained in each selling unit."
+northwind-after2,proposal,primary,Products.QuantityPerUnit,reviewed,1,41612b9,Supported by the binding and fixture checks,Description of the contents of one unit by count or size.
+northwind-after2,catalog,primary,Products.UnitPrice,available,0,c422f4b,"The product price does not establish the actual price charged on an order line, as 658 lines differ.",The selling price charged for a single unit of the product.
+northwind-after2,proposal,primary,Products.UnitPrice,reviewed,1,19178d1,Supported by the binding and fixture checks,Unit price recorded on this product record.
+northwind-after2,catalog,additional,Products.UnitsOnOrder,available,0,5ebec3b,Neither supplier direction nor receipt status follows from units on order.,The number of product units on order from suppliers that have not yet been received into inventory.
+northwind-after2,proposal,additional,Products.UnitsOnOrder,unresolved,0,,No reviewed definition,"Quantity on order for this item, recorded separately from stock on hand. Confirm whether this quantity represents incoming supply or outgoing demand."
+northwind-after2,catalog,additional,Products.ReorderLevel,available,0,489d530,Stock below threshold without an order does not support an automatic trigger.,The minimum stock threshold that triggers a replenishment order when inventory falls to or below this level.
+northwind-after2,proposal,additional,Products.ReorderLevel,reviewed,1,019bedd,Supported by the binding and fixture checks,Reorder level threshold for the product.
+northwind-after2,catalog,additional,Products.Discontinued,available,1,a4d7b0c,Supported by the binding and fixture checks,A binary flag (1 or 0) indicating whether the product is no longer offered (1) or remains active (0) in the catalog.
+northwind-after2,proposal,additional,Products.Discontinued,reviewed,1,1bb09b4,Supported by the binding and fixture checks,Indicator of whether the product is discontinued.
+northwind-after2,catalog,additional,Territories.TerritoryID,available,1,bb97dc4,Supported by the binding and fixture checks,"A unique code identifying each sales territory, used to link territories to assigned employees."
+northwind-after2,proposal,additional,Territories.TerritoryID,reviewed,1,26ad67a,Supported by the binding and fixture checks,Unique identifier for this territory record.
+northwind-after2,catalog,additional,Territories.RegionID,absent,0,,No definition,
+northwind-after2,proposal,additional,Territories.RegionID,reviewed,1,318937f,Supported by the binding and fixture checks,Identifier of the region this territory belongs to.
+chinook-after3,catalog,primary,Album,available,0,41e1f0e,A music-only description excludes video seasons.,A music album in the catalog.
+chinook-after3,proposal,primary,Album,reviewed,1,f6e3c9c,Supported by the binding and fixture checks,One album grouping related track records.
+chinook-after3,catalog,primary,Artist,available,0,7c77aaa,Credits include shows as well as musicians.,A musical artist or band in the catalog.
+chinook-after3,proposal,primary,Artist,reviewed,1,c1122ea,Supported by the binding and fixture checks,An entry in the Artist lookup that Album records can reference. Some records have no incoming reference from Album.ArtistId in this snapshot.
+chinook-after3,catalog,additional,Artist.Name,available,0,6d7252f,Credits include shows as well as musicians.,"The display name of a musical artist or band, such as a solo performer or group, stored as text up to 120 characters."
+chinook-after3,proposal,additional,Artist.Name,reviewed,1,f9c03f4,Supported by the binding and fixture checks,Name of the artist.
+chinook-after3,catalog,additional,Customer.Company,available,1,b661a2c,Supported by the binding and fixture checks,"The name of the organization or company the customer is associated with, up to 80 characters."
+chinook-after3,proposal,additional,Customer.Company,reviewed,1,6f96fe7,Supported by the binding and fixture checks,Company name associated with the customer.
+chinook-after3,catalog,additional,Customer.City,available,1,8983802,Supported by the binding and fixture checks,"The city where the customer is located, stored as a string of up to 40 characters."
+chinook-after3,proposal,additional,Customer.City,reviewed,1,022f069,Supported by the binding and fixture checks,City where the customer is located.
+chinook-after3,catalog,primary,Customer.State,available,0,e4e23c3,Region values include names as well as abbreviations.,"The state, province, or regional abbreviation of the customer's location, up to 40 characters."
+chinook-after3,proposal,primary,Customer.State,reviewed,1,a779364,Supported by the binding and fixture checks,State or regional subdivision of the customer's location. Some rows in this snapshot have no value here.
+chinook-after3,catalog,primary,Customer.Country,available,1,cb28cfb,Supported by the binding and fixture checks,"The country in which the customer is based, stored as a string of up to 40 characters."
+chinook-after3,proposal,primary,Customer.Country,reviewed,1,092d542,Supported by the binding and fixture checks,Country of the customer's location.
+chinook-after3,catalog,additional,Customer.Phone,available,0,d809e4a,Customer.Phone does not guarantee a country code.,"The customer's telephone number including country code, formatted as a string up to 24 characters."
+chinook-after3,proposal,additional,Customer.Phone,reviewed,1,e135107,Supported by the binding and fixture checks,Phone number for the customer.
+chinook-after3,catalog,additional,Employee.ReportsTo,absent,0,,No definition,
+chinook-after3,proposal,additional,Employee.ReportsTo,reviewed,1,b7328d2,Supported by the binding and fixture checks,EmployeeId of the employee's direct supervisor. Some rows in this snapshot have no value here.
+chinook-after3,catalog,primary,Employee.Address,available,0,d1059fe,The source leaves the purpose of the address open.,The street address associated with the employee's place of work or residence.
+chinook-after3,proposal,primary,Employee.Address,reviewed,1,eb7704b,Supported by the binding and fixture checks,Address associated with this employee.
+chinook-after3,catalog,primary,Genre,available,0,0a0df67,Video genre labels include nonmusical categories.,"A category or classification of music used to organize and group musical works by style, such as Rock, Jazz, or Metal."
+chinook-after3,proposal,primary,Genre,reviewed,1,df5bbc8,Supported by the binding and fixture checks,One genre category used to classify track records.
+chinook-after3,catalog,primary,Invoice.BillingCountry,available,0,daff23f,The separate billing address on an invoice does not establish where a customer is located.,Identifies the country where the customer is located for billing purposes on the invoice.
+chinook-after3,proposal,primary,Invoice.BillingCountry,reviewed,1,072c401,Supported by the binding and fixture checks,Country of the billing address on this invoice.
+chinook-after3,catalog,additional,Invoice.Total,available,1,05989cc,Supported by the binding and fixture checks,"Represents the overall monetary amount due on the bill, covering all line-item charges."
+chinook-after3,proposal,additional,Invoice.Total,reviewed,1,164dd1e,Supported by the binding and fixture checks,Total amount recorded for the invoice. The available data does not establish how this value is calculated.
+chinook-after3,catalog,additional,InvoiceLine.UnitPrice,available,1,1b9994d,Supported by the binding and fixture checks,"Represents the monetary charge applied per single unit of the item on the invoice line, expressed as a decimal value."
+chinook-after3,proposal,additional,InvoiceLine.UnitPrice,reviewed,1,c85de5a,Supported by the binding and fixture checks,Unit price recorded on this invoice line for the associated track. Values agree with Track.UnitPrice on the linked rows in this snapshot.
+chinook-after3,catalog,additional,InvoiceLine.Quantity,available,1,b3bb213,Supported by the binding and fixture checks,Indicates the number of units of the item purchased on the invoice line.
+chinook-after3,proposal,additional,InvoiceLine.Quantity,reviewed,1,239713a,Supported by the binding and fixture checks,Quantity of the track purchased on this invoice line.
+chinook-after3,catalog,additional,Playlist,available,1,048b9fe,Supported by the binding and fixture checks,A curated collection of media items organized under a named title.
+chinook-after3,proposal,additional,Playlist,reviewed,1,32db43b,Supported by the binding and fixture checks,"One playlist with a possibly empty set of associated track records. In this snapshot, some records link to multiple Track records through PlaylistTrack. Some records have no matches through this link."
+chinook-after3,catalog,additional,Playlist.PlaylistId,available,1,b7deb68,Supported by the binding and fixture checks,Uniquely identifies each curated media collection and serves as the key linking tracks to their respective playlist.
+chinook-after3,proposal,additional,Playlist.PlaylistId,reviewed,1,f3a7f18,Supported by the binding and fixture checks,Unique integer identifier of this playlist record.
+chinook-after3,catalog,additional,PlaylistTrack,absent,0,,No definition,
+chinook-after3,proposal,additional,PlaylistTrack,reviewed,1,9010bc4,Supported by the binding and fixture checks,"Association linking a track to a playlist, recording that the track appears in that playlist."
+chinook-after3,catalog,primary,Track,available,0,75f71a1,The 214 video tracks fall outside a music-only description.,"A musical track in the catalog, including its identifying information, creative credits, technical attributes, and pricing."
+chinook-after3,proposal,primary,Track,reviewed,1,873bef0,Supported by the binding and fixture checks,"One track listed with its unit price, classified by genre and media type. Some records have no incoming reference from InvoiceLine.TrackId in this snapshot."
+chinook-after3,catalog,additional,Track.GenreId,absent,0,,No definition,
+chinook-after3,proposal,additional,Track.GenreId,reviewed,1,bd68088,Supported by the binding and fixture checks,Genre classification of this track.
+chinook-after3,catalog,additional,Track.Composer,available,0,bb2ee66,The creator field need not identify the performing artist.,"The artist, composer, or band credited with creating the musical track."
+chinook-after3,proposal,additional,Track.Composer,reviewed,1,c1f7024,Supported by the binding and fixture checks,Composer of the track. Some rows in this snapshot have no value here.
+chinook-after3,catalog,primary,Track.Bytes,available,0,8387663,Audio-only wording excludes the 214 video tracks with recorded file sizes.,File size of the track's digital audio data measured in bytes.
+chinook-after3,proposal,primary,Track.Bytes,reviewed,1,8f73473,Supported by the binding and fixture checks,"Size of the data for this track, in bytes."
+chinook-after3,catalog,additional,Track.UnitPrice,available,1,9b00f66,Supported by the binding and fixture checks,"Retail purchase price for an individual track, typically a standard amount such as 0.99."
+chinook-after3,proposal,additional,Track.UnitPrice,reviewed,1,0af7aa7,Supported by the binding and fixture checks,Unit price recorded on this track record. Values agree with InvoiceLine.UnitPrice on the linked rows in this snapshot.
+northwind-after3,catalog,additional,Customers.CompanyName,available,0,1fcf4cc,The recorded company label does not establish a registered legal name.,Official registered name of the business entity representing the customer.
+northwind-after3,proposal,additional,Customers.CompanyName,reviewed,1,64b896d,Supported by the binding and fixture checks,Company name recorded for this customer.
+northwind-after3,catalog,primary,Customers.Region,available,0,6c0d2b1,Six populated regional values are longer names. The regional field need not be abbreviated.,"State, province, or regional abbreviation associated with the customer's business location."
+northwind-after3,proposal,primary,Customers.Region,reviewed,1,20058bb,Supported by the binding and fixture checks,"State, province, or region where the customer is located. Some rows in this snapshot have no value here."
+northwind-after3,catalog,additional,Employees.TitleOfCourtesy,available,1,8bfc078,Supported by the binding and fixture checks,"Stores the honorific prefix such as Mr., Ms., Mrs., or Dr. used before the employee's name in formal communications."
+northwind-after3,proposal,additional,Employees.TitleOfCourtesy,reviewed,1,77daa4a,Supported by the binding and fixture checks,Honorific or courtesy title of the employee.
+northwind-after3,catalog,additional,Employees.ReportsTo,absent,0,,No definition,
+northwind-after3,proposal,additional,Employees.ReportsTo,reviewed,1,db46d91,Supported by the binding and fixture checks,EmployeeID of the employee to whom this employee reports. Some rows in this snapshot have no value here.
+northwind-after3,catalog,additional,EmployeeTerritories,absent,0,,No definition,
+northwind-after3,proposal,additional,EmployeeTerritories,reviewed,1,7f90c8e,Supported by the binding and fixture checks,Assignment linking an employee to a territory they are responsible for.
+northwind-after3,catalog,primary,Order Details,available,1,4adbf07,Supported by the binding and fixture checks,"Represents a single line item within an order, capturing the pricing, quantity, and discount details for a product in that order."
+northwind-after3,proposal,primary,Order Details,reviewed,1,50609c5,Supported by the binding and fixture checks,One order detail line recording a specific product within a specific order.
+northwind-after3,catalog,primary,Order Details.UnitPrice,available,1,6bee3ea,Supported by the binding and fixture checks,The pre-discount selling price charged per individual unit of the product on this order line.
+northwind-after3,proposal,primary,Order Details.UnitPrice,reviewed,1,2f3cd13,Supported by the binding and fixture checks,Unit price recorded on this order detail record for the associated product.
+northwind-after3,catalog,additional,Order Details.Quantity,available,1,bc86205,Supported by the binding and fixture checks,The total number of product units purchased within this particular order line item.
+northwind-after3,proposal,additional,Order Details.Quantity,reviewed,1,4db14bc,Supported by the binding and fixture checks,Number of units of the product on this order detail line.
+northwind-after3,catalog,primary,Order Details.Discount,available,1,9c26f05,Supported by the binding and fixture checks,"The proportional discount rate, expressed as a decimal fraction, applied to the unit price for this order line."
+northwind-after3,proposal,primary,Order Details.Discount,reviewed,1,4d53e07,Supported by the binding and fixture checks,"Discount rate on this record, expressed as a fraction in a view calculation."
+northwind-after3,catalog,additional,Orders.RequiredDate,available,1,1e8149a,Supported by the binding and fixture checks,"Timestamp indicating the date by which the customer expects delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-after3,proposal,additional,Orders.RequiredDate,reviewed,1,a6ad1f3,Supported by the binding and fixture checks,Calendar date by which the order is expected to be fulfilled.
+northwind-after3,catalog,primary,Orders.ShippedDate,available,1,9bf7769,Supported by the binding and fixture checks,"Timestamp recording when the order was actually dispatched for delivery, formatted as YYYY-MM-DD HH:MM:SS.fff."
+northwind-after3,proposal,primary,Orders.ShippedDate,reviewed,1,04fc748,Supported by the binding and fixture checks,Calendar date the order was shipped. Some rows in this snapshot have no value here.
+northwind-after3,catalog,primary,Orders.ShipVia,absent,0,,No definition,
+northwind-after3,proposal,primary,Orders.ShipVia,reviewed,1,95f438d,Supported by the binding and fixture checks,Shipper responsible for delivering this order.
+northwind-after3,catalog,additional,Orders.Freight,available,0,a821559,Freight does not identify the paying party.,Monetary shipping cost charged to the customer for delivering the order.
+northwind-after3,proposal,additional,Orders.Freight,reviewed,1,1beedd1,Supported by the binding and fixture checks,Shipping cost charged for the order.
+northwind-after3,catalog,additional,Orders.ShipName,available,1,1363013,Supported by the binding and fixture checks,Name of the customer or company receiving the shipment at the delivery destination.
+northwind-after3,proposal,additional,Orders.ShipName,reviewed,1,4f8a821,Supported by the binding and fixture checks,Name of the recipient at the shipping destination.
+northwind-after3,catalog,primary,Orders.ShipAddress,available,0,a5a798c,Nine shipping destinations are post office boxes.,Street-level address where the ordered goods are to be delivered.
+northwind-after3,proposal,primary,Orders.ShipAddress,reviewed,1,3695a6d,Supported by the binding and fixture checks,Address of the shipping destination.
+northwind-after3,catalog,additional,Orders.ShipPostalCode,available,1,bc94246,Supported by the binding and fixture checks,Postal or zip code associated with the delivery destination for the shipment.
+northwind-after3,proposal,additional,Orders.ShipPostalCode,reviewed,1,41df3e7,Supported by the binding and fixture checks,Postal code of the shipping destination.
+northwind-after3,catalog,primary,Products.QuantityPerUnit,available,0,4c0edc1,"A package can be described by count or size alone, so requiring both is too narrow.","Describes the number and size of individual units contained in each selling package, expressed as a text string."
+northwind-after3,proposal,primary,Products.QuantityPerUnit,reviewed,1,41612b9,Supported by the binding and fixture checks,Description of the contents of one unit by count or size.
+northwind-after3,catalog,primary,Products.UnitPrice,available,0,237b9ed,The product price differs from 658 order lines and cannot be assumed to be the charge.,The monetary price charged for a single unit of the product when sold to customers.
+northwind-after3,proposal,primary,Products.UnitPrice,reviewed,1,b5b626b,Supported by the binding and fixture checks,Unit price recorded for this product.
+northwind-after3,catalog,additional,Products.UnitsOnOrder,available,0,49abf96,UnitsOnOrder does not establish supplier direction or receipt status.,The count of product units already ordered from suppliers but not yet received into inventory.
+northwind-after3,proposal,additional,Products.UnitsOnOrder,unresolved,0,,No reviewed definition,"Quantity on order for this item, recorded separately from stock on hand. Confirm whether this quantity represents incoming supply or outgoing demand."
+northwind-after3,catalog,additional,Products.ReorderLevel,available,0,380166c,The threshold need not trigger a replenishment order. Products exist below the level with none on order.,The minimum inventory quantity that triggers a replenishment order to restock the product.
+northwind-after3,proposal,additional,Products.ReorderLevel,reviewed,1,b127cfe,Supported by the binding and fixture checks,Reorder threshold level for the product.
+northwind-after3,catalog,additional,Products.Discontinued,available,1,9365350,Supported by the binding and fixture checks,A flag where 1 indicates the product is no longer actively offered and 0 indicates it remains in the active catalog.
+northwind-after3,proposal,additional,Products.Discontinued,reviewed,1,dbd4d37,Supported by the binding and fixture checks,Flag indicating whether the product is discontinued.
+northwind-after3,catalog,additional,Territories.TerritoryID,available,1,c1a1027,Supported by the binding and fixture checks,"Unique code identifying each sales territory, referenced by employee assignments to link staff members to their designated geographic regions."
+northwind-after3,proposal,additional,Territories.TerritoryID,reviewed,1,26ad67a,Supported by the binding and fixture checks,Unique identifier for this territory record.
+northwind-after3,catalog,additional,Territories.RegionID,absent,0,,No definition,
+northwind-after3,proposal,additional,Territories.RegionID,reviewed,1,318937f,Supported by the binding and fixture checks,Identifier of the region this territory belongs to.
