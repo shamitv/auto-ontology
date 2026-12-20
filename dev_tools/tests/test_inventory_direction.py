@@ -245,3 +245,70 @@ def test_review_budget_and_local_claim_limits(tmp_path: Path) -> None:
         inventory.DESCRIPTION.replace("likely ", ""),
     ):
         assert measures.problem("C11", text, facts)
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_owner_warning_follows_the_review_and_its_projection(
+    tmp_path: Path, accepted: bool
+) -> None:
+    from py_ontology.documentation import concepts
+
+    packet = _collect(tmp_path / "depot.sqlite")
+    facts = packet["evidence"]
+    target = "Supplies.ordered_qty"
+    proposal = dict(
+        target_id=target,
+        stale=False,
+        basis="inferred" if accepted else "unresolved",
+        status="reviewed" if accepted else "unresolved",
+        text=inventory.DESCRIPTION if accepted else inventory.QUESTION,
+        refs=["C11", "C2", "C12", "L0"],
+    )
+    inventory.record_review(facts["C11"], proposal, set())
+    origin = {target} if accepted else set()
+    projected = dict(status="reviewed", _role_source=target)
+    view_field = dict(measure=dict(uncertainty=inventory.QUESTION))
+    inventory.record_review(view_field, projected, origin)
+    expected = inventory.CAUTION if accepted else inventory.QUESTION
+    assert view_field["measure"]["uncertainty"] == expected
+    raw = dict(
+        database_id="supplies",
+        database_name="supplies",
+        fingerprint="snapshot",
+        tables=[
+            dict(
+                id="item",
+                name="Supplies",
+                columns=[
+                    dict(id="Supplies." + n, name=n)
+                    for n in packet["slots"].values()
+                    if n
+                ],
+            ),
+            dict(id="party", name="Vendors", columns=[dict(id="vendor", name="code")]),
+        ],
+        links=[
+            dict(child_id="Supplies.vendor_code", parent_id="vendor", method="declared")
+        ],
+    )
+    batches = [dict(table_id="item", evidence=facts, proposals=[proposal])]
+    (draft,) = concepts.candidates(raw, batches)
+    assert draft["status"] == proposal["status"]
+    assert draft["evidence"]["warnings"][0] == expected
+    assert [p["role"] for p in draft["payload"]["links"]] == ["recorded_in"]
+    if accepted:
+        assert draft["evidence"]["replenishment"]["stock"] == "on_hand_qty"
+        assert set(draft["dependencies"]) == {
+            "item",
+            target,
+            "party",
+            "vendor",
+            "Supplies.vendor_code",
+            "Supplies.on_hand_qty",
+            "Supplies.restock_point",
+        }
+        proposal["refs"].remove("L0")
+        (ungrounded,) = concepts.candidates(raw, batches)
+        assert ungrounded["status"] == "unresolved"
+    else:
+        assert "replenishment" not in draft["evidence"]

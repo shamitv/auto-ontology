@@ -16,7 +16,7 @@ from time import monotonic
 from typing import Any, TYPE_CHECKING
 
 from auto_ontology.dal import concepts, documentation as docs
-from py_ontology.documentation import roles
+from py_ontology.documentation import inventory, roles
 from py_ontology.documentation.provider import Scope
 
 if TYPE_CHECKING:
@@ -219,6 +219,33 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
             )
         if measure.get("uncertainty"):
             warnings.append(measure["uncertainty"])
+        pattern = anchor.get("replenishment")
+        if pattern and verified:
+            # The supporting fields are dependencies of the interpretation.
+            # An order balance itself is neither a supplier key nor a formula.
+            via = pattern["via"]
+            edge = facts[via]
+            binding = (table.label, edge["reference"], edge["parent"], edge["target"])
+            if (
+                binding not in scope.declared
+                or edge["child"] != table.label
+                or not {via, pattern["stock"], pattern["threshold"]} <= citations
+                or proposal["text"] != inventory.DESCRIPTION
+            ):
+                verified = False
+            else:
+                parent = next(
+                    t for t in scope.relations.values() if t.label == edge["parent"]
+                )
+                linked.update(
+                    (
+                        table.columns[edge["reference"]],
+                        parent.id,
+                        parent.columns[edge["target"]],
+                    )
+                )
+                for key in ("stock", "threshold"):
+                    linked.add(table.columns[facts[pattern[key]]["field"]])
         if (
             verified
             and assignment
@@ -253,6 +280,13 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
         )
         if assignment and len(paths) == 2 and verified and not warnings:
             evidence["assignment"] = assignment
+        if pattern and verified:
+            evidence["replenishment"] = dict(
+                pattern,
+                stock=facts[pattern["stock"]]["field"],
+                threshold=facts[pattern["threshold"]]["field"],
+                via=facts[pattern["via"]]["reference"],
+            )
         result.append(
             dict(
                 anchor=target,

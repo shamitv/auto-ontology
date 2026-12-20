@@ -242,7 +242,16 @@ def annotate(tables: dict[str, Table], relation: Relation, scope: Scope) -> None
     ):
         return
     if pattern := _pattern(table, slots):
-        measure["uncertainty"] = CAUTION
         target["replenishment"] = dict(
             stock=slots["on hand"], threshold=slots["threshold"], via=via, **pattern
         )
+
+
+def record_review(field: Record, proposal: Record, origins: set[str]) -> None:
+    """A declined or missing review must retain the neutral direction question."""
+    if proposal["status"] == "reviewed" and (
+        field.get("replenishment") or proposal.get("_role_source") in origins
+    ):
+        proposal["issue"] = CAUTION
+        if "measure" in field:
+            field["measure"]["uncertainty"] = CAUTION

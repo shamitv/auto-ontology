@@ -14,7 +14,14 @@ from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.dal import documentation as dal
 from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.cancellation import is_cancelled
-from py_ontology.documentation import evidence, measures, provider, review, view_review
+from py_ontology.documentation import (
+    evidence,
+    inventory,
+    measures,
+    provider,
+    review,
+    view_review,
+)
 from py_ontology.documentation.policy import Policy
 from py_ontology.documentation.concepts import generate as generate_concepts
 
@@ -113,6 +120,7 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     gaps = False
     unresolved = False
     roles = None
+    inventory_origins: set[str] = set()
     for table in sorted(
         scope["tables"], key=lambda t: "view" in packets[t["id"]]["evidence"]["T"]
     ):
@@ -137,6 +145,12 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
                 if not live or live["id"] != run["id"] or live["status"] != "running":
                     raise dal.Conflict("The documentation run changed.")
                 roles = view_review.source_roles(catalog, current["tables"])
+                inventory_origins = roles.keys() & {
+                    catalog.relations[batch["table_id"]].columns[field["field"]]
+                    for batch in current["tables"]
+                    for field in batch["evidence"].values()
+                    if field.get("replenishment")
+                }
             data["source_roles"] = view_review.projection_roles(data["evidence"], roles)
         drafts = review.describe(author, data)
         usage = dict(author.usage - before)
@@ -144,6 +158,7 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
         scan_ms = 0
         proposals = []
         for slot, item in drafts.items():
+            inventory.record_review(packet["evidence"][slot], item, inventory_origins)
             proposals.append(dict(item, target_id=ids[packet["slots"][slot]]))
             if item["status"] == "unresolved":
                 usage["unresolved"] = usage.get("unresolved", 0) + 1
