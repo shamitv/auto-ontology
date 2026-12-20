@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import re
 
-from ._snapshot import Record, Table
+from . import roles
+from ._snapshot import Record, Table, field_label
 from .provider import Relation, Scope
 
 SUBDIVISION = "geographic subdivision"
@@ -48,15 +49,11 @@ _RECIPIENT_NAME = re.compile(
 )
 
 
-def _label(name: str) -> str:
-    return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", " ").lower()
-
-
 def _destination(prefix: str, relation: Relation) -> bool:
     """A name may identify a record, vessel or site instead of an addressee."""
     if prefix not in _DELIVERY:
         return False
-    record = _label(relation.name)
+    record = field_label(relation.name)
     if (
         record in {prefix, prefix + "s"}
         or (prefix == "delivery" and record == "deliveries")
@@ -66,7 +63,7 @@ def _destination(prefix: str, relation: Relation) -> bool:
     ):
         return False
     for field in relation.columns:
-        label = _label(field)
+        label = field_label(field)
         component = label.removeprefix(prefix + " ")
         if re.fullmatch(r"(?:recipient|addressee|consignee)(?: name)?", component):
             return False
@@ -131,7 +128,8 @@ def _annotate_group(
         if not matches:
             return
         companions.append(matches[0])
-    _postal_context(prefix, names, profiles, keys)
+    if prefix != "ship" or _destination(prefix, relation):
+        _postal_context(prefix, names, profiles, keys)
     roles = {SUBDIVISION: _SUBDIVISIONS}
     if "name" in names.values() and _destination(prefix, relation):
         roles[RECIPIENT] = {"name"}
@@ -174,7 +172,7 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
         # operational territory. Require the same qualifier throughout.
         groups: dict[str, dict[str, str]] = {}
         for name in relation.columns:
-            label = _label(name)
+            label = field_label(name)
             if not re.fullmatch(r"[a-z]+(?: [a-z]+){0,4}", label):
                 continue
             prefix, _, component = label.rpartition(" ")
@@ -208,7 +206,7 @@ def guidance(slot: str, facts: Record) -> Record | None:
     if slot.startswith("C") and facts[slot].get("address_role"):
         if facts[slot]["address_role"]["role"] == RECIPIENT:
             return dict(text="Name of the recipient at the delivery address.", refs=[])
-        prefix, _, _ = _label(facts[slot]["field"]).rpartition(" ")
+        prefix, _, _ = field_label(facts[slot]["field"]).rpartition(" ")
         return dict(
             text=f"Geographic subdivision of the {prefix or 'recorded'} address.",
             refs=[],
@@ -226,36 +224,29 @@ def postal_alternative(field: Record) -> Record | None:
     return dict(text=f"Postal code for the {label} address.", refs=[])
 
 
-def _postal_problem(prose: str, qualifier: str) -> str:
-    words = set(prose.split())
-    if not re.search(r"\b(?:(?:postal|post|zip) code|postcode|zipcode)\b", prose) or (
-        words & {"unknown", "uncertain", "unclear", "unresolved", "possibly", "perhaps"}
-    ):
-        return "Explain the postal role supported by the address labels"
-    # Distinguish the address type even when several postal codes share a row.
+_POSTAL_WORDS = frozenset(
+    "a an the this of associated with on at in for its s as inferred related to "
+    "postal code post postcode location address destination record recorded stored "
+    "provided supplied designated used".split()
+)
+
+
+def _postal_problem(prose: str, profile: Record, table: str) -> str:
+    # Keep the definition to the local record and the supported address role.
+    # An extra claim about origin, uncertainty or format needs other evidence.
+    qualifier = profile["postal_context"]["qualifier"]
     accepted = _SHIPPING if qualifier in _SHIPPING else {qualifier}
-    mentioned = {
-        label
-        for label in _POSTAL_QUALIFIERS
-        if re.search(rf"\b{re.escape(label)}\b", prose)
-    }
-    if not mentioned.intersection(accepted) or mentioned - accepted:
+    if not any(re.search(rf"\b{re.escape(label)}\b", prose) for label in accepted):
         return "Preserve the postal field's address qualifier"
-    if words & {
-        "format",
-        "numeric",
-        "alphanumeric",
-        "digits",
-        "digit",
-        "characters",
-        "length",
-        "matches",
-        "equals",
-        "same",
-        "identical",
-        "copied",
-    }:
-        return "Restricted values cannot establish postal format or equality"
+    if not re.search(r"\b(?:(?:postal|post|zip) code|postcode|zipcode)\b", prose):
+        return "Explain the postal role supported by the address labels"
+    allowed = _POSTAL_WORDS.union(
+        roles._record(table).split(), *[q.split() for q in accepted]
+    )
+    if re.search(r"\bzip ?code\b", field_label(profile["field"])):
+        allowed = allowed.union({"zip", "zipcode"})
+    if set(prose.split()) - allowed:
+        return "Keep only the postal role. Values, source and format are unverified"
     return ""
 
 
@@ -265,14 +256,14 @@ def problem(slot: str, text: str, facts: Record) -> str:
     if not (profile.get("address_role") or profile.get("postal_context")):
         return ""
     prose = " ".join(re.findall(r"[a-z]+", text.casefold()))
-    if context := profile.get("postal_context"):
-        return _postal_problem(prose, context["qualifier"])
+    if profile.get("postal_context"):
+        return _postal_problem(prose, profile, facts["T"]["table"])
     words = set(prose.split())
     if profile["address_role"]["role"] == RECIPIENT:
         if not _RECIPIENT_NAME.fullmatch(prose):
             return "Identify the delivery recipient by role without assuming identity or receipt"
         return ""
-    prefix, _, label = _label(profile["field"]).rpartition(" ")
+    prefix, _, label = field_label(profile["field"]).rpartition(" ")
     # Preserve the address qualifier even when its siblings are in another
     # batch. Allow the last verb to be spelled out (e.g. bill -> billing).
     if prefix and not re.search(

@@ -240,3 +240,55 @@ def test_verification_budget_exhaustion_preserves_neighbors(
     result = review.describe(author, _packet())
     assert author.usage["budget_gaps"] == 1
     assert result["C0"]["status"] == "withheld" and result["C1"]["status"] == "reviewed"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The mailing postal code is not known.",
+        "Possibly a mailing postal code.",
+        "Restricted field whose basic role is unclear.",
+        "Postal code for the office address.",
+        "Postal code used for mailing and delivery.",
+        "Postal code for the address.",
+        "Five-digit mailing postal code.",
+        "ZIP code for the mailing address.",
+        "Mailing postal code taken from the sender's address.",
+    ],
+)
+def test_postal_claims_need_the_right_qualifier_and_no_assumptions(text: str) -> None:
+    facts = _packet()["evidence"]
+    assert addresses.problem("C0", text, facts)
+
+
+def test_alias_detection_does_not_hide_unrelated_fields(tmp_path: Path) -> None:
+    path = tmp_path / "depot.sqlite"
+    fields = ["compost_code", "gzip_codec", "unzip_code", "post_codec", "OfficeZIPCode"]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript("""
+            CREATE TABLE Parcels(compost_code, gzip_codec, unzip_code, post_codec, OfficeZIPCode);
+            INSERT INTO Parcels VALUES ('a','b','c','d','private postal value');
+        """)
+    with closing(SQLiteDatabase(str(path), read_only=True)) as db:
+        facts = evidence.for_scope(
+            provider.SQLiteProvider(db), _scope(fields), include_examples=True
+        )["p"]["evidence"]
+    assert all(facts[f"C{i}"]["coverage"] == "full" for i in range(4))
+    assert facts["C4"]["withheld"] == "restricted field"
+    assert "private postal value" not in str(facts)
+
+
+def test_vessel_address_does_not_imply_delivery() -> None:
+    fields = [
+        "ship_postal_code",
+        "ship_address",
+        "ship_city",
+        "ship_country",
+        "hull_number",
+    ]
+    slots = {f"C{i}": name for i, name in enumerate(fields)}
+    facts = {k: dict(field=name, coverage="skipped") for k, name in slots.items()}
+    facts["T"] = dict(table="Parcels", coverage="full")
+    facts["C0"]["withheld"] = "restricted field"
+    addresses.annotate({"p": Table(dict(slots=slots, evidence=facts))}, _scope(fields))
+    assert "postal_context" not in facts["C0"]

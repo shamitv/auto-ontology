@@ -41,9 +41,21 @@ QUERY_SECONDS = 3
 # An extra exclusion for examples, never a substitute for the caller's access
 # and PII projection. The opt-in is specifically for public source data.
 _RESTRICTED = re.compile(
-    r"email|phone|fax|address|postal|(?:post|zip)[ _-]?code|first.?name|last.?name|birth|secret|token|password|contact|company|credential|api.?key",
+    r"email|phone|fax|address|postal|first.?name|last.?name|birth|secret|token|password|contact|company|credential|api.?key",
     re.I,
 )
+
+
+def field_label(name: str) -> str:
+    """Normalize camel case and underscores for whole-component address checks."""
+    return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", " ").lower()
+
+
+def _restricted(name: str) -> bool:
+    return bool(
+        _RESTRICTED.search(name)
+        or re.search(r"\b(?:post|zip)[ -]?code\b", field_label(name))
+    )
 
 
 @dataclass
@@ -207,7 +219,7 @@ def _scan(
         if pk:
             table.keys.add(col)
             table.facts[key]["primary_key"] = True
-        if _RESTRICTED.search(col):
+        if _restricted(col):
             table.facts[key]["withheld"] = "restricted field"
             continue
         if any(w in kind.upper() for w in ("BLOB", "BINARY", "UUID")):
@@ -218,7 +230,7 @@ def _scan(
             # A field can hide a restricted input behind a harmless alias.
             # Only aggregate diagnostics leave the source for such expressions.
             lineage = table.facts[key]["lineage"]
-            if any(_RESTRICTED.search(r["column"]) for r in lineage["origins"]):
+            if any(_restricted(r["column"]) for r in lineage["origins"]):
                 table.facts[key]["withheld"] = "restricted input"
                 if lineage.get("addition"):
                     fields[key] = col
