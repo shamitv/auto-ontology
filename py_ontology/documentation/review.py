@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-12"
+PROMPT_VERSION = "dictionary-13"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -625,11 +625,14 @@ def describe(author: Author, packet: Row) -> dict[str, Row]:
     for key, item in output.items():
         uncertainty = facts[key].get("measure", {}).get("uncertainty")
         if uncertainty:
+            # The owner decides direction. Keep independently supported
+            # context visible even when model wording implied a policy.
+            context, refs = measures.pending_quantity(key, facts)
             item.update(
                 status="unresolved",
                 basis="unresolved",
                 issue=uncertainty,
-                text=uncertainty,
-                refs=[key],
+                text=f"{context} {uncertainty}".strip(),
+                refs=[key, *refs],
             )
     return output

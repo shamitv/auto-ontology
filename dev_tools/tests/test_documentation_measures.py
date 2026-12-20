@@ -148,3 +148,42 @@ def test_a_reviewer_cannot_remove_the_verified_scale(
     assert len(requests) == 3
     assert all(q["evidence"]["C2"]["measure"]["unit"] == "fraction" for q in requests)
     assert author.usage["blocked_revisions"] == 2
+
+
+@pytest.mark.parametrize("stock", ["on_hand_qty", "QtyInStock", "reserved_qty", None])
+def test_distinguish_stored_quantities_without_guessing_direction(
+    stock: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clarification = "Confirm whether this represents supply or demand."
+    facts = {
+        "T": {"table": "Parts"},
+        "C0": dict(
+            field="ordered_qty",
+            coverage="full",
+            nonnegative=True,
+            measure={"role": "quantity", "uncertainty": clarification},
+        ),
+        "C1": dict(
+            field=stock or "on_hand_qty",
+            coverage="full",
+            withheld=not stock,
+            measure={"role": "quantity"},
+        ),
+    }
+
+    # Keep the two bindings separate even across model batch boundaries.
+    def batch(*args: object) -> dict:
+        return {"C0": dict(text="Quantity promised to buyers.", status="reviewed")}
+
+    monkeypatch.setattr(review, "_batch", batch)
+    packet = dict(slots={"C0": "ordered_qty"}, evidence=facts)
+    item = review.describe(review.Author(), packet)["C0"]
+    assert item["status"] == item["basis"] == "unresolved"
+    assert item["issue"] == clarification
+    assert "buyers" not in item["text"]
+    if stock in {"on_hand_qty", "QtyInStock"}:
+        assert "separately from stock on hand" in item["text"]
+        assert item["text"].endswith(clarification)
+        assert item["refs"] == ["C0", "C1"]
+    else:
+        assert item["text"] == clarification and item["refs"] == ["C0"]

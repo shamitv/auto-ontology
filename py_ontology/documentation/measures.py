@@ -140,6 +140,43 @@ def _phrase(name: str) -> str:
     return " ".join(rules._tokens(name))
 
 
+def pending_quantity(slot: str, facts: Record) -> tuple[str, list[str]]:
+    """Describe separate stored counts without deciding the direction of a flow."""
+    field = facts[slot]
+    if (
+        field.get("measure", {}).get("role") != "quantity"
+        or field.get("coverage") != "full"
+        or field.get("withheld")
+        or not field.get("nonnegative")
+    ):
+        return "", []
+    label = _phrase(field["field"])
+    # A field such as a reservation deadline or an order reference cannot
+    # establish an inventory count. Require a matching quantity on the row.
+    quantity = r"(?:units|qty|quantity|count)"
+    state = r"(?:pending|reserved|ordered|on order)"
+    match = re.fullmatch(rf"(?:({state}) {quantity}|{quantity} ({state}))", label)
+    if not match:
+        return "", []
+    for key, other in facts.items():
+        if (
+            key.startswith("C")
+            and other.get("measure", {}).get("role") == "quantity"
+            and other.get("coverage") == "full"
+            and not other.get("withheld")
+            and re.fullmatch(
+                rf"(?:(?:stock|on hand) {quantity}|{quantity} (?:in stock|on hand))",
+                _phrase(other["field"]),
+            )
+        ):
+            qualifier = match[1] or match[2]
+            return (
+                f"Quantity {qualifier} for this item, recorded separately from stock on hand.",
+                [key],
+            )
+    return "", []
+
+
 def guidance(slot: str, facts: Record) -> Record | None:
     field = facts[slot]
     measure = field.get("measure")
