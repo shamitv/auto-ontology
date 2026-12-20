@@ -113,6 +113,7 @@ class SQLiteProvider:
             self.connector,
             {name: list(t.columns) for name, t in by_name.items()},
             examples=examples,
+            relations=scope.relations,
         )
         return {t.id: observed[t.name] for t in by_name.values()}
 

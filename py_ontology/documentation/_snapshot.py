@@ -12,7 +12,10 @@ from math import isfinite
 import re
 import sqlite3
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .provider import Relation
 
 from auto_ontology.connectors.sqlite import SQLiteDatabase, _quote
 from auto_ontology.dal.session import is_local
@@ -139,9 +142,13 @@ def _scan(
     examples: bool,
     dates: bool,
 ) -> int:
+    view = table.facts["T"].get("view")
+    if view and view["status"] != "resolved":
+        table.omit("unverified view")
+        return 0
     if not conn.execute(
-        "SELECT 1 FROM pragma_table_list WHERE schema='main' AND name=? AND type='table'",
-        (name,),
+        "SELECT 1 FROM pragma_table_list WHERE schema='main' AND name=? AND type=?",
+        (name, "view" if view else "table"),
     ).fetchone():
         table.omit("unsupported table")
         return 0
@@ -169,7 +176,7 @@ def _scan(
         table.omit("composite foreign key requires tuple comparison")
     # Python value equality is binary. Avoid concluding a text key is unique
     # when the database can use a different comparison, e.g. NOCASE.
-    table.has_collation = bool(
+    table.has_collation = bool(view) or bool(
         conn.execute(
             "SELECT instr(upper(sql),'COLLATE') FROM main.sqlite_schema WHERE type='table' AND name=?",
             (name,),
@@ -177,6 +184,7 @@ def _scan(
     )
     fields = {}
     expressions = []
+    diagnostics = set()
     for key, col in table.packet["slots"].items():
         if key == "T":
             continue
@@ -194,8 +202,21 @@ def _scan(
         if any(w in kind.upper() for w in ("BLOB", "BINARY", "UUID")):
             table.omit("unsupported type")
             continue
-        fields[key] = col
         ref = f"src.{_quote(col)}"
+        if view:
+            # A field can hide a restricted input behind a harmless alias.
+            # Only aggregate diagnostics leave the source for such expressions.
+            lineage = table.facts[key]["lineage"]
+            if any(_RESTRICTED.search(r["column"]) for r in lineage["origins"]):
+                table.facts[key]["withheld"] = "restricted input"
+                if lineage.get("addition"):
+                    fields[key] = col
+                    diagnostics.add(key)
+                    expressions.append(
+                        f"CASE WHEN typeof({ref}) IN ('integer','real') AND {ref}=0 THEN 1 ELSE 0 END"
+                    )
+                continue
+        fields[key] = col
         # Bound each cell before it enters Python. Omit the whole field if
         # even one value cannot be retained, never silently truncate keys.
         expressions.append(
@@ -217,6 +238,12 @@ def _scan(
     table.facts["T"].update(population)
     for i, (slot, col) in enumerate(fields.items()):
         values = [row[i] for row in rows]
+        if slot in diagnostics:
+            if len(values) >= MIN_SUPPORT and full and all(values):
+                table.facts[slot]["lineage"]["warnings"].append(
+                    "Numeric addition yields zero on every observed row. Check for unintended conversion of text."
+                )
+            continue
         if any(
             isinstance(v, bytes) or isinstance(v, float) and not isfinite(v)
             for v in values
@@ -224,11 +251,19 @@ def _scan(
             table.omit("unsupported or oversized values")
             continue
         kind = table.facts[slot]["type"]
-        allow = examples and not _is_excluded_sample_type(kind)
+        allow = not view and examples and not _is_excluded_sample_type(kind)
         facts = table.facts[slot]
         facts.update(population)
         if _profile(facts, values, allow, dates):
             table.public.add(col)
+        if view and not facts.get("withheld"):
+            lineage = facts["lineage"]
+            if facts.get("distinct") == 1:
+                lineage["warnings"].append("The observed non-null output is constant.")
+            if facts.get("nulls"):
+                lineage["warnings"].append("Some observed rows have no value.")
+            if facts.get("mixed_storage"):
+                lineage["warnings"].append("Output storage types vary.")
         if table.has_collation and any(isinstance(v, str) for v in values):
             facts.pop("distinct", None)
             facts["comparison"] = "binary observations only"
@@ -237,8 +272,40 @@ def _scan(
     return len(rows) * len(fields)
 
 
+def _views(
+    connector: SQLiteDatabase,
+    relations: dict[str, "Relation"],
+    tables: dict[str, Table],
+) -> None:
+    from . import views
+
+    permitted = {r.name: r for r in relations.values() if r.kind == "view"}
+    definitions = {}
+    for row in connector.get_views().itertuples(index=False):
+        t = permitted.get(row.table_name)
+        if (
+            t is not None
+            and row.table_schema == t.schema
+            and isinstance(row.view_definition, str)
+        ):
+            definitions[t.id] = row.view_definition
+    for ident, result in views.analyze(
+        relations, definitions, connector.dialect
+    ).items():
+        relation = relations[ident]
+        table = tables[relation.name]
+        table.facts["T"]["view"] = result.facts
+        for key, name in table.packet["slots"].items():
+            if key != "T":
+                table.facts[key]["lineage"] = result.field(name)
+
+
 def read(
-    connector: SQLiteDatabase, tables: dict[str, list[str]], *, examples: bool
+    connector: SQLiteDatabase,
+    tables: dict[str, list[str]],
+    *,
+    examples: bool,
+    relations: dict[str, "Relation"] | None = None,
 ) -> dict[str, Table]:
     """Read one closed snapshot. Return full columns for local checks only."""
     if not connector._read_only or connector._conn.in_transaction:
@@ -272,7 +339,11 @@ def read(
     try:
         conn.execute("PRAGMA busy_timeout=100")
         with connector.read_snapshot():
-            for name, table in result.items():
+            if relations and any(t.kind == "view" for t in relations.values()):
+                _views(connector, relations, result)
+            for name, table in sorted(
+                result.items(), key=lambda x: "view" in x[1].facts["T"]
+            ):
                 if is_cancelled():
                     raise InterruptedError("Documentation cancelled")
                 if (
