@@ -13,12 +13,22 @@ from .provider import Relation, Scope
 SUBDIVISION = "geographic subdivision"
 RECIPIENT = "delivery recipient"
 _DELIVERY = {"ship", "ship to", "shipping", "deliver to", "delivery", "mail to"}
+_POSTAL = {"postal code", "postcode", "post code", "zip code", "zipcode"}
+_ADDRESS = {"address", "street address"}
+_POSTAL_QUALIFIERS = _DELIVERY | {
+    "billing",
+    "bill to",
+    "mailing",
+    "home",
+    "office",
+    "business",
+    "work",
+    "return",
+}
 _SUBDIVISIONS = {"region", "state", "province", "county", "district", "prefecture"}
-_COMPANIONS = (
-    {"city", "town", "locality", "municipality"},
-    {"country", "country code"},
-    {"address", "street address", "postal code", "postcode", "zip code"},
-)
+_LOCALITY = {"city", "town", "locality", "municipality"}
+_COUNTRY = {"country", "country code"}
+_COMPANIONS = (_LOCALITY, _COUNTRY, _ADDRESS | _POSTAL)
 _SHORT_FORM = r"(?:codes?|abbreviations?)"
 _FORMAT_ALTERNATIVES = re.compile(
     rf"\b(?:{_SHORT_FORM} or (?:a )?(?:full )?names?|"
@@ -82,6 +92,31 @@ def _profiled_text(fact: Record) -> bool:
     )
 
 
+def _postal_context(
+    prefix: str, names: dict[str, str], profiles: dict[str, Record], keys: set[str]
+) -> None:
+    """Support a qualified postal field with three other scoped identifiers."""
+    if prefix not in _POSTAL_QUALIFIERS:
+        return
+    family = []
+    for labels in (_POSTAL, _ADDRESS, _LOCALITY, _COUNTRY):
+        matches = [field for field, label in names.items() if label in labels]
+        if len(matches) != 1 or matches[0] not in profiles:
+            return
+        family.append(matches[0])
+    field, *companions = family
+    fact = profiles[field]
+    if (
+        field in keys
+        or fact.get("primary_key")
+        or fact.get("measure")
+        or fact.get("withheld") != "restricted field"
+        or fact.get("coverage") != "skipped"
+    ):
+        return
+    fact["postal_context"] = dict(qualifier=prefix, companions=companions)
+
+
 def _annotate_group(
     relation: Relation,
     prefix: str,
@@ -95,6 +130,7 @@ def _annotate_group(
         if not matches:
             return
         companions.append(matches[0])
+    _postal_context(prefix, names, profiles, keys)
     roles = {SUBDIVISION: _SUBDIVISIONS}
     if "name" in names.values() and _destination(prefix, relation):
         roles[RECIPIENT] = {"name"}
@@ -142,7 +178,13 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
                 continue
             prefix, _, component = label.rpartition(" ")
             if label.endswith(
-                ("postal code", "zip code", "country code", "street address")
+                (
+                    "postal code",
+                    "post code",
+                    "zip code",
+                    "country code",
+                    "street address",
+                )
             ):
                 prefix, _, first = prefix.rpartition(" ")
                 component = first + " " + component

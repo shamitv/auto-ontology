@@ -41,7 +41,7 @@ QUERY_SECONDS = 3
 # An extra exclusion for examples, never a substitute for the caller's access
 # and PII projection. The opt-in is specifically for public source data.
 _RESTRICTED = re.compile(
-    r"email|phone|fax|address|postal|first.?name|last.?name|birth|secret|token|password|contact|company|credential|api.?key",
+    r"email|phone|fax|address|postal|(?:post|zip)[ _-]?code|first.?name|last.?name|birth|secret|token|password|contact|company|credential|api.?key",
     re.I,
 )
 
