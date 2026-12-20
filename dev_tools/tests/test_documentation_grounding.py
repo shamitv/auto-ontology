@@ -639,6 +639,18 @@ def test_indirect_groups_do_not_classify_a_lookup_population(tmp_path: Path) -> 
     facts[role["link"]]["view_link"] = True
     assert "lookup_role" not in grounding.context(facts)
     del facts[role["link"]]["view_link"]
+    # A projected subset can also omit a parent. Neither its presence nor
+    # the order of the links changes the one base-table lookup.
+    for missing in (0, 1):
+        extra = dict(
+            facts[role["link"]],
+            view_link=True,
+            child="Recent",
+            parents_without_children=missing,
+        )
+        assert grounding.context({"L99": extra, **facts})["lookup_role"] == role
+        extra["view_link"] = False
+        assert "lookup_role" not in grounding.context({**facts, "L99": extra})
     assert "Station" in role["text"] and "Observation" in role["text"]
     assert "wet" not in str(role) and "dry" not in str(role)
     safe = review.Definition(text=role["text"], basis="inferred", refs=[role["link"]])

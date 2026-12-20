@@ -63,15 +63,18 @@ def _lookup_role(table: str, incoming: list[str], facts: Row) -> Row | None:
     A group can describe a related item without classifying the entity
     reached through that item. State the checked use of the lookup instead.
     """
-    links = [k for k in facts if k.startswith("L")]
-    if len(links) != 1 or links != incoming:
+    links = [
+        k
+        for k, edge in facts.items()
+        if k.startswith("L") and not edge.get("view_link")
+    ]
+    if len(links) != 1 or links[0] not in incoming:
         return None
     key = links[0]
     edge = facts[key]
     child = edge["child"]
     if (
         child == table
-        or edge.get("view_link")
         or edge.get("bridge_peer")
         or not edge.get("matched_child_rows")
         or not _binding(table, child)
