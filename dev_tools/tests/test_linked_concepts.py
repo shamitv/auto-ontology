@@ -171,9 +171,50 @@ def test_link_review_binds_checked_arithmetic_to_stable_slots(
     assert [d["status"] for d in drafts] == ["unresolved", "reviewed"]
     ask.assert_called_once()
     checkpoint.assert_called_once()
+    assert author.usage["concept_rejections"] == 1
+    assert not author.usage["concept_unavailable"]
 
     # A changed operand scale invalidates that checkpoint, even with identical prose.
     facts["C0"]["lineage"]["scales"][0]["unit"] = "percentage points"
     concept_review.verify(author, "run", candidates(raw, [batch]), [batch])
     assert ask.call_count == 2
     assert checkpoint.call_args.args[2] != digest
+
+
+@pytest.mark.parametrize(
+    "failure,counter",
+    [
+        (ValueError("private provider error"), "concept_unavailable"),
+        (review.BudgetExceeded(), "budget_gaps"),
+    ],
+)
+def test_link_review_failures_are_not_negative_votes(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, counter: str
+) -> None:
+    source, report = _source("data", "Observations"), _source("report", "Daily", "view")
+    raw = dict(
+        database_id="id",
+        database_name="example",
+        tables=[source, report],
+        fingerprint="v1",
+        links=[],
+    )
+    batch = _batch(report, "Daily observations.", "unknown")
+    batch["evidence"]["T"]["view"] = dict(
+        status="resolved",
+        sources=[dict(schema="data", table="Observations", table_id="data")],
+    )
+    author = review.Author()
+    ask, checkpoint = Mock(side_effect=failure), Mock()
+    monkeypatch.setattr(author, "ask", ask)
+    monkeypatch.setattr(concept_review.docs, "record_concept_check", checkpoint)
+    drafts = candidates(raw, [batch])
+    concept_review.verify(author, "run", drafts, [batch])
+    assert all(item["status"] == "unresolved" for item in drafts)
+    assert "private provider error" not in json.dumps(drafts)
+    _, _, digest, votes, costs = checkpoint.call_args.args
+    assert votes == [False] and costs == {counter: 1}
+    batch["evidence"]["_concept_checks"] = {digest: votes}
+    concept_review.verify(author, "run", candidates(raw, [batch]), [batch])
+    ask.assert_called_once()
+    assert author.usage == costs

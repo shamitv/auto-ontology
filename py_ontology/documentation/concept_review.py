@@ -126,7 +126,12 @@ def verify(
                     author.usage["budget_gaps"] += len(group)
                     accepted = [False] * len(group)
                 except Exception:
+                    # Distinguish an unusable response from an explicit vote
+                    # without persisting provider messages or model output.
+                    author.usage["concept_unavailable"] += len(group)
                     accepted = [False] * len(group)
+                else:
+                    author.usage["concept_rejections"] += accepted.count(False)
                 docs.record_concept_check(
                     run_id, ident, key, accepted, dict(author.usage - start)
                 )
