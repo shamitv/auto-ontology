@@ -52,7 +52,18 @@ def _collect(
         if change:
             db.executescript(change)
         tables = []
-        for name in ("Vendors", "Supplies"):
+        links = []
+        for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
+            for parent, local, remote in db.execute(
+                'SELECT "table","from","to" FROM pragma_foreign_key_list(?)', (name,)
+            ):
+                links.append(
+                    dict(
+                        child_id=name + "." + local,
+                        parent_id=parent + "." + remote,
+                        method=method,
+                    )
+                )
             fields = db.execute(
                 "SELECT name, pk FROM pragma_table_info(?)", (name,)
             ).fetchall()
@@ -69,13 +80,7 @@ def _collect(
             database_name=path.stem,
             fingerprint="synthetic",
             tables=tables,
-            links=[
-                dict(
-                    child_id="Supplies.vendor_code",
-                    parent_id="Vendors.code",
-                    method=method,
-                )
-            ],
+            links=links,
         )
     )
     with closing(SQLiteDatabase(str(path), read_only=True)) as db:
@@ -122,6 +127,11 @@ def test_replenishment_association_is_scoped_and_keeps_exceptions(
         {"change": "ALTER TABLE Supplies ADD COLUMN reorder_threshold INTEGER"},
         {"change": "ALTER TABLE Supplies ADD COLUMN qty_reserved INTEGER"},
         {"change": "ALTER TABLE Supplies ADD COLUMN stock_uom TEXT"},
+        {"change": "ALTER TABLE Supplies ADD COLUMN buyer_id INTEGER"},
+        {"change": "ALTER TABLE Supplies ADD COLUMN back_order_qty INTEGER"},
+        {
+            "change": "ALTER TABLE Supplies ADD COLUMN second_vendor TEXT REFERENCES Vendors(code); UPDATE Supplies SET second_vendor='x'"
+        },
         {"method": "inferred"},
         {"pending": "pending_units"},
         {"pending": "count_reserved"},
@@ -133,6 +143,41 @@ def test_incomplete_or_competing_signal_never_proves_supply(
 ) -> None:
     packet = _collect(tmp_path / "depot.sqlite", examples=True, **options)
     assert "replenishment" not in packet["evidence"]["C11"]
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_corresponding_transaction_totals_block_direction_even_with_missing_groups(
+    tmp_path: Path, sparse: bool
+) -> None:
+    change = """
+        CREATE TABLE Requests(part INTEGER REFERENCES Supplies(part), qty INTEGER);
+        INSERT INTO Requests SELECT part, ordered_qty FROM Supplies
+    """
+    if sparse:
+        change += " WHERE ordered_qty > 0"
+    facts = _collect(tmp_path / "depot.sqlite", change=change)["evidence"]
+    totals = [
+        r
+        for k, r in facts.items()
+        if k.startswith("R") and r["parent_measure"] == "ordered_qty"
+    ]
+    assert len(totals) == 1
+    assert totals[0]["status"] == ("insufficient" if sparse else "ambiguous")
+    assert "replenishment" not in facts["C11"]
+
+
+def test_truncated_comparison_space_does_not_count_as_negative_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from py_ontology.documentation import rules
+
+    monkeypatch.setattr(rules, "_MAX_WORK", 0)
+    change = """
+        CREATE TABLE Requests(part INTEGER REFERENCES Supplies(part), qty INTEGER);
+        INSERT INTO Requests SELECT part, ordered_qty FROM Supplies;
+    """
+    facts = _collect(tmp_path / "depot.sqlite", change=change)["evidence"]
+    assert "replenishment" not in facts["C11"]
 
 
 @pytest.mark.parametrize(

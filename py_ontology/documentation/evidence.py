@@ -274,8 +274,8 @@ def for_scope(
     measures.annotate(data, scope)
     if source.capabilities.metadata and source.capabilities.profiles:
         addresses.annotate(data, scope)
-        for ident, relation in scope.relations.items():
-            inventory.annotate(data[ident], relation, scope)
+        for relation in scope.relations.values():
+            inventory.annotate(labels, relation, scope)
     return {ident: table.packet for ident, table in data.items()}
 
 

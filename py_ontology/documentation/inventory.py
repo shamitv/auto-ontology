@@ -69,6 +69,9 @@ def _supply_link(table: Table, scope: Scope) -> str | None:
     """Require a single declared supply role on the item, rechecked on every row."""
     root = table.facts["T"]
     links = []
+    # A failed key recheck or an unavailable parent must not turn two
+    # competing relationships into one apparently unambiguous role.
+    remaining = {link for link in scope.links if link[0] == root["table"]}
     for key, edge in table.facts.items():
         if (
             not key.startswith("L")
@@ -76,13 +79,14 @@ def _supply_link(table: Table, scope: Scope) -> str | None:
             or edge["child"] != root["table"]
         ):
             continue
+        binding = (edge["child"], edge["reference"], edge["parent"], edge["target"])
+        remaining.discard(binding)
         reference = roles._noun(edge["reference"]).split()
         party = roles._record(edge["parent"])
         if party in {"buyer", "customer", "client"}:
             return None
         if party not in {"supplier", "vendor", "wholesaler"}:
             continue
-        binding = (edge["child"], edge["reference"], edge["parent"], edge["target"])
         if (
             binding not in scope.declared
             or edge["parent"] == edge["child"]
@@ -97,7 +101,7 @@ def _supply_link(table: Table, scope: Scope) -> str | None:
         ):
             return None
         links.append(key)
-    return links[0] if len(links) == 1 else None
+    return links[0] if not remaining and len(links) == 1 else None
 
 
 def _fields(table: Table, relation: Relation) -> dict[str, str]:
@@ -115,7 +119,20 @@ def _fields(table: Table, relation: Relation) -> dict[str, str]:
         ):
             role = "threshold"
         elif role != "on hand":
-            if role or set(words) & {"backorder", "backordered", "reserved"}:
+            if (
+                role
+                or set(words)
+                & {
+                    "buyer",
+                    "customer",
+                    "client",
+                    "backorder",
+                    "backordered",
+                    "reserved",
+                    "demand",
+                }
+                or "back order" in " ".join(words)
+            ):
                 return {}
             continue
         field = table.facts[slot]
@@ -175,8 +192,28 @@ def _pattern(table: Table, slots: dict[str, str]) -> Record | None:
     return observation
 
 
-def annotate(table: Table, relation: Relation, scope: Scope) -> None:
+def _competing_total(table: Table, field: str) -> bool:
+    """A matching linked total can explain a balance, even on a sparse join."""
+    for key, rule in table.facts.items():
+        if (
+            not key.startswith("R")
+            or rule["parent_table"] != table.facts["T"]["table"]
+            or rule["parent_measure"] != field
+        ):
+            continue
+        if rule["status"] in {"ambiguous", "snapshot_consistent"}:
+            return True
+        # Items with zero balance might have no related rows at all.
+        if any(
+            a["matched"] == a["compared"] >= MIN_SUPPORT for a in rule["alternatives"]
+        ):
+            return True
+    return False
+
+
+def annotate(tables: dict[str, Table], relation: Relation, scope: Scope) -> None:
     """Attach only scoped evidence. Never infer a contract, receipt or ordering rule."""
+    table = tables[relation.label]
     root = table.facts["T"]
     if (
         relation.kind == "view"
@@ -193,12 +230,15 @@ def annotate(table: Table, relation: Relation, scope: Scope) -> None:
         return
     # Do not combine quantities with separate unit or period qualifiers,
     # or reinterpret a measure that fits an observed transactional total.
-    if rules._qualifiers(table, {}, ()) or any(
-        k.startswith("R")
-        and check["parent_table"] == relation.label
-        and check["parent_measure"] == target["field"]
-        and check["status"] in {"ambiguous", "snapshot_consistent"}
-        for k, check in table.facts.items()
+    if rules._qualifiers(table, {}, ()) or _competing_total(table, target["field"]):
+        return
+    children = {
+        child for child, _, parent, _ in scope.links if parent == relation.label
+    }
+    if any(
+        {"comparison budget", "numeric candidate budget"}
+        & set(tables[name].facts["T"].get("omissions", []))
+        for name in children | {relation.label}
     ):
         return
     if pattern := _pattern(table, slots):
