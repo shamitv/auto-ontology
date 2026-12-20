@@ -32,6 +32,13 @@ unsupported units or incompatible aggregation levels. An unknown unit or
 omitted business policy is appropriate where evidence cannot establish it.
 Never supply alternate identifiers, SQL or text."""
 
+ASSIGNMENT = """
+For a checked assignment, interpret related_to at the referencing row's
+grain. The role label comes from the via field. Compare it to the stated
+role, direction and matched child counts. One assigned parent per observed
+child does not require every parent to participate. Reject a different role,
+reversed direction, or a claim about future rows or business policy."""
+
 
 def _path_key(link: Row) -> tuple[str, ...]:
     return tuple(
@@ -64,6 +71,8 @@ def _packet(group: tuple[Row, ...], facts: Row) -> Row:
             role=checked["role"],
             warnings=checked["warnings"],
         )
+        if assignment := checked.get("assignment"):
+            evidence[slot]["assignment"] = assignment
         if view.get("status") != "resolved":
             continue
         field = fields.get(anchor["column"], {})

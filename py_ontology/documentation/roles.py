@@ -156,18 +156,18 @@ def role_links(facts: Row) -> list[str]:
     return [k for k in incoming + outgoing if _named_reference(facts[k])]
 
 
-def _assignment(noun: str, edge: Row) -> str | None:
-    """Offer the named role on a local key, without inferring an action."""
+def assignment_label(edge: Row) -> str | None:
+    """Recover a role from the local key, without inferring an action."""
     name = _noun(edge["reference"])
     label, _, suffix = name.rpartition(" ")
     if suffix not in {"id", "key", "identifier"} or not label:
         return None
     if label.split()[-1] in {"by", "to", "for", "from", "of", "via", "with"}:
         return None
-    parent = _record(edge["parent"])
-    if not parent or parent == noun or label in {noun, parent}:
+    noun, parent = _record(edge["child"]), _record(edge["parent"])
+    if not noun or not parent or parent == noun or label in {noun, parent}:
         return None
-    return f"One {noun} with an assigned {label}."
+    return label
 
 
 def row_alternative(facts: Row, scope: Row) -> Row | None:
@@ -183,8 +183,8 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
         # Only the referencing record assigns a role. A name on an
         # incoming edge does not establish what the target did.
         if len(named) == 1 and facts[named[0]]["child"] == table:
-            if text := _assignment(noun, facts[named[0]]):
-                return dict(text=text, refs=named)
+            if label := assignment_label(facts[named[0]]):
+                return dict(text=f"One {noun} with an assigned {label}.", refs=named)
         return None
     parents = {
         key: _record(edge["parent"])

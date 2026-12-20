@@ -16,6 +16,7 @@ from time import monotonic
 from typing import Any, TYPE_CHECKING
 
 from auto_ontology.dal import concepts, documentation as docs
+from py_ontology.documentation import roles
 from py_ontology.documentation.provider import Scope
 
 if TYPE_CHECKING:
@@ -55,6 +56,35 @@ def _observations(facts: Row, refs: set[str]) -> Row:
         for k in sorted(refs)
         if k in facts
     }
+
+
+def _assignment(facts: Row, proof: str, proposal: Row) -> Row | None:
+    """Bind a named assignment to the exact, cited, rechecked outgoing edge."""
+    edge = facts[proof]
+    if (
+        proof not in proposal.get("refs", [])
+        or roles.role_links(facts) != [proof]
+        or edge["child"] != facts["T"]["table"]
+        or any(
+            edge.get(k) != 0
+            for k in (
+                "null_child_keys",
+                "orphan_rows",
+                "null_parent_keys",
+                "duplicate_parent_keys",
+            )
+        )
+        or not (label := roles.assignment_label(edge))
+    ):
+        return None
+    return dict(
+        via=edge["reference"],
+        role_from_name=label,
+        child_rows=edge["child_rows"],
+        matched_child_rows=edge["matched_child_rows"],
+        null_child_keys=edge["null_child_keys"],
+        unique_parent_key=True,
+    )
 
 
 def candidates(raw: Row, batches: list[Row]) -> list[Row]:
@@ -107,6 +137,7 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
         linked = {table.id, target}
         paths = []
         warnings = []
+        assignment = None
 
         def link(role: str, endpoint: str, via: str | None = None) -> None:
             physical = objects[endpoint]
@@ -146,6 +177,8 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
             )
             if proof:
                 citations.add(proof)
+                if target == table.id and table.kind != "view":
+                    assignment = _assignment(facts, proof, proposal)
             elif edge["method"] != "declared":
                 continue
             linked.add(child)
@@ -198,21 +231,24 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
             unit=measure.get("unit") or "unknown",
             links=paths,
         )
+        evidence = dict(
+            table_id=table.id,
+            target_id=target,
+            basis=proposal.get("basis", "inferred"),
+            role=measure.get("role", ""),
+            operation=lineage.get("operation", ""),
+            references=_observations(facts, citations),
+            warnings=list(dict.fromkeys(warnings)),
+        )
+        if assignment and len(paths) == 2 and verified and not warnings:
+            evidence["assignment"] = assignment
         result.append(
             dict(
                 anchor=target,
                 dependencies=sorted(linked),
                 status="reviewed" if verified else "unresolved",
                 payload=payload,
-                evidence=dict(
-                    table_id=table.id,
-                    target_id=target,
-                    basis=proposal.get("basis", "inferred"),
-                    role=measure.get("role", ""),
-                    operation=lineage.get("operation", ""),
-                    references=_observations(facts, citations),
-                    warnings=list(dict.fromkeys(warnings)),
-                ),
+                evidence=evidence,
             )
         )
     return result

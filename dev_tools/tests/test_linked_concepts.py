@@ -218,3 +218,99 @@ def test_link_review_failures_are_not_negative_votes(
     concept_review.verify(author, "run", candidates(raw, [batch]), [batch])
     ask.assert_called_once()
     assert author.usage == costs
+
+
+def test_assignment_evidence_follows_only_the_cited_outgoing_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    team = _source("teams", "Teams")
+    team["columns"][0]["name"] = "LeadId"
+    staff = _source("staff", "Staff")
+    staff["columns"][0]["name"] = "StaffId"
+    raw = dict(
+        database_id="example",
+        database_name="example",
+        tables=[team, staff],
+        fingerprint="revision",
+        links=[
+            dict(child_id="teams-value", parent_id="staff-value", method="declared")
+        ],
+    )
+    batch = _batch(team, "One team with an assigned lead.", "unknown")
+    batch["proposals"][0]["refs"] = ["T", "L0"]
+    facts = batch["evidence"]
+    facts["T"].update(coverage="full", rows=7)
+    facts["C0"] = dict(field="LeadId")
+    facts["L0"] = dict(
+        child="Teams",
+        reference="LeadId",
+        parent="Staff",
+        target="StaffId",
+        child_rows=7,
+        matched_child_rows=7,
+        null_child_keys=0,
+        null_parent_keys=0,
+        duplicate_parent_keys=0,
+        orphan_rows=0,
+        parents_without_children=3,
+        private="never copy",
+    )
+    facts["L1"] = dict(
+        child="Projects",
+        reference="TeamId",
+        parent="Teams",
+        target="TeamId",
+        child_rows=15,
+        matched_child_rows=15,
+        parent_rows=7,
+        parents_without_children=0,
+    )
+    author = review.Author()
+    model = Mock()
+    model.invoke.return_value = SimpleNamespace(
+        content='{"G0":false,"G1":true}', usage_metadata={}
+    )
+    monkeypatch.setattr(review, "get_llm_client", lambda **kwargs: model)
+    checkpoint = Mock()
+    monkeypatch.setattr(concept_review.docs, "record_concept_check", checkpoint)
+    drafts = candidates(raw, [batch])
+    concept_review.verify(author, "run", drafts, [batch])
+    system, message = model.invoke.call_args.args[0]
+    assert "matched child counts" in system.content
+    assert "never copy" not in message.content
+    sent = json.loads(message.content)["evidence"]
+    assert sent["G0"]["assignment"] == dict(
+        via="LeadId",
+        role_from_name="lead",
+        child_rows=7,
+        matched_child_rows=7,
+        null_child_keys=0,
+        unique_parent_key=True,
+    )
+    assert "assignment" not in sent["G1"]
+    assert drafts[0]["status"] == "unresolved"
+    assert drafts[1]["status"] == "reviewed"
+    _, _, key, votes, _ = checkpoint.call_args.args
+    facts["_concept_checks"] = {key: votes}
+    again = candidates(raw, [batch])
+    concept_review.verify(author, "run", again, [batch])
+    model.invoke.assert_called_once()
+    assert again[0]["status"] == "unresolved"
+
+    for changes in [
+        dict(target="OtherId"),
+        dict(reference="DifferentRoleId"),
+        dict(view_link=True),
+        dict(matched_child_rows=6),
+        dict(null_child_keys=1),
+        dict(orphan_rows=1),
+        dict(duplicate_parent_keys=1),
+    ]:
+        changed = deepcopy(batch)
+        changed["evidence"]["L0"].update(changes)
+        assert "assignment" not in candidates(raw, [changed])[0]["evidence"]
+    batch["proposals"][0]["refs"] = ["T"]
+    fresh = candidates(raw, [batch])
+    assert "assignment" not in fresh[0]["evidence"]
+    concept_review.verify(author, "run", fresh, [batch])
+    assert model.invoke.call_count == 2 and checkpoint.call_args.args[2] != key
