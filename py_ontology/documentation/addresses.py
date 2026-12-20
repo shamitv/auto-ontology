@@ -26,10 +26,14 @@ _FORMAT_ALTERNATIVES = re.compile(
 )
 # Accept short role descriptions in either word order. Just mentioning
 # a recipient somewhere in a sentence about another party is insufficient.
-_PARTY = r"(?:(?:intended|delivery|shipment|shipping) )?(?:recipient|addressee|consignee|receiving party)"
+_PARTY = (
+    r"(?:(?:intended|delivery|shipment|shipping) )?"
+    r"(?:recipient|addressee|consignee|receiving party)"
+)
 _RECIPIENT_NAME = re.compile(
     rf"(?:the )?(?:name (?:of|for) (?:the )?{_PARTY}|{_PARTY}(?: s)? name)"
-    r"(?: (?:at|for|on) (?:the |this )?(?:(?:delivery|shipping|ship to|destination) address|shipment|delivery|destination))?"
+    r"(?: (?:at|for|on) (?:the |this )?(?:(?:delivery|shipping|ship to|destination) address"
+    r"|(?:shipping |delivery )?destination|shipment|delivery))?"
 )
 
 
@@ -42,8 +46,12 @@ def _destination(prefix: str, relation: Relation) -> bool:
     if prefix not in _DELIVERY:
         return False
     record = _label(relation.name)
-    if record in {prefix, prefix + "s"} or (
-        prefix == "delivery" and record == "deliveries"
+    if (
+        record in {prefix, prefix + "s"}
+        or (prefix == "delivery" and record == "deliveries")
+        or re.search(
+            r"\b(?:carriers?|couriers?|compan(?:y|ies)|services?|providers?)$", record
+        )
     ):
         return False
     for field in relation.columns:

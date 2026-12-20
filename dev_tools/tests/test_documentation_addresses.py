@@ -18,9 +18,9 @@ from py_ontology.documentation import addresses, evidence, grounding, provider, 
 from py_ontology.documentation._snapshot import Table
 
 
-def _scope(fields: list[str], **extra: object) -> provider.Scope:
+def _scope(fields: list[str], record: str = "Plots", **extra: object) -> provider.Scope:
     relation = dict(
-        id="plot", name="Plots", columns=[dict(id=f, name=f) for f in fields], **extra
+        id="plot", name=record, columns=[dict(id=f, name=f) for f in fields], **extra
     )
     return provider.Scope.from_catalog(
         dict(
@@ -185,13 +185,19 @@ def test_foreign_key_role_precedes_address_inference(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "fields",
+    "fields,competing",
     [
-        ["region", "city", "country", "postalCode"],
-        ["DepotDistrict", "DepotTown", "DepotCountry", "DepotAddress"],
+        (["region", "city", "country", "postalCode"], "state"),
+        (["DepotDistrict", "DepotTown", "DepotCountry", "DepotAddress"], "DepotState"),
+        (
+            ["ShipToName", "ShipToCity", "ShipToCountry", "ShipToAddress"],
+            "ship_to_name",
+        ),
     ],
 )
-def test_ambiguous_or_unverified_subdivisions_are_left_open(fields: list[str]) -> None:
+def test_ambiguous_or_unverified_roles_are_left_open(
+    fields: list[str], competing: str
+) -> None:
     def check(
         names: list[str], *, keys=(), kind="table", failed=False, **overrides: object
     ) -> bool:
@@ -215,7 +221,7 @@ def test_ambiguous_or_unverified_subdivisions_are_left_open(fields: list[str]) -
     assert not check(fields[:-1])
     assert not check(["SalesRegion", *fields[1:]])
     assert not check([fields[0] + "Id", *fields[1:]])
-    assert not check([*fields, "state" if fields[0] == "region" else "DepotState"])
+    assert not check([*fields, competing])
     assert not check(fields, keys=[fields[0]])
     assert not check(fields, failed=True)
     assert not check(fields, kind="view")
@@ -223,6 +229,8 @@ def test_ambiguous_or_unverified_subdivisions_are_left_open(fields: list[str]) -
     assert not check(fields, withheld="restricted field")
     assert not check(fields, mixed_storage=True)
     assert not check(fields, nulls=10)
+    assert not check(fields, blanks=10)
+    assert not check(fields, text_shapes={})
     assert not check(fields, measure={"role": "count"})
 
 
@@ -262,6 +270,7 @@ def test_delivery_name_and_subdivision_have_separate_roles(
         "Name of the intended recipient.",
         "Delivery addressee’s name.",
         "Name of the receiving party at the shipping address.",
+        "Name of the recipient at the shipping destination.",
     ):
         assert not addresses.problem("C0", text, batch)
     for text in (
@@ -318,6 +327,9 @@ def test_requires_explicit_destination_and_matching_family(
     assert not supported([*fields, f"{prefix}_contact_name"])
     assert not supported(fields, unique_keys=[[fields[0]]])
     assert not supported(fields, table_type="view")
+    assert not supported(fields, record="ShippingCompanies")
+    assert not supported(fields, record="DeliveryServices")
+    assert not supported(fields, record="Carriers")
     if prefix == "ship":
         assert not supported([*fields, "vessel_registration"])
         assert not supported([*fields, "ship_id"])
