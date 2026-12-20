@@ -25,9 +25,10 @@ precedence over the view name. A projection may identify its field alone.
 When source_role is supplied, the SQL passes through the field unchanged.
 Check the wording against this reviewed interpretation of its source.
 It describes the original field even when a join repeats it or leaves it
-empty. When preserved_grain is present, joins follow checked keys and
-produce at most one result per record from that source. Some records
-may be excluded. A row description need not enumerate all fields. A masked value
+empty. When key_join_source is present, each result combines a record
+from that source with records joined on key columns. This describes
+the join structure only. Type coercion and collation can produce several
+matches and filters can exclude records. A row description need not enumerate all fields. A masked value
 marks an omitted literal. Do not assume its value. distinct_branch_labels
 means the two named sources supply different fixed labels in this slot.
 Warnings are observations about this snapshot, not guarantees.
@@ -154,8 +155,8 @@ def describe(author: Author, packet: Record) -> Record:
             for k in ("grain", "joins", "filters", "grouping", "ordering", "warnings")
         }
         summary["sources"] = [r["table"] for r in table["sources"]]
-        if "preserved_grain" in table:
-            summary["preserved_grain"] = table["preserved_grain"]
+        if "key_join_source" in table:
+            summary["key_join_source"] = table["key_join_source"]
         verified = {}
         for k in keys:
             if k != "T":

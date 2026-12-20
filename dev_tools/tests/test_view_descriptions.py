@@ -216,6 +216,32 @@ def test_reviewer_receives_grain_only_for_key_checked_joins(
         review.describe(review.Author(), packet)
         content = model.invoke.call_args.args[0][-1].content
         if name == "qualified":
-            assert '"preserved_grain":"reading"' in content
+            assert '"key_join_source":"reading"' in content
         else:
-            assert "preserved_grain" not in content
+            assert "key_join_source" not in content
+
+
+def test_key_join_does_not_guarantee_uniqueness_under_sqlite_coercion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "codes.sqlite"
+    data = observe(
+        path,
+        """
+        CREATE TABLE files(idx INTEGER);
+        INSERT INTO files VALUES (1);
+        CREATE TABLE labels(key TEXT PRIMARY KEY);
+        INSERT INTO labels VALUES ('01'),('1'),('1.0');
+        CREATE VIEW combined AS SELECT f.idx FROM files f JOIN labels l ON f.idx = l.key;
+    """,
+    )
+    assert data["combined"]["T"]["rows"] == 3
+    model = _reviewer(monkeypatch, '{"T":true,"C0":true}')
+    review.describe(
+        review.Author(), dict(slots=dict(T="", C0="idx"), evidence=data["combined"])
+    )
+    prompt, content = model.invoke.call_args.args[0]
+    assert (
+        "Type coercion" in prompt.content and "at most one result" not in prompt.content
+    )
+    assert '"key_join_source":"files"' in content.content

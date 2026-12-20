@@ -480,7 +480,7 @@ def _project(
                 # The reviewer cannot see catalog keys in the join strings.
                 # Report the result of the key check, without implying that
                 # every input row survives these joins or any later filter.
-                facts["preserved_grain"] = primary
+                facts["key_join_source"] = primary
             others = [n for n in names if n != primary]
             row += " joined with " + (
                 ", ".join(others) if others else "the same source"
