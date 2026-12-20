@@ -5,8 +5,11 @@
 
 from contextlib import closing
 from dataclasses import replace
+import json
 from pathlib import Path
 import sqlite3
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -318,3 +321,55 @@ def test_requires_explicit_destination_and_matching_family(
     if prefix == "ship":
         assert not supported([*fields, "vessel_registration"])
         assert not supported([*fields, "ship_id"])
+
+
+@pytest.mark.parametrize("rewrite", [False, True])
+@pytest.mark.parametrize("vote", [True, False])
+def test_recipient_correction_requires_a_fresh_verdict(
+    monkeypatch: pytest.MonkeyPatch, rewrite: bool, vote: bool
+) -> None:
+    fields = ["DeliverToName", "DeliverToCity", "DeliverToCountry", "DeliverToAddress"]
+    packet = dict(
+        slots={"C0": fields[0]},
+        evidence=dict(
+            T=dict(table="Plots", coverage="full", rows=15),
+            C0=dict(
+                field=fields[0],
+                rows=15,
+                coverage="full",
+                text_shapes={"long string": 15},
+            ),
+        ),
+    )
+    addresses.annotate({"plot": Table(packet)}, _scope(fields))
+    vague = "Name under which the shipment was sent."
+    draft = dict(
+        text="Name of the addressee." if rewrite else vague, refs=[], basis="inferred"
+    )
+    first = dict(
+        text=vague if rewrite else "",
+        refs=[],
+        basis="inferred",
+        decision="revise" if rewrite else "accept",
+        issue="Clarify the role." if rewrite else "",
+    )
+    model = Mock()
+    model.invoke.side_effect = [
+        SimpleNamespace(content=json.dumps({"C0": reply}), usage_metadata={})
+        for reply in (draft, first, vote)
+    ]
+    monkeypatch.setattr(review, "get_llm_client", lambda **kwargs: model)
+    result = review.describe(review.Author(), packet)["C0"]
+    initial, check, retry = [c.args[0] for c in model.invoke.call_args_list]
+    assert "delivery recipient" in initial[0].content
+    assert "geographic subdivision" not in initial[0].content
+    assert bool(json.loads(check[1].content)["conflicts"]) != rewrite
+    final = json.loads(retry[1].content)
+    assert final["verify"] and "recipient" in final["issues"]["C0"]
+    assert final["draft"] == json.loads(initial[1].content)["suggestions"]
+    if vote:
+        assert result["status"] == "reviewed" and result["basis"] == "inferred"
+        assert result["text"] == final["draft"]["C0"]["text"]
+        assert result["refs"] == ["C0"]
+    else:
+        assert result["status"] == "withheld" and not result["text"]
