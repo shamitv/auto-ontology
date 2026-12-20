@@ -177,24 +177,33 @@ def row_alternative(facts: Row, scope: Row) -> Row | None:
     return _sparse_bridge_role(facts)
 
 
+_ROW_WORDS = frozenset(
+    "a an the each per one single individual this in of for is as to table row "
+    "entry record item database system catalog catalogue represents representing "
+    "represented describes describing stores storing stored recorded".split()
+)
+
+
 def restates_label(text: str, facts: Row, scope: Row) -> bool:
     """Fail a bare catalog label only when a supported role is available."""
     noun = _record(facts["T"]["table"])
     if not noun:
         return False
+    # Repeating the grain in a second clause adds no meaning. Keep any
+    # additional business qualifier for independent review.
+    words = set(re.findall(r"[^\W_]+", text.casefold()))
+    subject = set(noun.split())
+    if subject <= words and not words.difference(subject, _ROW_WORDS):
+        return bool(row_alternative(facts, scope))
     match = re.fullmatch(
         rf"(?:(?:a|an|one|the) )?{re.escape(noun)}(?: (?:entry|record|item))?"
         r"(?: in (?:this |the )?(?:catalog(?:ue)?|database|system|table))?"
-        r"(?P<endpoint>,? (?:(?:serving|acting) as )?(?:one|an?) endpoint"
-        r"(?: (?:of|in) (?:[\w-]+ ){0,5}(?:association|relationship|link))?)?\.?",
+        r",? (?:(?:serving|acting) as )?(?:one|an?) endpoint"
+        r"(?: (?:of|in) (?:[\w-]+ ){0,5}(?:association|relationship|link))?\.?",
         text.strip(),
         re.I,
     )
-    if not match:
-        return False
-    if match["endpoint"]:
-        return bool(_sparse_bridge_role(facts))
-    return bool(row_alternative(facts, scope))
+    return bool(match and _sparse_bridge_role(facts))
 
 
 def field_alternative(field: Row, table: str) -> Row | None:

@@ -300,6 +300,23 @@ def test_use_a_supported_business_role_instead_of_a_catalog_label(
     assert not roles.restates_label("A zone grouping parcels.", facts, scope)
 
 
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "A zone record in the database, each row representing one zone.",
+        "Each row represents a single zone in this table.",
+        "One zone entry per zone.",
+    ],
+)
+def test_repeating_the_row_grain_adds_no_role(parcels: Path, draft: str) -> None:
+    facts = _read(parcels)["Zone"]
+    scope = grounding.context(facts)
+    assert roles.restates_label(draft, facts, scope)
+    assert not roles.restates_label(draft, {"T": facts["T"]}, {})
+    richer = "Each row represents a single zone for routing parcels."
+    assert not roles.restates_label(richer, facts, scope)
+
+
 def test_classified_price_belongs_to_the_independent_record(parcels: Path) -> None:
     facts = _read(parcels)["Parcel"]
     facts["L5"] = dict(
