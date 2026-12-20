@@ -191,7 +191,7 @@ def _concept_actions(client: httpx.Client, items: list[dict]) -> list[dict]:
         i["id"]
         for i in items
         if i["proposed"]
-        and i["proposed"]["links"]
+        and len(i["proposed"]["links"]) > 1
         and i["status"] not in {"unresolved", "stale"}
     ]
     results = []

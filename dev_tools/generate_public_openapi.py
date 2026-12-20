@@ -26,6 +26,16 @@ RETIRED = {
     "PATCH /api/connections/{database_name}/sso-federation": "Delegated warehouse credentials are deferred.",
 }
 ADDED = {
+    "GET /api/documentation": "List accessible SQLite sources and drafting status.",
+    "GET /api/documentation/dictionary": "Read current definitions and authorized evidence.",
+    "GET /api/documentation/preflight": "Inspect destination coverage before download.",
+    "POST /api/documentation/export": "Download a checked native or Ossie document.",
+    "POST /api/documentation/decision": "Review or restore a definition.",
+    "POST /api/documentation/refresh": "Manage documentation generation and sample consent.",
+    "GET /api/documentation/concepts": "List linked business concepts.",
+    "GET /api/documentation/concepts/{concept_id}": "Read one accessible concept.",
+    "GET /api/documentation/concepts/{concept_id}/history": "Inspect concept revisions.",
+    "POST /api/documentation/concepts/decision": "Review or restore a concept revision.",
     "POST /api/semantic-compilation/reindex": "Rebuild local indexes in the background.",
     "GET /api/semantic-compilation/relationship-reviews": "Inspect competing parents and prior decisions for a source.",
     "POST /api/semantic-compilation/relationship-reviews": "Recheck the evidence and approve or reject a parent.",

@@ -1736,6 +1736,114 @@
         "title": "ColumnSummary",
         "type": "object"
       },
+      "ConceptDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "edit",
+              "reject",
+              "restore"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "database_name": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Database Name",
+            "type": "string"
+          },
+          "definition": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definition"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "keep_links": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4096,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Links"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "published_version": {
+            "maxLength": 128,
+            "title": "Published Version",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          },
+          "restore_version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Version"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "database_name",
+          "id",
+          "version",
+          "published_version",
+          "action"
+        ],
+        "title": "ConceptDecision",
+        "type": "object"
+      },
       "Configuration": {
         "properties": {
           "revision": {
@@ -3324,6 +3432,66 @@
         "title": "DatabaseSummary",
         "type": "object"
       },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "edit",
+              "reject",
+              "restore"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "database_name": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Database Name",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          },
+          "target_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "database_name",
+          "target_id",
+          "version",
+          "action"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "DefinitionPreview": {
         "properties": {
           "contract": {
@@ -4224,6 +4392,44 @@
           }
         },
         "title": "ExplorationRelatedNodes",
+        "type": "object"
+      },
+      "Export": {
+        "additionalProperties": false,
+        "properties": {
+          "database_name": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Database Name",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "native",
+              "ossie"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "database_name",
+          "format"
+        ],
+        "title": "Export",
         "type": "object"
       },
       "ExportRequest": {
@@ -6205,6 +6411,25 @@
         "title": "NamedItem",
         "type": "object"
       },
+      "NewConnection": {
+        "properties": {
+          "connection": {
+            "additionalProperties": true,
+            "title": "Connection",
+            "type": "object"
+          },
+          "documentation_examples": {
+            "default": false,
+            "title": "Documentation Examples",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "title": "NewConnection",
+        "type": "object"
+      },
       "NewToken": {
         "additionalProperties": false,
         "properties": {
@@ -7320,6 +7545,32 @@
           "right"
         ],
         "title": "Reconcile",
+        "type": "object"
+      },
+      "Refresh": {
+        "additionalProperties": false,
+        "properties": {
+          "database_name": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Database Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "include_examples": {
+            "default": false,
+            "title": "Include Examples",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "database_name",
+          "enabled"
+        ],
+        "title": "Refresh",
         "type": "object"
       },
       "Relationship": {
@@ -13762,7 +14013,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConnectionBody"
+                "$ref": "#/components/schemas/NewConnection"
               }
             }
           },
@@ -15447,6 +15698,623 @@
         "x-auto-ontology-permissions": {
           "catalog": [
             "read"
+          ]
+        }
+      }
+    },
+    "/api/documentation": {
+      "get": {
+        "operationId": "sources_api_documentation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Sources Api Documentation Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Sources",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "catalog": [
+            "read"
+          ]
+        }
+      }
+    },
+    "/api/documentation/concepts": {
+      "get": {
+        "operationId": "list_concepts_api_documentation_concepts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": true,
+            "schema": {
+              "title": "Database Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response List Concepts Api Documentation Concepts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "List Concepts",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "catalog": [
+            "read"
+          ]
+        }
+      }
+    },
+    "/api/documentation/concepts/decision": {
+      "post": {
+        "operationId": "decide_concept_api_documentation_concepts_decision_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConceptDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Decide Concept Api Documentation Concepts Decision Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Decide Concept",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "semanticCompilation": [
+            "manage"
+          ]
+        }
+      }
+    },
+    "/api/documentation/concepts/{concept_id}": {
+      "get": {
+        "operationId": "concept_api_documentation_concepts__concept_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "concept_id",
+            "required": true,
+            "schema": {
+              "title": "Concept Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": true,
+            "schema": {
+              "title": "Database Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Concept Api Documentation Concepts  Concept Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Concept",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "catalog": [
+            "read"
+          ]
+        }
+      }
+    },
+    "/api/documentation/concepts/{concept_id}/history": {
+      "get": {
+        "operationId": "concept_history_api_documentation_concepts__concept_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "concept_id",
+            "required": true,
+            "schema": {
+              "title": "Concept Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": true,
+            "schema": {
+              "title": "Database Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Concept History Api Documentation Concepts  Concept Id  History Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Concept History",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "semanticCompilation": [
+            "manage"
+          ]
+        }
+      }
+    },
+    "/api/documentation/decision": {
+      "post": {
+        "operationId": "decide_api_documentation_decision_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Decide Api Documentation Decision Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Decide",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "semanticCompilation": [
+            "manage"
+          ]
+        }
+      }
+    },
+    "/api/documentation/dictionary": {
+      "get": {
+        "operationId": "dictionary_api_documentation_dictionary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": true,
+            "schema": {
+              "title": "Database Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Dictionary Api Documentation Dictionary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Dictionary",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "catalog": [
+            "read"
+          ]
+        }
+      }
+    },
+    "/api/documentation/export": {
+      "post": {
+        "operationId": "download_api_documentation_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Export"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Download",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "modelInterchange": [
+            "export"
+          ]
+        }
+      }
+    },
+    "/api/documentation/preflight": {
+      "get": {
+        "operationId": "preflight_api_documentation_preflight_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "database_name",
+            "required": true,
+            "schema": {
+              "title": "Database Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Preflight Api Documentation Preflight Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Preflight",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "modelInterchange": [
+            "export"
+          ]
+        }
+      }
+    },
+    "/api/documentation/refresh": {
+      "post": {
+        "operationId": "refresh_api_documentation_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Refresh Api Documentation Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "browserSession": [],
+            "csrfToken": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "bearerToken": []
+          }
+        ],
+        "summary": "Refresh",
+        "tags": [
+          "documentation"
+        ],
+        "x-auto-ontology-permissions": {
+          "semanticCompilation": [
+            "manage"
           ]
         }
       }

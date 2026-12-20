@@ -39,6 +39,7 @@ class Decision(Database):
 
 
 class Export(Database):
+    revision: str | None = Field(default=None, min_length=1, max_length=256)
     format: Literal["native", "ossie"]
 
 
@@ -87,6 +88,11 @@ def sources(request: Request) -> dict[str, list[Row]]:
             ids = {t["id"] for t in scope["tables"]}
             if not ids or not ids <= allowed:
                 continue
+        if request.state.account["role"] != "admin":
+            item = {
+                key: item[key]
+                for key in ("name", "state", "enabled", "include_examples")
+            }
         result.append(item)
     return {"sources": result}
 
@@ -176,12 +182,12 @@ def decide(request: Request, body: Decision) -> dict[str, bool]:
 
 
 @router.get("/preflight")
-def preflight(request: Request, database_name: str) -> dict[str, list[str]]:
+def preflight(request: Request, database_name: str) -> Row:
     from py_ontology.documentation import export
 
     _check(request, database_name)
     try:
-        return {"warnings": export.preflight(database_name)}
+        return export.report(database_name)
     except dal.Conflict as exc:
         raise HTTPException(409, str(exc)) from None
     except export.ExportError as exc:
@@ -194,7 +200,7 @@ def download(request: Request, body: Export) -> Response:
 
     _check(request, body.database_name)
     try:
-        content = export.export(body.database_name, body.format)
+        content = export.export(body.database_name, body.format, revision=body.revision)
     except dal.Conflict as exc:
         raise HTTPException(409, str(exc)) from None
     except export.ExportError as exc:
