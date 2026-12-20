@@ -84,7 +84,18 @@ def test_quoted_physical_fields_preserve_both_datasets(native: dict[str, Any]) -
 
 
 @pytest.mark.parametrize(
-    "fault", ["drop", "split", "reverse", "order", "unique", "alias", "projection"]
+    "fault",
+    [
+        "drop",
+        "split",
+        "reverse",
+        "order",
+        "unique",
+        "alias",
+        "projection",
+        "invalid",
+        "cardinality",
+    ],
 )
 def test_missing_or_rearranged_key_is_blocked(
     native: dict[str, Any], fault: str
@@ -109,6 +120,10 @@ def test_missing_or_rearranged_key_is_blocked(
         dataset.pop("unique_keys")
     if fault == "alias":
         dataset["fields"][1]["name"] = dataset["fields"][0]["name"]
+    if fault == "invalid":
+        rel["name"] = "invalid path"
+    if fault == "cardinality":
+        rel["cardinality"] = "ManyToOne"
     if fault == "projection":
         dataset["fields"][0]["expression"]["sql"] = "SELECT *"
     with pytest.raises(ValueError):

@@ -156,6 +156,12 @@ def _require(condition: bool) -> None:
         )
 
 
+def _identifier(alias: str) -> bool:
+    return (
+        alias.isascii() and alias == alias.lower() and converter._is_plain_name(alias)
+    )
+
+
 def verify(native: Row, model: Row) -> None:
     """Read back public Ossie structures independently of the embedded copy."""
     tables = _tables(native)
@@ -163,12 +169,12 @@ def verify(native: Row, model: Row) -> None:
     structural = _structure(native)
     endpoints: dict[tuple[str, str], str] = {}
     seen: set[str] = set()
-    _require(model["version"] == converter.OSSIE_VERSION and bool(model["name"]))
+    _require(model["version"] == converter.OSSIE_VERSION and _identifier(model["name"]))
     _require(converter._native_snapshot(model) == native)
     _require(bool(tables) and len(tables) == len(model["datasets"]))
     for dataset in model["datasets"]:
         alias = dataset["name"]
-        _require(alias not in seen and bool(alias))
+        _require(alias not in seen and _identifier(alias))
         seen.add(alias)
         table = tables.pop(dataset["source"])
         _require(
@@ -180,7 +186,7 @@ def verify(native: Row, model: Row) -> None:
         _require(len(columns) == len(table["columns"]) == len(dataset["fields"]))
         for item in dataset["fields"]:
             field = item["name"]
-            _require(bool(field) and (alias, field) not in endpoints)
+            _require(_identifier(field) and (alias, field) not in endpoints)
             (dialect,) = item["expression"]["nonportable_dialects"]
             column = columns.pop(dialect["expression"])
             _require(
@@ -211,8 +217,14 @@ def verify(native: Row, model: Row) -> None:
     joins = model.get("relationships", [])
     _require(len({r["name"] for r in joins}) == len(joins))
     actual = Counter()
-    for rel in joins:
-        _require(rel.get("cardinality", "ManyToOne") in ("ManyToOne", "OneToOne"))
+    inferred = [{k: v for k, v in r.items() if k != "cardinality"} for r in joins]
+    converter._declare_one_to_one(model["datasets"], inferred)
+    for rel, expected_rel in zip(joins, inferred, strict=True):
+        _require(_identifier(rel["name"]))
+        _require(
+            rel.get("cardinality", "ManyToOne")
+            == expected_rel.get("cardinality", "ManyToOne")
+        )
         actual[
             tuple(endpoints[rel["from"], key] for key in rel["from_columns"]),
             tuple(endpoints[rel["to"], key] for key in rel["to_columns"]),

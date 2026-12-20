@@ -426,8 +426,10 @@ def test_export_scope_and_loss_warnings(local: Any, source: Path) -> None:
 
 
 def test_ordered_source_constraints_in_scope(local: Any, source: Path) -> None:
+    import yaml
     from auto_ontology.catalog.ingest import ingest_catalog
     from auto_ontology.connectors.sqlite import SQLiteDatabase
+    from py_ontology.documentation import export
 
     with closing(sqlite3.connect(source)) as db:
         db.executescript("""
@@ -461,8 +463,151 @@ def test_ordered_source_constraints_in_scope(local: Any, source: Path) -> None:
         [("site", "site"), ("item", "item")],
         [("src", "reference")],
     ]
+    run = docs.start("example", revision="v1")
+    for table in scope["tables"]:
+        docs.checkpoint(
+            run["id"],
+            table["id"],
+            proposals=[
+                dict(target_id=obj["id"], text="Draft only", status="reviewed")
+                for obj in (table, *table["columns"])
+            ],
+            evidence={},
+            rules=[],
+        )
+    docs.finish(run["id"])
+    preflight = export.report("example")
+    assert all(i["severity"] == "warning" for i in preflight["issues"]), preflight
+    assert any("flow" in w and "identity" in w for w in preflight["warnings"])
+    native = yaml.safe_load(export.export("example", "native"))
+    structure = native["semantic_layer"]["documentation"]["structure"]
+    assert structure["relationships"] == scope["relationships"]
+    assert len(structure["unique_keys"]) == 1
+    assert export.export("example", "ossie")
     with closing(sqlite3.connect(source)) as db:
         db.executescript(
             "DROP VIEW flow; CREATE VIEW flow AS SELECT dst AS src FROM moves;"
         )
     assert docs.catalog("example")["ddl_digest"] != scope["ddl_digest"]
+
+
+def test_export_rechecks_preflight_revision_and_structure(
+    local: Any, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from py_ontology.documentation import _ossie, export
+
+    _seed()
+    _complete()
+    initial = export.report("example")
+    assert all(i["severity"] == "warning" for i in initial["issues"])
+    assert export.export("example", "ossie", revision=initial["revision"])
+    _decide(_item("plan"))
+    with pytest.raises(docs.Conflict):
+        export.export("example", "native", revision=initial["revision"])
+    original = _ossie.project
+
+    def drop_column(data: dict) -> dict:
+        projection = original(data)
+        projection["datasets"][0]["fields"].pop()
+        return projection
+
+    monkeypatch.setattr(_ossie, "project", drop_column)
+    [failure] = [
+        issue
+        for issue in export.report("example")["issues"]
+        if issue["severity"] == "error"
+    ]
+    assert failure["destination"] == "ossie" and failure["objects"] == ["example"]
+    assert export.export("example", "native")
+    with pytest.raises(export.ExportError):
+        export.export("example", "ossie")
+
+
+def test_glossary_reimport_and_damaged_metadata(
+    tmp_path: Path, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import zipfile
+    import yaml
+    from auto_ontology.dal import concepts
+    from auto_ontology.server.model_interchange import service
+    from py_ontology.documentation import export
+
+    anchor = dict(
+        role="recorded_in",
+        schema="main",
+        table="entry",
+        column=None,
+        via=None,
+        concept_id=None,
+    )
+    relation = dict(anchor, role="related_to", table="plan", column="code", via="code")
+    concept = dict(
+        id="portable",
+        name="Activity",
+        definition="A single scheduled entry.",
+        grain="per entry",
+        unit="event",
+        links=[anchor, relation],
+    )
+    with open_storage(tmp_path):
+        _seed()
+        _complete()
+        monkeypatch.setattr(
+            concepts, "portable", lambda scope: dict(version=1, concepts=[concept])
+        )
+        warnings = export.preflight("example")
+        for role in ["recorded_in", "related_to"]:
+            assert any(
+                role in w and "Activity" in w and "Cortex" in w for w in warnings
+            )
+        native = export.export("example", "native")
+        package = export.export("example", "ossie")
+        with zipfile.ZipFile(io.BytesIO(package)) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        model = yaml.safe_load(files["semantic_model.yaml"])
+        model.pop("nonportable_extensions")
+        damaged = io.BytesIO()
+        with zipfile.ZipFile(damaged, "w") as output:
+            for name, data in files.items():
+                output.writestr(
+                    name,
+                    yaml.safe_dump(model) if name == "semantic_model.yaml" else data,
+                )
+        with pytest.raises(ValueError, match="incomplete"):
+            service.import_model(damaged.getvalue(), replace=True, embed=False)
+        modified = yaml.safe_load(native)
+        marker = modified["semantic_layer"]["documentation"]
+        marker["glossary"]["concepts"][0]["links"][1]["table"] = "absent"
+        marker.pop("revision")
+        marker["revision"] = docs._digest(modified)
+        with pytest.raises(ValueError, match="incomplete"):
+            service.import_model(yaml.safe_dump(modified), replace=True, embed=False)
+        assert docs.read("example")["run"]["status"] == "complete"
+    del modified["semantic_layer"]["documentation"]
+    stripped = yaml.safe_dump(modified)
+    for name, payload in [("native", native), ("zip", package), ("stripped", stripped)]:
+        destination = tmp_path / name
+        destination.mkdir()
+        with open_storage(destination):
+            result = service.import_model(payload, replace=True, embed=False)
+            assert not result["replace"]
+            [database_id] = result["database_ids"]
+            staged = concepts.imported(database_id)
+            if name == "stripped":
+                assert not staged
+                continue
+            [entry] = staged
+            assert entry["id"] != concept["id"] and entry["links"] == concept["links"]
+            assert not store().query_read(select(app.documentation_decisions))
+            [fk] = docs.imported_structure(database_id)["relationships"]
+            fields = {
+                row["name"]: row["id"]
+                for row in store().query_read(
+                    select(s.catalog_column.c.id, s.catalog_table.c.name).join(
+                        s.catalog_table
+                    )
+                )
+            }
+            assert fk["child_ids"] == [fields["entry"]]
+            assert fk["parent_ids"] == [fields["plan"]]

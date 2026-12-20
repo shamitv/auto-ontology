@@ -38,10 +38,24 @@ def _check_structure(native: Row, marker: Row) -> None:
     ):
         raise ValueError("Executable content in a documentation file.")
     tables = _ossie._tables(native)
-    owners = {c["id"]: t["id"] for t in tables.values() for c in t["columns"]}
+    owners = {}
+    for table in tables.values():
+        names = {c["name"] for c in table["columns"]}
+        if (
+            len(names) != len(table["columns"])
+            or len(set(table["pk"])) != len(table["pk"])
+            or not names.issuperset(table["pk"])
+        ):
+            raise ValueError("Inconsistent primary key or field names.")
+        for col in table["columns"]:
+            if col["id"] in owners or "sample_values" in col:
+                raise ValueError("Invalid documentation field.")
+            owners[col["id"]] = table["id"]
     for key in structure["unique_keys"]:
-        if not key["columns"] or any(
-            owners[c] != key["table_id"] for c in key["columns"]
+        if (
+            not key["columns"]
+            or len(set(key["columns"])) != len(key["columns"])
+            or any(owners[c] != key["table_id"] for c in key["columns"])
         ):
             raise ValueError("Invalid unique key.")
     pairs = set()
@@ -77,8 +91,8 @@ def inspect_local(
     cannot be verified. Standalone semantic model files and sparse native
     files without a marker are limited to merging.
     """
-    native = _native_snapshot(payload) if ossie else payload
     try:
+        native = _native_snapshot(payload) if ossie else payload
         if native is None:
             if archive:
                 raise ValueError("The ZIP has no native snapshot.")
@@ -106,7 +120,7 @@ def inspect_local(
         if ossie:
             _ossie.verify(native, payload)
         return native, marker, False
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except (ValueError, LookupError, TypeError, AttributeError, RecursionError):
         raise ValueError(
             "The documentation file is incomplete or inconsistent."
         ) from None

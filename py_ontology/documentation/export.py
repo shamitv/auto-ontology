@@ -18,7 +18,7 @@ from auto_ontology.server.model_interchange.schemas import (
     AutoOntologyModelDocument,
     ExportRequest,
 )
-from py_ontology.documentation import _ossie
+from py_ontology.documentation import _import, _ossie
 
 Row = dict[str, Any]
 Format = Literal["native", "ossie"]
@@ -214,6 +214,7 @@ def _ossie_documents(native: Row, issues: list[Row]) -> _ossie.Documents:
 
 def _render(native: Row, format: Format, issues: list[Row]) -> bytes:
     """Run the same serialization and readback checks for both entry points."""
+    _import._check_structure(native, native["semantic_layer"]["documentation"])
     if format == "native":
         data = _yaml(native)
         if yaml.safe_load(data) != native:
@@ -249,6 +250,11 @@ def _checked(native: Row, format: Format, issues: list[Row]) -> bytes | None:
             issues,
             "The exported file failed structural validation.",
             destination=format,
+            objects=[
+                schema["database_name"]
+                for db in native["data_layer"]["databases"]
+                for schema in db["schemas"]
+            ],
             block=True,
             remedy="Use the native YAML and review the source keys."
             if format == "ossie"
