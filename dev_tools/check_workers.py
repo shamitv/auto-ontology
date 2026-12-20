@@ -122,6 +122,10 @@ def respond(data: dict) -> dict:
         # A successful review must not propose a replacement or raise an
         # issue. The generic string placeholder would contradict "accept".
         payload = example(schema, schema)
+        if payload and all(isinstance(v, bool) for v in payload.values()):
+            return dict(
+                role="assistant", content=json.dumps(dict.fromkeys(payload, True))
+            )
         for item in payload.values():
             if "decision" in item:
                 item.update(decision="accept", text="", issue="", refs=[])
@@ -163,9 +167,15 @@ class Provider(BaseHTTPRequestHandler):
             return
         data = json.loads(self.rfile.read(int(self.headers["content-length"])))
         shape = data.get("response_format", {}).get("json_schema", {}).get("name")
-        if (self.pause == "compile" and shape == "RawTableTermsResult") or (
-            self.pause == "chat"
-            and any(t["function"]["name"] == "retrieve" for t in data.get("tools", []))
+        if (
+            (self.pause == "documentation" and shape == "dictionary")
+            or (self.pause == "compile" and shape == "RawTableTermsResult")
+            or (
+                self.pause == "chat"
+                and any(
+                    t["function"]["name"] == "retrieve" for t in data.get("tools", [])
+                )
+            )
         ):
             # Hold the real worker inside a model call until the owner
             # terminates it. Do not write back into a dead socket.
@@ -357,13 +367,29 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         finally:
             Provider.release()
 
+    Provider.hold("documentation")
     with (
         OntologyService(
             data_dir=home, port=0, reasoning=model, embedding=model
         ) as service,
         closing(login(service)) as client,
     ):
-        service.wait_until_queryable(timeout=90)
+        try:
+            service.wait_until_queryable(timeout=90)
+            assert Provider.entered.wait(45)
+            [draft] = (
+                client.get("/api/documentation").raise_for_status().json()["sources"]
+            )
+            assert draft["enabled"] and not draft["include_examples"]
+            assert draft["state"] == "documentation" and draft["query_state"] == "ready"
+            ask(client, "How many tracks are there?", TRACKS, {"tracks": 3503})
+            client.post(
+                "/api/documentation/refresh",
+                json=dict(database_name="music", enabled=False),
+            ).raise_for_status()
+            assert client.get("/api/health").json()["queryable"]
+        finally:
+            Provider.release()
         with closing(sqlite3.connect(home / "ontology.sqlite3")) as db:
             assert db.execute(
                 "SELECT COUNT(*),COUNT(DISTINCT name) FROM catalog_table"
