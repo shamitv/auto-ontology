@@ -71,10 +71,18 @@ tables. This confirms the failure modes on a new application store.
   a parent grouping many children. Bare table labels trigger another
   review when a checked alternative is available. Wide tables keep
   supporting fields in the same bounded batch as the row definition.
+- A grouping column can retain its source value while its definition
+  no longer fits the row. The source referred to the order for a single
+  line item. The subtotal describes a group of lines. Propagation stops
+  at grouping, aggregation and duplicate elimination, including through
+  a nested view. Grouping keys now describe how the inputs are grouped.
+  A separate check challenges a qualified name that was reduced to the
+  name of the record, obscuring the distinction between an organization
+  and its contact.
 - The direction of units on order remains an owner decision when the
   source cannot distinguish supply from demand. The scoring rubric still
   counts an unresolved definition as a miss.
 
 All fixture checks and expected counts remain outside the package.
-The dictionary revision changed from `dictionary-8` to `dictionary-10`.
+The dictionary revision changed from `dictionary-8` to `dictionary-11`.
 This comparison uses new stores and does not change prior owner decisions.
