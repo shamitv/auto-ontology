@@ -11,6 +11,12 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
+**Implemented and evaluated on SQLite.** The [12 fresh Qwen runs](results.md)
+showed stronger view descriptions and complete structural exports. The
+candidate missed one more primary Northwind definition per pair. See the
+[installed-wheel checks and build hashes](validation.md) for the exact
+artifacts, test conditions and limitations.
+
 The owner connects a SQLite database once. The package builds a queryable
 catalog, then prepares definitions and linked concepts for review. The
 owner sees which claims come from SQL, which come from observations and
@@ -74,10 +80,9 @@ grant publication approval.
 | Protect consent | Bind example consent to the [source and model configuration](../../../py_ontology/documentation/policy.py). Clear stale consent on deletion or identity change. Keep an explicit disable choice across restarts. | Inspect documentation requests with examples off and on. Replace the model, narrow the scope, then delete and recreate a connection with the same name. |
 | Preserve availability | Build and verify the index first. Track dictionary progress separately so the indexed catalog can serve queries during drafting. Reindex when approved text changes. | Delay or fail the model review. Verify the indexed catalog stays usable and no draft leaks into an export. |
 
-The current [worker](../../../py_ontology/_worker.py) runs the additional
-pass only for SQLite sources. It runs before indexing. Simply turning it
-on would delay first use by the full review time. In the last intact run
-that took about four minutes on Chinook and thirteen on Northwind.
+The original worker ran the additional SQLite pass before indexing.
+The [revised worker](../../../py_ontology/_worker.py) indexes first so
+the catalog can serve queries while the documentation pass runs.
 
 ## Source support
 
@@ -261,6 +266,6 @@ in the evaluator. The package may see names and SQL through normal source
 inspection. Its prompts and implementation must contain no rules, example
 answers or exceptions written for either database.
 
-The earlier intact runs inform this design. Both sides of the comparison
-will be measured again after implementation. Report improvements, remaining
-errors, regressions and costs even when a target is missed.
+The earlier intact runs informed this design. The [comparison](results.md)
+uses fresh measurements of both wheels and reports improvements, remaining
+errors, regressions and costs.
