@@ -301,8 +301,8 @@ def _project(
                     + (" descending" if k.args.get("desc") else " ascending")
                 )
         outputs = {}
-        for (key, a), b in zip(
-            left.outputs.items(), right.outputs.values(), strict=True
+        for index, ((key, a), b) in enumerate(
+            zip(left.outputs.items(), right.outputs.values(), strict=True)
         ):
             outputs[key] = dict(
                 status="resolved",
@@ -312,6 +312,21 @@ def _project(
                 origins=_unique(a["origins"] + b["origins"]),
                 warnings=[],
             )
+            # Different fixed strings can tag the two source populations.
+            # Keep only the source identities, never the literal labels.
+            if (
+                a["operation"] == b["operation"] == "constant"
+                and len(left.facts["sources"]) == len(right.facts["sources"]) == 1
+                and len(sources) == 2
+            ):
+                x, y = (
+                    part.unnest().selects[index].unalias()
+                    for part in (node.this, node.expression)
+                )
+                if x.is_string and y.is_string and x.this != y.this:
+                    outputs[key]["distinct_branch_labels"] = [
+                        r["table"] for r in sources
+                    ]
         return Result(facts, outputs)
     if not isinstance(node, exp.Select):
         raise Unresolved

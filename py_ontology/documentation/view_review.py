@@ -21,7 +21,9 @@ what the expression or row represents. False means it contradicts the evidence.
 Consider each slot separately. The SQL operator and its actual input take
 precedence over the view name. A projection need only describe which field is
 projected. A row description need not enumerate all fields. A masked value
-marks an omitted literal. Do not assume its value. Warnings are observations
+marks an omitted literal. Do not assume its value. distinct_branch_labels
+means the two named sources supply different fixed labels in this slot.
+Warnings are observations
 about this snapshot, not guarantees. Do not write any SQL or replacement text."""
 
 
@@ -34,6 +36,10 @@ def _draft(slot: str, fact: Record) -> str:
         description = f"Value of {expression} on the selected record."
     elif info["operation"] == "constant":
         description = "Fixed value set by the view expression."
+    elif labels := info.get("distinct_branch_labels"):
+        description = (
+            f"Label distinguishing rows from {labels[0]} and {labels[1]} in the union."
+        )
     elif info["operation"].startswith("union"):
         description = (
             f"Value supplied by the corresponding branch of the union ({expression})."
@@ -86,6 +92,8 @@ def describe(author: Author, packet: Record) -> Record:
                 verified[k] = {
                     n: detail[n] for n in ("operation", "expression", "warnings")
                 }
+                if labels := detail.get("distinct_branch_labels"):
+                    verified[k]["distinct_branch_labels"] = labels
         author.usage["view_drafts"] += len(keys)
         try:
             result = author.ask(
