@@ -11,6 +11,12 @@ This plan covers the standalone Python package installed in a virtual environmen
 
 [Eight implementation phases](implementation-plan.md) · [Qwen comparison protocol](benchmark.md)
 
+**[Northwind regression follow-up](regressions/results.md).** Three new
+comparisons with names and DDL intact improved primary definitions from
+6/9 to 9/9 and view field descriptions from 92/102 to 102/102 in every
+pair. The additional checks were mixed. The [investigation](regressions/investigation.md)
+explains the changes and the report records remaining misses on both databases.
+
 **Implemented and evaluated on SQLite.** The [12 fresh Qwen runs](results.md)
 showed stronger view descriptions and complete structural exports. The
 candidate missed one more primary Northwind definition per pair. See the
