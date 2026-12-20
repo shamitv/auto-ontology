@@ -1,0 +1,7 @@
+run,status,proposal_primary,proposal_additional,proposal_coverage,row_meaning,view_prose,field_lineage,fixed_misses,declined,target,description,wording,downstream_count,downstream_matched
+chinook-intermediate1,complete,9,14,75,,,,,,Customer,One customer with an assigned support rep.,1,1,1
+northwind-intermediate1,partial,9,13,99,16,102,102,Products.UnitsOnOrder,,Customers.Region,Geographic subdivision of the recorded address. Some rows in this snapshot have no value here.,1,2,2
+chinook-intermediate2,complete,9,14,75,,,,,,Customer,One customer with an assigned support rep.,1,1,1
+northwind-intermediate2,partial,9,13,100,16,102,102,Products.UnitsOnOrder,,Customers.Region,Geographic subdivision of the recorded address. Some rows in this snapshot have no value here.,1,2,2
+chinook-intermediate3,complete,9,14,75,,,,,,Customer,One customer with an assigned support rep.,1,1,1
+northwind-intermediate3,partial,9,13,100,16,102,102,Products.UnitsOnOrder,,Customers.Region,Geographic subdivision of the recorded address. Some rows in this snapshot have no value here.,1,2,2
