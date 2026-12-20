@@ -171,3 +171,41 @@ def test_arbitrary_identifiers_are_not_interpolated() -> None:
         hint is not None
         and hint["text"] == "Size of the data for this record, in bytes."
     )
+
+
+@pytest.mark.parametrize("field", ["items_per_case", "PackDescription", "UnitSize"])
+@pytest.mark.parametrize("examples", [True, False])
+def test_high_cardinality_text_measure_retains_its_role_without_values(
+    field: str, examples: bool
+) -> None:
+    profile = dict(field=field, coverage="full", rows=51)
+    values = [f"{i} x 250 ml" for i in range(1, 51)] + ["15 sachets"]
+    _snapshot._profile(profile, values, examples=examples, dates=False)
+    assert "quantity_format" in profile and "250 ml" not in str(profile)
+    facts = {"T": {"table": "Reagent"}, "C0": profile}
+    hint = quantities.guidance("C0", facts)
+    assert hint and "contents" in hint["text"] and "count or size" in hint["text"]
+    assert not quantities.problem("C0", hint["text"], facts)
+    assert quantities.problem("C0", "Quantity of reagent.", facts)
+    assert quantities.problem("C0", "Count and size of each unit.", facts)
+
+
+@pytest.mark.parametrize(
+    "name, coverage, tail",
+    [
+        ("Reference", "full", "12 boxes"),
+        ("FeePerUnit", "full", "12 boxes"),
+        ("amount_per_case", "sample", "12 boxes"),
+        ("package_description", "full", "varies"),
+        ("package_description", "full", 10),
+    ],
+)
+def test_text_shape_alone_cannot_establish_contents(
+    name: str, coverage: str, tail: str | int
+) -> None:
+    profile = dict(field=name, coverage=coverage, rows=15)
+    _snapshot._profile(
+        profile, [f"{i} kg" for i in range(1, 15)] + [tail], examples=False, dates=False
+    )
+    assert "quantity_format" not in profile
+    assert not quantities.guidance("C0", {"T": {"table": "Vial"}, "C0": profile})

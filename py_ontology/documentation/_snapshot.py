@@ -25,6 +25,7 @@ from auto_ontology.semantic.visit_enter import (
     _is_excluded_sample_type,
     _sampling_breaker,
 )
+from . import quantities
 
 Record = dict[str, Any]
 Value = int | float | str | None
@@ -88,6 +89,7 @@ def _profile(facts: Record, values: list[Value], examples: bool, dates: bool) ->
     if not counts:
         return False
     if all(isinstance(v, str) for v in counts):
+        quantities.annotate_contents(facts, list(counts))
         shapes = Counter(_shape(v, dates) for v in present)
         sizes = [len(v) for v in counts]
         facts["blanks"] = shapes["blank"]

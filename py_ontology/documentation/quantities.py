@@ -28,6 +28,31 @@ _OTHER_MEASURE = re.compile(
     r"\b(?:offsets?|capacit(?:y|ies)|quotas?|throughput|rates?|limits?|per (?:second|minute|hour))\b"
 )
 
+_CONTENTS_NAME = re.compile(
+    r"(?:(?:amount|count|quantity|qty|size|units|items|pieces|contents) per "
+    r"(?:unit|pack|package|case|box|carton|container)|"
+    r"(?:unit|pack|package|case|box|carton|container) (?:contents|size|description))"
+)
+_AMOUNT = re.compile(r"\s*\d+(?:[.,]\d+)?\s*(?:[a-z]+|[-×x]\s*\d)", re.I)
+_SCALE = re.compile(
+    r"\d\s*(?:mg|g|kg|grams?|ml|cl|l|litres?|liters?|oz|lbs?|pounds?|"
+    r"pieces?|packs?|boxes|bags?|bottles?|cartons?|containers?)\b",
+    re.I,
+)
+
+
+def annotate_contents(profile: Row, values: list[str]) -> None:
+    """Summarize the population without emitting a value or a rare unit."""
+    if (
+        profile.get("coverage") == "full"
+        and not profile.get("primary_key")
+        and _CONTENTS_NAME.fullmatch(_words(profile.get("field", "")))
+        and len(values) > 1
+        and all(_AMOUNT.match(v) for v in values)
+        and sum(bool(_SCALE.search(v)) for v in values) * 2 >= len(values)
+    ):
+        profile["quantity_format"] = "text describing counts or sizes"
+
 
 class _Quantity(NamedTuple):
     role: str
@@ -47,7 +72,6 @@ def _quantity(slot: str, facts: Row) -> _Quantity | None:
         profile.get("coverage") != "full"
         or profile.get("withheld")
         or profile.get("primary_key")
-        or profile.get("nonnegative") is not True
     ):
         return None
     table = facts["T"]["table"]
@@ -64,6 +88,12 @@ def _quantity(slot: str, facts: Row) -> _Quantity | None:
     ):
         return None
     name = _words(field)
+    if profile.get("quantity_format") and _CONTENTS_NAME.fullmatch(name):
+        return _Quantity(
+            "contents", "", name.split()[-1] if " per " in name else name.split()[0]
+        )
+    if profile.get("nonnegative") is not True:
+        return None
     if match := _SIZE_NAME.fullmatch(name):
         if _OTHER_MEASURE.search(_words(table)):
             return None
@@ -87,7 +117,11 @@ def guidance(slot: str, facts: Row) -> Row | None:
     item = (
         table.lower() if re.fullmatch(r"[A-Z]?[a-z]{1,30}(?<!s)", table) else "record"
     )
-    if quantity.role == "size":
+    if quantity.role == "contents":
+        text = (
+            f"Description of the contents of one {quantity.subject} by count or size."
+        )
+    elif quantity.role == "size":
         text = f"Size of the {quantity.subject} for this {item}, in {quantity.unit}s."
     else:
         text = f"Duration recorded for this {item}, in {quantity.unit}s."
@@ -100,6 +134,20 @@ def problem(slot: str, text: str, facts: Row) -> str:
     if not quantity:
         return ""
     words = text.casefold()
+    if quantity.role == "contents":
+        if (
+            not re.search(
+                r"\b(?:contents?|contains?|packed|packag\w*|count|size|how much|how many)\b",
+                words,
+            )
+            or not re.search(rf"\b{quantity.subject}s?\b", words)
+            or re.search(
+                r"\b(?:count|size|weight|volume) and (?:count|size|weight|volume)\b",
+                words,
+            )
+        ):
+            return "Explain what one unit contains by count or size. Do not assume that both are supplied"
+        return ""
     units = set(_UNITS.findall(words))
     if units != {quantity.unit}:
         return f"Keep the explicit unit of {quantity.unit}s without converting it"
