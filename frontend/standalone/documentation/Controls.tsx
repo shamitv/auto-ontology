@@ -17,9 +17,18 @@ const Export = ({ source }: { source: string }) => {
 		queryFn: () => documentationApi.preflight(source),
 		staleTime: 0,
 	});
+	const issues = check.data?.issues ?? [];
+	const blocked = (format: DocumentationFormat) =>
+		issues.some(
+			(issue) =>
+				issue.severity === 'error' &&
+				(issue.destination === 'all' || issue.destination === format),
+		);
 	const download = useMutation({
+		retry: false,
+		onError: () => check.refetch(),
 		mutationFn: async (format: DocumentationFormat) => {
-			const { blob } = await documentationApi.export(source, format);
+			const { blob } = await documentationApi.export(source, format, check.data?.revision);
 			const url = URL.createObjectURL(blob);
 			const link = document.createElement('a');
 			link.href = url;
@@ -51,7 +60,40 @@ const Export = ({ source }: { source: string }) => {
 				<p role="status">Checking model coverage…</p>
 			) : (
 				<>
-					{check.data.warnings.length > 0 ? (
+					{issues.length > 0 ? (
+						(['error', 'warning'] as const).map((severity) => {
+							const group = issues.filter((i) => i.severity === severity);
+							if (!group.length) return null;
+							return (
+								<div
+									key={severity}
+									role={severity === 'error' ? 'alert' : undefined}
+									className={
+										severity === 'error'
+											? 'rounded-lg bg-error-bg p-3'
+											: 'rounded-lg bg-warning-bg p-3'
+									}
+								>
+									<h3 className="font-medium">
+										{severity === 'error'
+											? 'Blocked exports'
+											: 'Export warnings'}
+									</h3>
+									<ul className="mt-2 max-h-52 list-disc space-y-2 overflow-y-auto pl-5 [overflow-wrap:anywhere]">
+										{group.map((issue, index) => (
+											<li key={index}>
+												<strong>
+													{issue.destination.toUpperCase()}{' '}
+													{issue.objects.join(', ')}
+												</strong>{' '}
+												{issue.reason} {issue.remedy}
+											</li>
+										))}
+									</ul>
+								</div>
+							);
+						})
+					) : check.data.warnings.length > 0 ? (
 						<div className="rounded-lg bg-warning-bg p-3">
 							<h3 className="font-medium">Export warnings</h3>
 							<ul className="mt-2 max-h-40 list-disc space-y-1 overflow-y-auto pl-5 [overflow-wrap:anywhere]">
@@ -67,7 +109,7 @@ const Export = ({ source }: { source: string }) => {
 						<button
 							type="button"
 							className={secondary}
-							disabled={download.isPending}
+							disabled={download.isPending || blocked('native')}
 							onClick={() => download.mutate('native')}
 						>
 							Download native YAML
@@ -75,7 +117,7 @@ const Export = ({ source }: { source: string }) => {
 						<button
 							type="button"
 							className={secondary}
-							disabled={download.isPending}
+							disabled={download.isPending || blocked('ossie')}
 							onClick={() => download.mutate('ossie')}
 						>
 							Download Apache Ossie ZIP

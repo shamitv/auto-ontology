@@ -90,6 +90,7 @@ const toFieldValues = (params: ConnectionParams): FieldValues => {
 
 export type ConnectionModalProps = {
 	open: boolean;
+	documentation?: boolean;
 	/**
 	 * Editing when set. The connector type and database name are the connection's
 	 * identity on the backend, so both are fixed for the life of the record.
@@ -102,10 +103,12 @@ export type ConnectionModalProps = {
 export const ConnectionModal = ({
 	open,
 	connection = null,
+	documentation = false,
 	onConfirm,
 	onCancel,
 }: ConnectionModalProps) => {
 	const editing = connection != null;
+	const [examples, setExamples] = useState(false);
 
 	const [loading, setLoading] = useState(false);
 	const [testingConnection, setTestingConnection] = useState(false);
@@ -258,6 +261,7 @@ export const ConnectionModal = ({
 	const handleSelectType = (type: ConnectionType): void => {
 		testRevisionRef.current += 1;
 		setConnectionType(type);
+		setExamples(false);
 		setValues(defaultFieldValues(type));
 		setAlert(null);
 		setIsConnectionTested(false);
@@ -267,6 +271,7 @@ export const ConnectionModal = ({
 	};
 
 	const handleFieldChange = (key: ConnectionFieldKey, value: string): void => {
+		setExamples(false);
 		testRevisionRef.current += 1;
 		setValues((prev) => ({ ...prev, [key]: value }));
 		setIsConnectionTested(false);
@@ -319,7 +324,10 @@ export const ConnectionModal = ({
 		const input = buildConnection();
 		const res =
 			connection == null
-				? await connectionsApi.create(input)
+				? await connectionsApi.create(
+						input,
+						documentation && connectionType === ConnectionType.SQLITE && examples,
+					)
 				: await connectionsApi.update(connection.database_name, input);
 		setLoading(false);
 
@@ -329,7 +337,16 @@ export const ConnectionModal = ({
 		}
 
 		onConfirm();
-	}, [buildConnection, connection, editing, isConnectionTested, onConfirm]);
+	}, [
+		buildConnection,
+		connection,
+		editing,
+		isConnectionTested,
+		onConfirm,
+		documentation,
+		connectionType,
+		examples,
+	]);
 
 	const renderStepContent = (step: number) => {
 		switch (steps[step]) {
@@ -427,6 +444,28 @@ export const ConnectionModal = ({
 			alert={alert}
 		>
 			{renderStepContent(activeStep)}
+			{documentation &&
+				!editing &&
+				steps[activeStep] === CONNECT_STEP &&
+				connectionType === ConnectionType.SQLITE && (
+					<div className="mt-4 space-y-2 rounded-lg border border-divider p-3 text-sm">
+						<p>
+							After indexing, the model drafts definitions and linked concepts for
+							your review. It receives names and permitted summaries. Ingestion and
+							chat handle samples separately.
+						</p>
+						<label className="flex items-start gap-2">
+							<input
+								type="checkbox"
+								className="mt-1"
+								disabled={loading}
+								checked={examples}
+								onChange={(event) => setExamples(event.target.checked)}
+							/>
+							Share eligible example values for documentation
+						</label>
+					</div>
+				)}
 		</ModalWithSteps>
 	);
 };

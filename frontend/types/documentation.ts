@@ -10,6 +10,10 @@ export type DocumentationSettings = {
 export type DocumentationSource = Omit<DocumentationSettings, 'database_name'> & {
 	name: string;
 	state: string;
+	query_state?: string;
+	last_documented?: string;
+	documentation_error?: string;
+	progress?: { status?: string; error?: string; processed?: number };
 };
 
 export type DocumentationAction = 'approve' | 'edit' | 'reject' | 'restore';

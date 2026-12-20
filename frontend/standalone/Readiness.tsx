@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 // SPDX-License-Identifier: Apache-2.0
 
+import { Link } from 'react-router-dom';
+import { documentationApi } from '@/api/documentation';
 import { useModels } from './useModels';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { semanticCompilationApi } from '@/api/settings';
@@ -14,6 +16,13 @@ export const Readiness = ({ showReviews = false }: { showReviews?: boolean }) =>
 		staleTime: 0,
 	});
 	const status = query.data;
+	const dictionaries = useQuery({
+		queryKey: ['documentation', 'sources', true],
+		queryFn: documentationApi.sources,
+		refetchInterval: 4000,
+		enabled: showReviews,
+	});
+	const docs = showReviews && !dictionaries.isError ? (dictionaries.data?.sources ?? []) : [];
 	const config = useModels();
 	const endpoints = [
 		...new Set(
@@ -58,7 +67,10 @@ export const Readiness = ({ showReviews = false }: { showReviews?: boolean }) =>
 								<dt className="break-words">{source}</dt>
 								<dd className="flex flex-wrap justify-between gap-2">
 									{state}
-									{!status.missing?.length &&
+									{!docs.some(
+										(d) => d.name === source && d.state === 'documentation',
+									) &&
+										!status.missing?.length &&
 										([
 											'ready',
 											'reindex required',
@@ -99,6 +111,52 @@ export const Readiness = ({ showReviews = false }: { showReviews?: boolean }) =>
 											)
 										))}
 								</dd>
+								{showReviews && (
+									<dd className="col-span-2 text-secondary">
+										{docs
+											.filter((d) => d.name === source)
+											.map((d) => (
+												<div key={d.name}>
+													Documentation ·{' '}
+													{!d.enabled
+														? 'disabled'
+														: d.state === 'documentation'
+															? 'drafting'
+															: d.documentation_error ||
+																d.progress?.status ||
+																'waiting for index'}
+													{d.progress?.processed != null && (
+														<> · {d.progress.processed} objects</>
+													)}{' '}
+													{d.progress?.error?.replaceAll('_', ' ')}
+													{d.last_documented && (
+														<>
+															{' '}
+															· Last completed{' '}
+															{new Date(
+																d.last_documented,
+															).toLocaleString()}
+														</>
+													)}{' '}
+													<Link
+														className="text-link"
+														to={
+															'/documentation?database=' +
+															encodeURIComponent(source)
+														}
+													>
+														Review or refresh
+													</Link>
+												</div>
+											))}
+										{dictionaries.data &&
+											!docs.some((d) => d.name === source) && (
+												<span>
+													Automatic documentation requires SQLite.
+												</span>
+											)}
+									</dd>
+								)}
 								{showReviews && state === 'ready' && (
 									<dd className="col-span-2 min-w-0">
 										<RelationshipReviews source={source} />

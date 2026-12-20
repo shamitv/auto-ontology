@@ -19,10 +19,16 @@ const label = (key: string, value: unknown) => {
 				record.target
 			);
 		if (record.group) return 'Distribution · ' + record.group;
-		if (record.measure) return 'Row comparison · ' + record.measure;
+		if (typeof record.measure === 'string' && record.measure)
+			return 'Row comparison · ' + record.measure;
 		if (record.field) return 'Field · ' + record.field;
 		if (record.table) return 'Table · ' + record.table;
 	}
+	if (key === 'lineage') return 'How this field is calculated';
+	if (key === 'origins') return 'Underlying source fields';
+	if (key === 'view') return 'What the view returns';
+	if (key === 'grain') return 'What one row represents';
+	if (key === 'measure') return 'Measure and unit';
 	return key.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
 };
 
@@ -51,7 +57,18 @@ const EvidenceValue = ({ value }: { value: unknown }) => {
 			</ul>
 		);
 	}
-	if (value && typeof value === 'object') return <Evidence data={value} />;
+	if (value && typeof value === 'object') {
+		if ('table_id' in value && 'table' in value && 'schema' in value) {
+			return (
+				<code>
+					{[value.schema, value.table, 'column' in value ? value.column : undefined]
+						.filter(Boolean)
+						.join(' · ')}
+				</code>
+			);
+		}
+		return <Evidence data={value} />;
+	}
 	return <>{summary(value)}</>;
 };
 

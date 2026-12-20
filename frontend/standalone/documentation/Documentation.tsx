@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { documentationApi } from '@/api/documentation';
 import type { DocumentationItem, DocumentationSource } from '@/types/documentation';
+import { Concepts } from './Concepts';
 import { Controls } from './Controls';
 import { Evidence } from './Evidence';
 import { missing, nameOf, needsReview, Review, Status } from './Review';
@@ -33,6 +34,7 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 		queryKey: ['documentation', 'dictionary', source.name, admin, source.state],
 		queryFn: () => documentationApi.dictionary(source.name),
 		staleTime: 0,
+		refetchInterval: busy && admin ? 5000 : false,
 	});
 	const refresh = () => client.invalidateQueries({ queryKey: ['documentation'] });
 	const decision = useMutation({
@@ -86,12 +88,29 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 			{admin && busy && (
 				<p role="status" className="rounded-lg bg-surface-default px-4 py-2">
 					In progress · {source.state}
+					{source.state === 'documentation' && (
+						<>
+							{' '}
+							· {source.progress?.processed ?? 0} objects processed · Queries{' '}
+							{source.query_state}
+						</>
+					)}
 				</p>
 			)}
 			{admin && !busy && source.state !== 'ready' && (
 				<p role="alert" className="text-error-text">
 					Source state · {source.state}. Check the connection and setup status in
 					Settings.
+				</p>
+			)}
+			{admin && source.documentation_error && (
+				<p role="alert">
+					{source.documentation_error} Check model settings and refresh evidence.
+				</p>
+			)}
+			{admin && source.last_documented && (
+				<p className="text-secondary">
+					Last complete dictionary · {new Date(source.last_documented).toLocaleString()}
 				</p>
 			)}
 			{admin && run && (
@@ -233,12 +252,22 @@ const Dictionary = ({ source, admin }: { source: DocumentationSource; admin: boo
 					)}
 				</div>
 			)}
+			{!dictionary.isError && (
+				<Concepts
+					key={source.name}
+					source={source}
+					admin={admin}
+					busy={busy || decision.isPending}
+				/>
+			)}
 		</>
 	);
 };
 
 const Documentation = ({ admin }: { admin: boolean }) => {
-	const [database, setDatabase] = useState('');
+	const [database, setDatabase] = useState(
+		() => new URLSearchParams(window.location.search).get('database') ?? '',
+	);
 	const sources = useQuery({
 		queryKey: ['documentation', 'sources', admin],
 		queryFn: documentationApi.sources,

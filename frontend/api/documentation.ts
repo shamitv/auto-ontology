@@ -31,7 +31,25 @@ export const documentationApi = {
 	refresh: (settings: DocumentationSettings) => read(requests.post(path + '/refresh', settings)),
 	decide: (decision: DocumentationDecision) => read(requests.post(path + '/decision', decision)),
 	preflight: (database_name: string) =>
-		read(requests.get<{ warnings: string[] }>(path + '/preflight', { database_name })),
-	export: (database_name: string, format: DocumentationFormat) =>
-		read(requests.postBlob(path + '/export', { database_name, format })),
+		read(
+			requests.get<{
+				warnings: string[];
+				revision?: string;
+				issues?: {
+					severity: 'warning' | 'error';
+					destination: 'all' | 'native' | 'ossie' | 'cortex';
+					objects: string[];
+					reason: string;
+					remedy: string;
+				}[];
+			}>(path + '/preflight', { database_name }),
+		),
+	export: (database_name: string, format: DocumentationFormat, revision?: string) =>
+		read(
+			requests.postBlob(path + '/export', {
+				database_name,
+				format,
+				...(revision ? { revision } : {}),
+			}),
+		),
 };

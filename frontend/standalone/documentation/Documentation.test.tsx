@@ -87,6 +87,7 @@ beforeEach(() => {
 	cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	requests.get.mockImplementation(async (path) => {
 		if (path === 'documentation') return { sources: [source] };
+		if (path === 'documentation/concepts') return { items: [] };
 		if (path === 'documentation/dictionary')
 			return { run: { status: 'complete', id: 'job' }, items };
 		if (path === 'documentation/preflight')
@@ -309,4 +310,46 @@ it('drops cached content on access loss and never interprets evidence as markup'
 	expect(document.body.textContent).not.toContain(entry.text);
 	expect(button('Export')).toBeUndefined();
 	expect(button('Approve')).toBeUndefined();
+});
+
+it('blocks only affected destinations and binds downloads to the displayed revision', async () => {
+	const original = requests.get.getMockImplementation()!;
+	requests.get.mockImplementation(async (path, params) =>
+		path === 'documentation/preflight'
+			? {
+					revision: 'scope-17',
+					warnings: [],
+					issues: [
+						{
+							severity: 'error',
+							destination: 'ossie',
+							objects: ['Blank'],
+							reason: 'Missing key.',
+							remedy: 'Use native YAML.',
+						},
+						{
+							severity: 'warning',
+							destination: 'cortex',
+							objects: ['Notes'],
+							reason: 'Limited annotations.',
+							remedy: 'Keep the source file.',
+						},
+					],
+				}
+			: original(path, params),
+	);
+	await render();
+	await click('Export');
+	await waitFor('Blocked exports');
+	expect(document.body.textContent).toContain('Keep the source file.');
+	expect(button('Download Apache Ossie ZIP')?.disabled).toBe(true);
+	expect(button('Download native YAML')?.disabled).toBe(false);
+	requests.postBlob.mockResolvedValue({ error: true, message: 'Stale evidence', status: 409 });
+	await click('Download native YAML');
+	await waitFor('Stale evidence');
+	expect(requests.postBlob).toHaveBeenCalledWith('documentation/export', {
+		database_name: 'Planning',
+		format: 'native',
+		revision: 'scope-17',
+	});
 });

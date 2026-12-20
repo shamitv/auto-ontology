@@ -46,6 +46,7 @@ const Connections = () => {
 			<div className="mx-auto flex w-full max-w-[900px] flex-1 flex-col">
 				<Readiness showReviews />
 				<ConnectionsView
+					documentation
 					envSection={
 						query.data.managed ? (
 							<EnvConnectionsSection

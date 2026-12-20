@@ -32,7 +32,21 @@ const Analytics = lazy(() =>
 	import('@/components/analyticsPage').then((m) => ({ default: m.AnalyticsView })),
 );
 const Chat = lazy(() => import('@/app/chat/page'));
-const Data = lazy(() => import('@/app/data/page'));
+const Data = lazy(async () => {
+	const [{ DataWorkspaceView }, { ConceptLinks }] = await Promise.all([
+		import('@/components/dataPage'),
+		import('./documentation/Concepts'),
+	]);
+	return {
+		default: () => (
+			<DataWorkspaceView
+				conceptLinks={(databaseName, table) => (
+					<ConceptLinks databaseName={databaseName} table={table} />
+				)}
+			/>
+		),
+	};
+});
 const Terms = lazy(() => import('@/app/terms/page'));
 const Exploration = lazy(() => import('@/app/exploration/page'));
 const Settings = lazy(() => import('./Settings'));

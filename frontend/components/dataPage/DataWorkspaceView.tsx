@@ -58,7 +58,9 @@ const DiscoveryDashboard = dynamic(
 	{ loading: () => <SkeletonCard className="m-6" /> },
 );
 
-export type DataWorkspaceViewProps = Record<string, never>;
+export type DataWorkspaceViewProps = {
+	conceptLinks?: (database: string, table: string) => React.ReactNode;
+};
 
 type CatalogNodePatch = Partial<Database> & Partial<Schema> & Partial<Table> & Partial<Column>;
 
@@ -122,7 +124,7 @@ const focusedTagType = (focusId: string | null): TagItemType | null => {
 	return null;
 };
 
-export function DataWorkspaceView() {
+export function DataWorkspaceView({ conceptLinks }: DataWorkspaceViewProps) {
 	// Where the tag picker's options are read from — shared with every other
 	// page that offers them, so walking the tree doesn't re-read the
 	// vocabulary at each table and column.
@@ -686,19 +688,24 @@ export function DataWorkspaceView() {
 						catalogStyle
 						back={detailBack}
 						headerActions={
-							tablePath ? (
-								<Link
-									href={tablePath + '&profile=overview'}
-									className="inline-flex h-8 items-center gap-1.5 rounded-md border border-divider px-2.5 text-sm font-medium text-heading hover:bg-action-light-hover"
-								>
-									<Icon
-										name={IconName.ChartBar}
-										className="h-4 w-4"
-										aria-hidden
-									/>
-									Table discovery
-								</Link>
-							) : null
+							<>
+								{(resolved.type === DataModels.TABLE ||
+									resolved.type === DataModels.COLUMN) &&
+									conceptLinks?.(resolved.database.name, resolved.table.name)}
+								{tablePath ? (
+									<Link
+										href={tablePath + '&profile=overview'}
+										className="inline-flex h-8 items-center gap-1.5 rounded-md border border-divider px-2.5 text-sm font-medium text-heading hover:bg-action-light-hover"
+									>
+										<Icon
+											name={IconName.ChartBar}
+											className="h-4 w-4"
+											aria-hidden
+										/>
+										Table discovery
+									</Link>
+								) : null}
+							</>
 						}
 						dataId={workspaceDataId}
 						treeFocusId={treeFocusId}

@@ -32,9 +32,13 @@ import type { Connection } from '@/types/connection';
 export type ConnectionsViewProps = {
 	/** Read-only CONNECTION_STRINGS list, shown above the UI-managed connections. */
 	envSection?: ReactNode;
+	documentation?: boolean;
 };
 
-export const ConnectionsView = ({ envSection = null }: ConnectionsViewProps) => {
+export const ConnectionsView = ({
+	envSection = null,
+	documentation = false,
+}: ConnectionsViewProps) => {
 	const queryClient = useQueryClient();
 
 	// Prefetched by the root layout, so the cards are usually drawn on the
@@ -260,6 +264,7 @@ export const ConnectionsView = ({ envSection = null }: ConnectionsViewProps) => 
 				/>
 
 				<ConnectionModal
+					documentation={documentation}
 					key={`${connectionModalOpen}:${editingConnection?.database_name ?? ''}`}
 					open={connectionModalOpen}
 					connection={editingConnection}

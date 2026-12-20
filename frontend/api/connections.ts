@@ -23,8 +23,11 @@ export const connectionsApi = {
 	getEnv: (): Promise<ApiResponse<string[]>> =>
 		requests.get<ResponseWithCount<string[]>>('connections/env'),
 
-	create: (input: ConnectionInput): Promise<CreateResponse> =>
-		requests.post<{ data: Connection }>('connections', { connection: input }),
+	create: (input: ConnectionInput, documentationExamples = false): Promise<CreateResponse> =>
+		requests.post<{ data: Connection }>('connections', {
+			connection: input,
+			...(documentationExamples ? { documentation_examples: true } : {}),
+		}),
 
 	test: async (input: ConnectionInput, replacing?: string): Promise<TestResponse> => {
 		const res = await requests.post<{ success: boolean; schemas?: string[] }>(
