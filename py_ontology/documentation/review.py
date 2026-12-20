@@ -27,7 +27,7 @@ from py_ontology.documentation import (
 )
 
 Row = dict[str, Any]
-PROMPT_VERSION = "dictionary-8"
+PROMPT_VERSION = "dictionary-9"
 MAX_OUTPUT = 5500
 MAX_INPUT_BYTES = 40_000
 MAX_FIELDS = 8
@@ -46,6 +46,9 @@ bridge_peer, explain the grouping or membership without assuming a match.
 For C describe the role of this field on its record. Explain what the value means
 when supplied. Preserve distinctions in its name and explicit units. Do not
 infer a purpose, address type, convention, policy, unit or format from examples.
+Describe only the supplied value. Omit statements about missing values and
+their causes. An absent date does not establish event status. For restricted
+fields do not add address subtypes or formats absent from the identifier.
 Keep the record on which this value is stored distinct from any related entity.
 L is a checked direct link from child.reference to parent.target.
 Omit join mechanics unless this field is itself the reference. A path through
@@ -246,6 +249,9 @@ def _problem(slot: str, proposal: Definition, facts: Row, scope: Row) -> str:
     refs = set(proposal.refs) | {slot}
     if not text or not refs <= facts.keys():
         return "Empty definition or invalid citation"
+    if slot != "T" and proposal.basis == "inferred":
+        if why := grounding.field_problem(text, facts[slot]):
+            return why
     if proposal.basis == "inferred" and (why := measures.problem(slot, text, facts)):
         return why
     if proposal.basis == "inferred" and (why := quantities.problem(slot, text, facts)):

@@ -120,6 +120,35 @@ _ASSERTS_PRESENT = re.compile(
     re.I,
 )
 
+# Missingness is reported by observation() from a complete profile. A missing
+# timestamp, for instance, cannot distinguish an event that never happened
+# from one whose date was not recorded.
+_ABSENCE = re.compile(
+    r"\b(?:(?:nulls?|blanks?|empty|missing|absent|unset|unpopulated)"
+    r"(?: values?)? (?:if|when|until|for|means?|indicates?|implies?|represents?|denotes?)|"
+    r"(?:if|when) (?:the )?(?:value is )?(?:null|blank|missing|absent|empty)|"
+    r"(?:if|when|until) (?:not|no|un\w+)|not yet)\b",
+    re.I,
+)
+_ADDRESS_TYPE = re.compile(
+    r"\b(street|residential|physical|postal|home|office|business|mailing|billing)"
+    r"(?:[- ]level)?\s+address\b",
+    re.I,
+)
+
+
+def field_problem(text: str, field: Row) -> str:
+    """Keep absence semantics and unverified address subtypes out of prose."""
+    if _ABSENCE.search(text):
+        return "Define the value when present. Missing data cannot establish why it is absent or the state of the record"
+    if field.get("withheld"):
+        name = re.sub(r"([a-z])([A-Z])", r"\1 \2", field.get("field", ""))
+        for modifier in _ADDRESS_TYPE.findall(text):
+            if not _mentions(modifier, name.replace("_", " ")):
+                return "The field is restricted. Omit address subtypes absent from the identifier"
+    return ""
+
+
 # Labels are evidence for choosing a broad role, not a vocabulary for a new
 # taxonomy. Keep enumerations out of generated prose, even with a valid path ID.
 _EXAMPLE = re.compile(

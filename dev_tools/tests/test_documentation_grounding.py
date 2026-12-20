@@ -575,3 +575,48 @@ def test_qualification_is_not_a_category_list_or_proof_of_a_link() -> None:
     assert not grounding.category_problem("T", text, facts, set())
     assert "join" in grounding.binding_problem("T", text, facts, set())
     assert grounding.category_problem("T", "An item, tool or machine.", facts, set())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Completion date, null if the task is still open.",
+        "Date of closure. A missing value means the case is active.",
+        "Timestamp of approval, blank until approved.",
+        "An absence indicates the release has not yet occurred.",
+    ],
+)
+def test_missing_value_cannot_determine_status(text: str) -> None:
+    facts = {
+        "T": {"table": "Ticket"},
+        "C0": dict(
+            field="ClosedAt",
+            coverage="full",
+            rows=54,
+            nulls=7,
+            blanks=0,
+        ),
+    }
+    scope = grounding.context(facts)
+    proposed = review.Definition(text=text, basis="inferred", refs=[])
+    assert "Missing data" in review._problem("C0", proposed, facts, scope)
+    neutral = proposed.model_copy(update={"text": "Date the ticket closed."})
+    assert not review._problem("C0", neutral, facts, scope)
+    assert "no value" in grounding.observation("C0", facts)[0]
+
+
+@pytest.mark.parametrize(
+    "name, text, blocked",
+    [
+        ("ReturnAddress", "Street address for returns.", True),
+        ("Residence", "Home address of this person.", True),
+        ("OfficeAddress", "Office address of the registrar.", False),
+        ("registry_street_address", "Street address of the registry.", False),
+        ("return_address", "Address for returns.", False),
+    ],
+)
+def test_restricted_fields_do_not_imply_an_address_subtype(
+    name: str, text: str, blocked: bool
+) -> None:
+    fact = dict(field=name, withheld="restricted field", coverage="skipped")
+    assert bool(grounding.field_problem(text, fact)) == blocked
