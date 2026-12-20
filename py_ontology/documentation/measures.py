@@ -6,27 +6,9 @@
 from collections import defaultdict
 import re
 
-from . import roles, rules
+from . import inventory, roles, rules
 from ._snapshot import Record, Table
 from .provider import Scope
-
-
-def _inventory_state(words: list[str]) -> str | None:
-    """Match a complete quantity label, regardless of modifier placement."""
-    units = {"qty", "quantity", "units", "count"}
-    if not words:
-        return None
-    if words[0] in units:
-        state = " ".join(words[1:])
-    elif words[-1] in units:
-        state = " ".join(words[:-1])
-    else:
-        return None
-    if state in {"stock", "in stock", "on hand"}:
-        return "on hand"
-    if state in {"pending", "reserved", "on order", "ordered"}:
-        return state
-    return None
 
 
 def annotate(data: dict[str, Table], scope: Scope) -> None:
@@ -91,7 +73,7 @@ def annotate(data: dict[str, Table], scope: Scope) -> None:
             elif (
                 words[-1] in {"qty", "units", "quantity", "count"}
                 or "units" in words
-                or _inventory_state(words)
+                or inventory.state(words)
             ):
                 role = "quantity"
             elif words[-1] in {
@@ -172,7 +154,7 @@ def pending_quantity(slot: str, facts: Record) -> tuple[str, list[str]]:
         or not field.get("nonnegative")
     ):
         return "", []
-    qualifier = _inventory_state(_phrase(field["field"]).split())
+    qualifier = inventory.state(_phrase(field["field"]).split())
     if not qualifier or qualifier == "on hand":
         return "", []
     for key, other in facts.items():
@@ -181,7 +163,7 @@ def pending_quantity(slot: str, facts: Record) -> tuple[str, list[str]]:
             and other.get("measure", {}).get("role") == "quantity"
             and other.get("coverage") == "full"
             and not other.get("withheld")
-            and _inventory_state(_phrase(other["field"]).split()) == "on hand"
+            and inventory.state(_phrase(other["field"]).split()) == "on hand"
         ):
             return (
                 f"Quantity {qualifier} for this item, recorded separately from stock on hand.",
