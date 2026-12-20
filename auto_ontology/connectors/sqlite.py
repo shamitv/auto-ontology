@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import logging
 import sqlite3
 import threading
@@ -13,7 +14,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import unquote, urlparse
 
 import pandas as pd
@@ -206,7 +207,7 @@ class SQLiteDatabase(SQLDatabase):
                 END AS table_type
             FROM sqlite_master
             WHERE type IN ('table', 'view')
-              AND name NOT LIKE 'sqlite_%'
+              AND name NOT GLOB 'sqlite_*'
             ORDER BY name
             """
         )
@@ -215,10 +216,12 @@ class SQLiteDatabase(SQLDatabase):
         tables = self.get_tables()
         rows: list[dict[str, object]] = []
         for table_name in tables["table_name"]:
-            info = self._conn.execute(f'PRAGMA table_xinfo("{table_name}")').fetchall()
+            info = self._conn.execute(
+                f"PRAGMA table_xinfo({_quote(table_name)})"
+            ).fetchall()
             if not info:
                 info = self._conn.execute(
-                    f'PRAGMA table_info("{table_name}")'
+                    f"PRAGMA table_info({_quote(table_name)})"
                 ).fetchall()
                 for cid, name, data_type, notnull, _default, _pk in info:
                     rows.append(
@@ -293,7 +296,9 @@ class SQLiteDatabase(SQLDatabase):
         tables = self.get_tables()
         rows: list[dict[str, object]] = []
         for table_name in tables["table_name"]:
-            info = self._conn.execute(f'PRAGMA table_info("{table_name}")').fetchall()
+            info = self._conn.execute(
+                f"PRAGMA table_info({_quote(table_name)})"
+            ).fetchall()
             for cid, name, _type, _notnull, _default, pk in info:
                 if pk > 0:
                     rows.append(
@@ -316,18 +321,21 @@ class SQLiteDatabase(SQLDatabase):
         against the declared tables here, so ``add_fks`` can find every column
         instead of silently dropping the key.
         """
-        tables = self.get_tables()
-        declared = {_fold_identifier(name): name for name in tables["table_name"]}
+        names = self.get_tables()["table_name"].tolist()
+        return pd.DataFrame(self._foreign_keys(names))
+
+    def _foreign_keys(self, names: list[str]) -> list[dict[str, Any]]:
+        declared = {_fold_identifier(name): name for name in names}
         table_info: dict[str, list] = {}
 
         def columns_of(table_name: str) -> list:
             if table_name not in table_info:
                 info = self._conn.execute(
-                    f'PRAGMA table_xinfo("{table_name}")'
+                    f"PRAGMA table_xinfo({_quote(table_name)})"
                 ).fetchall()
                 if not info:
                     table_info[table_name] = self._conn.execute(
-                        f'PRAGMA table_info("{table_name}")'
+                        f"PRAGMA table_info({_quote(table_name)})"
                     ).fetchall()
                 else:
                     table_info[table_name] = [c for c in info if c[6] != 1]
@@ -339,10 +347,10 @@ class SQLiteDatabase(SQLDatabase):
                     return column[1]
             return column_name
 
-        rows: list[dict[str, object]] = []
-        for table_name in tables["table_name"]:
+        rows: list[dict[str, Any]] = []
+        for table_name in names:
             fks = self._conn.execute(
-                f'PRAGMA foreign_key_list("{table_name}")'
+                f"PRAGMA foreign_key_list({_quote(table_name)})"
             ).fetchall()
             for _id, seq, ref_table, from_col, ref_col, *_rest in fks:
                 parent = declared.get(_fold_identifier(ref_table))
@@ -360,12 +368,67 @@ class SQLiteDatabase(SQLDatabase):
                         "table_schema": "main",
                         "table_name": table_name,
                         "column_name": declared_column(table_name, from_col),
+                        "constraint_name": f"fk_{_id}",
+                        "ordinal_position": seq + 1,
                         "referenced_schema": "main",
                         "referenced_table": parent or ref_table,
                         "referenced_column": ref_col,
                     }
                 )
-        return pd.DataFrame(rows)
+        return rows
+
+    def documentation_schema(self, names: set[str]) -> dict[str, dict[str, Any]]:
+        """Read declared structure only. Keys retain constraint membership and order.
+
+        Never infer a key from values, a partial index, or a subset of an
+        expression index. Ignore auxiliary columns that SQLite stores to find a
+        row. They can include the entire PK of a WITHOUT ROWID table.
+        """
+        result: dict[str, dict[str, Any]] = {}
+        with self.read_snapshot():
+            for name, kind, ddl in self._conn.execute(
+                "SELECT name, type, sql FROM main.sqlite_schema "
+                "WHERE type IN ('table','view') ORDER BY name"
+            ):
+                if name not in names:
+                    continue
+                cols = self._conn.execute(
+                    f"PRAGMA table_xinfo({_quote(name)})"
+                ).fetchall()
+                pk = [c[1] for c in sorted(cols, key=lambda c: c[5]) if c[5]]
+                unique: list[list[str]] = []
+                for _, idx, is_unique, origin, partial in self._conn.execute(
+                    f"PRAGMA index_list({_quote(name)})"
+                ):
+                    if not is_unique or partial or origin == "pk":
+                        continue
+                    members = [
+                        row[2]
+                        for row in self._conn.execute(
+                            f"PRAGMA index_xinfo({_quote(idx)})"
+                        )
+                        if row[5]
+                    ]
+                    if members and None not in members and set(members) != set(pk):
+                        unique.append(members)
+                result[name] = dict(
+                    table_type=TableTypes.VIEW
+                    if kind == "view"
+                    else TableTypes.BASE_TABLE,
+                    columns=[c[1] for c in cols if c[6] != 1],
+                    pk=pk,
+                    unique_keys=sorted(unique),
+                    foreign_keys={},
+                    ddl_hash=sha256((ddl or "").encode()).hexdigest(),
+                )
+            for row in self._foreign_keys(list(result)):
+                table = result[row["table_name"]]
+                parts = table["foreign_keys"].setdefault(row["constraint_name"], [])
+                parts.append(row)
+            for table in result.values():
+                for parts in table["foreign_keys"].values():
+                    parts.sort(key=lambda r: r["ordinal_position"])
+        return result
 
     def close(self) -> None:
         with self._conns_lock:

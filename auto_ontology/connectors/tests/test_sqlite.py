@@ -313,3 +313,40 @@ def test_declared_types_are_kept_as_declared(
         "code": "TEXT",
         "amount": "NUMERIC",
     }
+
+
+def test_declared_groups_and_quoted_identifiers(
+    connector_factory: Callable[[str], SQLiteDatabase],
+) -> None:
+    db = connector_factory(
+        """
+        CREATE TABLE "p"".q" ("entry id" INTEGER, site TEXT, code TEXT,
+            PRIMARY KEY (site, "entry id"), UNIQUE (code)) WITHOUT ROWID;
+        CREATE UNIQUE INDEX "first""part" ON "p"".q"(site, lower(code));
+        CREATE UNIQUE INDEX "partial" ON "p"".q"("entry id") WHERE site IS NOT NULL;
+        CREATE TABLE "child.""s" ("local" TEXT, x INTEGER, other TEXT,
+            FOREIGN KEY ("local", x) REFERENCES "P"".Q",
+            FOREIGN KEY (other) REFERENCES "p"".q"(code));
+        CREATE VIEW "v""x" AS SELECT * FROM "p"".q";
+        """
+    )
+    assert len(db.get_columns()) == 9
+    assert db.get_pks()["ordinal_position"].tolist() == [2, 1]
+    names = {'p".q', 'child."s', 'v"x'}
+    snapshot = db.documentation_schema(names)
+    assert snapshot['v"x']["table_type"] == "view"
+    assert snapshot['p".q']["pk"] == ["site", "entry id"]
+    assert snapshot['p".q']["unique_keys"] == [["code"]]
+    assert set(snapshot) == names
+    groups = snapshot['child."s']["foreign_keys"]
+    assert sorted(
+        [
+            [
+                (r["column_name"], r["referenced_column"], r["ordinal_position"])
+                for r in group
+            ]
+            for group in groups.values()
+        ]
+    ) == [[("local", "site", 1), ("x", "entry id", 2)], [("other", "code", 1)]]
+    assert len(db.get_fks()) == 3
+    assert db.documentation_schema({'p".q'}) == {'p".q': snapshot['p".q']}
