@@ -152,14 +152,14 @@ class Author:
                 else view_review.PROMPT
             )
             schema["properties"] = {s: {"type": "boolean"} for s in data["slots"]}
-        if data.get("suggestions"):
+        if not binary and data.get("suggestions"):
             prompt += """
 Suggestions are short interpretations derived from this slot's evidence.
 Check them independently. Prefer a supported suggestion to guessing a subtype,
 requiring a related record or repeating a name. Preserve its evidence IDs
 when used. For measurements explain the quantity as well as its unit.
 An inferred size need not assert a particular format or storage location."""
-        if review and data.get("issues"):
+        if review and not binary and data.get("issues"):
             prompt += """
 The issues refer to a previous attempt. Evaluate the new draft independently.
 Do not reintroduce the previous problem in a replacement. The conflicts
@@ -441,6 +441,24 @@ def _verify_conflicts(
             author.usage["verified_redrafts"] += 1
 
 
+def _check_drafts(
+    author: Author, data: Row, draft: dict[str, Definition], issues: Row
+) -> dict[str, Definition]:
+    proposed = {s: d.model_dump() for s, d in draft.items()}
+    packet = dict(**data, draft=proposed, conflicts=issues)
+    # On the final attempt a locally derived, checked row role needs a
+    # verdict. An unsolicited rewrite could introduce a new claim after
+    # the last opportunity for correction.
+    if (
+        "issues" in data
+        and "T" in proposed
+        and not issues
+        and proposed == data.get("suggestions")
+    ):
+        packet["verify"] = True
+    return author.ask(packet, review=True)
+
+
 def _batch(
     author: Author, slots: dict[str, str], facts: Row, scope: Row
 ) -> dict[str, Row]:
@@ -477,14 +495,7 @@ def _batch(
                 if (why := _problem(s, d, facts, scope))
             }
             author.usage["flagged_drafts"] += len(issues)
-            checks = author.ask(
-                dict(
-                    **data,
-                    draft={s: d.model_dump() for s, d in draft.items()},
-                    conflicts=issues,
-                ),
-                review=True,
-            )
+            checks = _check_drafts(author, data, draft, issues)
         except BudgetExceeded:
             raise
         except Exception:

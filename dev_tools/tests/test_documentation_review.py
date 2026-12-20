@@ -412,3 +412,26 @@ def test_conflict_vote_respects_budget_and_does_not_bypass_local_checks(
         assert r.describe(author, PACKET)["C0"]["status"] == "withheld"
         assert model.invoke.call_count == 4
         assert author.usage["budget_gaps"] == int(limit == 4)
+
+
+@pytest.mark.parametrize("vote", [True, False])
+def test_checked_table_redraft_gets_a_verdict_without_another_rewrite(
+    vote: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = client(
+        monkeypatch, SimpleNamespace(content=json.dumps({"T": vote}), usage_metadata={})
+    )
+    role = r.Definition(
+        text="One session grouping related events.", basis="inferred", refs=["L0"]
+    )
+    data = dict(
+        slots={"T": ""},
+        evidence={"T": {"table": "Session"}, "L0": {}},
+        issues={"T": "invalid claim"},
+        suggestions={"T": role.model_dump()},
+    )
+    checks = r._check_drafts(r.Author(), data, {"T": role}, {})
+    assert checks["T"].decision == ("accept" if vote else "withhold")
+    assert model.invoke.call_args.kwargs["response_format"]["json_schema"]["schema"][
+        "properties"
+    ]["T"] == {"type": "boolean"}
