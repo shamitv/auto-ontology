@@ -64,22 +64,29 @@ service cannot unlock saved settings, restore the matching original key.
 
 ## Review a SQLite data dictionary
 
-Once a SQLite connection is **ready**, sign in as an administrator and
-open **Documentation**. The additional pass is off by default. It needs
-compilation, profiling and description generation enabled. Other connector
-types continue to use ordinary compilation.
+New SQLite connections start a dictionary automatically after ingestion,
+compilation and indexing. The **Setup status** panel shows query readiness
+separately from drafting. Keep compilation, profiling and description
+generation enabled. Other connectors use ordinary compilation. A connection
+test alone registers nothing.
 
-1. Select the connection and choose **Set up documentation**. Leave example
-   values unchecked unless you have permission to send them to the configured
-   model. For the additional dictionary pass, the default sends identifiers
-   and permitted summaries. The checkbox allows eligible category labels and
-   examples, which can help distinguish rare cases. It does not control
-   sampling by ordinary ingestion or chat.
-2. Choose **Enable and generate**. The worker checks the data and active
-   relationships, tests possible calculations, and sends bounded batches to
-   the reasoning model for drafting and a separate review. The SQL reviewer
-   setting applies only to chat. Allow time for model calls and indexing.
-   Chat can be unavailable during this work.
+1. On a new connection, leave **Share eligible example values for documentation**
+   unchecked unless you have permission to send them to your model. By
+   default the dictionary uses names, permitted metadata and summaries.
+   This choice applies only to documentation. Ordinary ingestion and chat
+   handle sample values separately. For a new connection via API, supply
+   `documentation_examples` alongside `connection`. For startup-managed
+   sources, the Python and TOML setting `documentation_examples = true`
+   opts in all newly registered SQLite sources. The environment equivalent
+   is `PY_ONTOLOGY_DOCUMENTATION_EXAMPLES=true`. The default is false.
+2. Sign in as an administrator and open **Documentation**. Queries can
+   start while the dictionary runs. Earlier installations retain existing
+   choices. For a disabled source choose **Set up documentation**, review
+   example sharing, then choose **Enable and generate**. Restart resumes
+   checkpointed work. A manual refresh starts a new revision. Changing
+   the source, scope or reasoning endpoint invalidates example consent.
+   Check sharing again after changing models. The SQL reviewer setting
+   applies only to chat.
 3. Search by table or field. Compare the current text, proposal, cited
    observations and review notes. A model review can still miss a false
    claim. Check the wording before approving. An unresolved field can be
@@ -89,13 +96,26 @@ types continue to use ordinary compilation.
    reindexing. Restore creates a new decision in the history. Protected
    bindings cannot be overwritten here. A numerical match describes the
    observed snapshot. Even an approved rule creates no SQL, metric or join.
-5. Choose **Export** and read the coverage warnings before downloading
+5. Open **Concepts** to inspect linked definitions separately. Follow
+   recorded, derived and related fields to check direction, units and
+   granularity. Review the current approval beside the new draft. Edit
+   wording or remove an unsupported link before approval. Rejection keeps
+   the previous valid approval. Restore selects an earlier approval whose
+   dependencies are still valid. A concept decision changes no field,
+   executable calculation, certification or join. After schema changes
+   refresh the connection and review stale entries again.
+6. Choose **Export** and read the coverage warnings before downloading
    native YAML or the Apache Ossie ZIP. Both use current catalog text.
    Pending proposals, sample arrays, rule candidates, custom analyses,
    custom join expressions and SQL attributes are excluded. **Review the
    prose for literal examples before sharing.** The documentation download
    serves a narrower purpose than the full model export. Import merges
-   into a compatible catalog and does not grant local approval.
+   into a compatible catalog. Imported concepts require local review.
+   A warning identifies a destination limitation, for example a view that
+   cannot identify an object, or a glossary link that Cortex cannot carry.
+   Retain native YAML for the approved glossary. A structural error blocks
+   the affected file. Check the reported objects, refresh the connection
+   and rerun preflight. On HTTP 409 reload before requesting a new file.
 
 To use the updated reviewer on an enabled SQLite source, choose **Refresh
 evidence**, check the example setting and choose **Refresh now**. Upgrading
@@ -105,6 +125,15 @@ decision returns HTTP 409. Reload the dictionary before deciding again.
 **Disable documentation jobs** stops future passes for this connection
 and retains history. Review settings again if you change the source or
 model configuration.
+
+A partial run retains completed work. Check the latest run for skipped
+checks, a model budget limit or withheld drafts. Correct missing prerequisites
+and choose **Refresh evidence** to retry. A failed draft leaves the verified
+index available. Reindexing an approved definition can interrupt queries.
+SQL view evidence lists sources, joins, filters, grouping, ordering and
+field calculations when they can be verified. Unresolved expressions need
+owner review. For measures compare the record where each value appears,
+the inferred unit and any unresolved direction or scale.
 
 Dictionary proposals describe the role of a record or field. When the
 evidence supports it, the package adds a cited sentence about missing
@@ -137,8 +166,17 @@ use `example` as that name.
 | `POST /api/documentation/refresh` | `{"database_name":"example","enabled":true,"include_examples":false}` |
 | `GET /api/documentation/dictionary` | `?database_name=example` |
 | `POST /api/documentation/decision` | `{"database_name":"example","target_id":"…","version":"…","action":"edit","text":"Revised definition","reason":"Confirmed with owner"}` |
+| `GET /api/documentation/concepts` | `?database_name=example` |
+| `GET /api/documentation/concepts/{concept_id}` | `?database_name=example` |
+| `GET /api/documentation/concepts/{concept_id}/history` | `?database_name=example` |
+| `POST /api/documentation/concepts/decision` | `{"database_name":"example","id":"…","version":"…","published_version":"","action":"approve"}` |
 | `GET /api/documentation/preflight` | `?database_name=example` |
-| `POST /api/documentation/export` | `{"database_name":"example","format":"ossie"}` or use `"native"` |
+| `POST /api/documentation/export` | `{"database_name":"example","format":"ossie","revision":"…"}` or use `"native"` |
+
+Use the revision from preflight when downloading. For concept decisions use
+the returned `id`, `version` and `published_version`. For edits include
+the revised wording and the ordered indexes of the links to retain in
+`keep_links`, starting with the physical anchor at zero.
 
 Use the returned `target_id` and `version`. Omit `text` for `approve`,
 `reject` and `restore`. Viewers need access to the entire source to read
