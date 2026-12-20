@@ -44,3 +44,154 @@ def test_distinct_branch_labels_explain_source_without_literals(
     assert all("distinguishing" not in docs[k]["text"] for k in ("C1", "C2"))
     assert "distinct_branch_labels" in str(model.invoke.call_args)
     assert "hidden-" not in str((packet, docs, model.invoke.call_args))
+
+
+def test_project_only_unchanged_values_through_renamed_views_and_ctes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from py_ontology.documentation import view_review
+
+    facts = observe(
+        tmp_path / "parts.db",
+        """
+        CREATE TABLE reading(signal REAL);
+        WITH RECURSIVE nums(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM nums WHERE n < 15)
+        INSERT INTO reading SELECT n FROM nums;
+        CREATE VIEW exposed AS SELECT signal AS stream, signal*100 AS scaled FROM reading;
+        CREATE VIEW grading AS
+            WITH x AS (SELECT stream AS raw, scaled, stream*100 AS altered FROM exposed)
+            SELECT raw AS reading, scaled, altered, raw*100 AS amount FROM x;
+        """,
+    )["grading"]
+    origin = facts["C0"]["lineage"]["origins"][0]
+    meaning = "Fraction of capacity used at the sensor"
+    roles = {"reading.0": (origin, meaning)}
+    assert view_review.projection_roles(facts, roles) == {"C0": meaning}
+    # An old binding with a now different column must not supply meaning.
+    assert not view_review.projection_roles(
+        facts, {"reading.0": (dict(origin, column="another"), meaning)}
+    )
+    packet = dict(
+        slots=dict(T="", C0="reading", C1="scaled", C2="altered", C3="amount"),
+        evidence=facts,
+        source_roles=view_review.projection_roles(facts, roles),
+    )
+    model = _reviewer(monkeypatch, '{"T":true,"C0":true,"C1":true,"C2":true,"C3":true}')
+    docs = review.describe(review.Author(), packet)
+    assert docs["C0"]["text"] == f"{meaning} (from exposed.stream)."
+    assert docs["C0"]["basis"] == "inferred"
+    assert all(meaning not in docs[key]["text"] for key in ("C1", "C2", "C3"))
+    assert "reading.0" not in str(model.invoke.call_args)
+    model.invoke.return_value.content = (
+        '{"T":true,"C0":false,"C1":true,"C2":true,"C3":true}'
+    )
+    withheld = review.describe(review.Author(), packet)
+    assert withheld["C0"]["status"] == "unresolved" and not withheld["C0"]["text"]
+
+
+def test_resume_roles_require_fresh_reviewed_fields_and_exclude_private_edits() -> None:
+    from py_ontology.documentation import provider, view_review
+
+    table = provider.Relation(
+        "t", "main", "gauge", "gauge", "table", {"pulse": "x"}, ()
+    )
+    scope = provider.Scope("lake", "test", {"t": table}, ())
+    source = dict(
+        T=dict(table="gauge"),
+        C0=dict(field="pulse", coverage="full", rows=5, nulls=1, blanks=0),
+    )
+    definition = dict(
+        target_id="x",
+        name="pulse",
+        text="Impulse intensity. Some rows in this snapshot have no value here.",
+        kind="column",
+        stale=False,
+        protected=False,
+        status="reviewed",
+        basis="inferred",
+        decision=None,
+    )
+
+    def roles(**changes: object) -> dict:
+        batch = dict(
+            table_id="t", evidence=source, proposals=[dict(definition, **changes)]
+        )
+        return view_review.source_roles(scope, [batch])
+
+    assert roles() == {"x": (table.reference("pulse"), "Impulse intensity")}
+    for change in [
+        dict(text="Unique identifier."),
+        dict(decision="edit", text="An owner note."),
+        dict(decision="reject"),
+        dict(decision="restore"),
+        dict(status="unresolved"),
+        dict(status="withheld"),
+        dict(protected=True),
+        dict(stale=True),
+        dict(target_id="old"),
+    ]:
+        assert not roles(**change)
+    source["C0"]["withheld"] = "restricted input"
+    assert not roles()
+
+
+def test_resume_after_base_checkpoint_supplies_role_to_view_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import closing
+    import sqlite3
+
+    from auto_ontology.dal import documentation as dal, schema as s
+    from auto_ontology.dal.session import store
+    from dev_tools.tests.test_documentation_pipeline import _describe, _seed
+    from dev_tools.tests.test_local_jobs import settings
+    from py_ontology import _jobs
+    from py_ontology._storage import open_storage
+    from py_ontology.documentation import pipeline, policy
+
+    source = tmp_path / "station.sqlite"
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    config = settings(directory, "sqlite://" + str(source))
+    with open_storage(directory), closing(_jobs.Coordinator(config)) as jobs:
+        _seed(source)
+        with closing(sqlite3.connect(source)) as conn:
+            conn.executescript("""
+            WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<15)
+              INSERT INTO point SELECT n FROM seq;
+            CREATE VIEW readings AS SELECT code AS measurement FROM point;
+            """)
+        save = store().query_write
+        save(
+            s.catalog_table.insert().values(
+                id="v", name="readings", schema_id="s", table_type="view"
+            )
+        )
+        save(
+            s.catalog_column.insert().values(
+                id="m", name="measurement", table_id="v", data_type="text"
+            )
+        )
+        jobs.load()
+        options = policy.Policy(True, False, "revision")
+        with closing(jobs.jobs["station"].source.open()) as db:
+            with monkeypatch.context() as first:
+
+                def interrupted(author: review.Author, packet: dict) -> dict:
+                    if "view" in packet["evidence"]["T"]:
+                        raise InterruptedError()
+                    return _describe(author, packet)
+
+                first.setattr(review, "describe", interrupted)
+                pipeline.generate(db, options)
+            run = dal.read("station")["run"]
+            assert run["done"] == ["p"] and run["status"] == "partial"
+
+            model = _reviewer(monkeypatch, '{"T":true,"C0":true}')
+            monkeypatch.setattr(pipeline, "generate_concepts", Mock())
+            pipeline.generate(db, options)
+            completed = dal.read("station")
+            assert completed["run"]["id"] == run["id"]
+            assert completed["run"]["status"] == "complete"
+            assert "Observation code (from point.code)." in str(model.invoke.call_args)
+            assert "observation-one" not in str(model.invoke.call_args)

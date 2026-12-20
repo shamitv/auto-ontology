@@ -374,6 +374,10 @@ def _project(
             origins=inputs(operand, "origins"),
             warnings=[],
         )
+        # A column may name a calculation in a CTE or another view. A single
+        # ultimate input alone does not establish unchanged meaning or scale.
+        if isinstance(value, exp.Column) and columns[id(value)].get("direct"):
+            lineage["direct"] = True
         if isinstance(value, exp.Window):
             lineage["partition"] = _unique(
                 [ref for e in value.args.get("partition_by", []) for ref in inputs(e)]
@@ -610,6 +614,7 @@ def analyze(
                 expression=_label(ref),
                 inputs=[ref],
                 origins=view.field(name)["origins"] if view else [ref],
+                direct=not view or view.field(name).get("direct", False),
             )
         facts = dict(grain="source", sources=[t.reference()])
         keys = view.keys if view else tuple(tuple(x.lower() for x in k) for k in t.keys)

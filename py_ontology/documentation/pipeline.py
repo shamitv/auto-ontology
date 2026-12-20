@@ -14,7 +14,7 @@ from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.dal import documentation as dal
 from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.cancellation import is_cancelled
-from py_ontology.documentation import evidence, measures, provider, review
+from py_ontology.documentation import evidence, measures, provider, review, view_review
 from py_ontology.documentation.policy import Policy
 from py_ontology.documentation.concepts import generate as generate_concepts
 
@@ -99,9 +99,10 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     if source is None:
         return "unsupported_source"
     started = monotonic()
+    catalog = provider.Scope.from_catalog(scope)
     packets = evidence.for_scope(
         source,
-        provider.Scope.from_catalog(scope),
+        catalog,
         include_examples=policy.include_examples,
     )
     scan_ms = round((monotonic() - started) * 1000)
@@ -111,6 +112,7 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
     author.tokens_left -= previous.get("reserved_tokens", 0)
     gaps = False
     unresolved = False
+    roles = None
     for table in sorted(
         scope["tables"], key=lambda t: "view" in packets[t["id"]]["evidence"]["T"]
     ):
@@ -125,7 +127,18 @@ def _process(connector: SQLiteDatabase, policy: Policy, run: Row) -> str | None:
         ids[""] = table["id"]
         before = author.usage.copy()
         start = monotonic()
-        drafts = review.describe(author, _model_packet(packet))
+        data = _model_packet(packet)
+        if "view" in packet["evidence"]["T"]:
+            if roles is None:
+                # Load only once at the table/view boundary. The same
+                # revalidated checkpoints supply roles after a restart.
+                current = dal.read(connector.database_name)
+                live = current["run"]
+                if not live or live["id"] != run["id"] or live["status"] != "running":
+                    raise dal.Conflict("The documentation run changed.")
+                roles = view_review.source_roles(catalog, current["tables"])
+            data["source_roles"] = view_review.projection_roles(data["evidence"], roles)
+        drafts = review.describe(author, data)
         usage = dict(author.usage - before)
         usage.update(elapsed_ms=round((monotonic() - start) * 1000), scan_ms=scan_ms)
         scan_ms = 0
