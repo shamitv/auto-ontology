@@ -314,3 +314,11 @@ def test_assignment_evidence_follows_only_the_cited_outgoing_role(
     assert "assignment" not in fresh[0]["evidence"]
     concept_review.verify(author, "run", fresh, [batch])
     assert model.invoke.call_count == 2 and checkpoint.call_args.args[2] != key
+    batch["proposals"][0].update(
+        refs=["T", "L0"], text="One team with an assigned treasurer."
+    )
+    swapped = candidates(raw, [batch])[0]
+    assert swapped["status"] == "unresolved"
+    assert "does not match" in swapped["evidence"]["warnings"][0]
+    concept_review.verify(author, "run", [swapped], [batch])
+    assert model.invoke.call_count == 2

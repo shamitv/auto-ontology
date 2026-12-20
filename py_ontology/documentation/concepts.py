@@ -219,6 +219,17 @@ def candidates(raw: Row, batches: list[Row]) -> list[Row]:
             )
         if measure.get("uncertainty"):
             warnings.append(measure["uncertainty"])
+        if (
+            verified
+            and assignment
+            and (
+                why := roles.assignment_problem(
+                    proposal["text"], assignment["role_from_name"]
+                )
+            )
+        ):
+            verified = False
+            warnings.append(why)
         if not verified:
             warnings.append("This definition needs owner review.")
         name = _label(table.label)

@@ -328,6 +328,11 @@ def role_problem(text: str, facts: Row, refs: set[str], links: list[str]) -> str
         return "Explain the business role and cite the supporting direct link in role_links"
     for key in links:
         edge = facts[key]
+        if edge["child"] == facts["T"]["table"] and (
+            label := roles.assignment_label(edge)
+        ):
+            if why := roles.assignment_problem(text, label):
+                return why
         if edge["parent"] == facts["T"]["table"] and (
             re.search(r"\b(?:referenced|linked|joined) (?:by|from|to)\b", text, re.I)
             or re.search(

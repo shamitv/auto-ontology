@@ -324,6 +324,13 @@ def test_named_references_preserve_the_direction_of_both_roles(auditors: Row) ->
     assert roles.row_alternative(auditors, {}) == dict(
         text="One auditor with an assigned mentor.", refs=["L2"]
     )
+    assert grounding.role_problem(
+        "One auditor with an assigned supervisor.", auditors, {"L2"}, ["L2"]
+    )
+    assert not roles.assignment_problem(
+        "A lab assigned a field instructor.", "field instr"
+    )
+    assert roles.assignment_problem("A lab assigned a music instructor.", "field instr")
     for refs in (["L1", "L2"], ["L2"]):
         assert grounding.role_problem(
             "An auditor who schedules inspections and has a mentor.",

@@ -170,6 +170,25 @@ def assignment_label(edge: Row) -> str | None:
     return label
 
 
+def assignment_problem(text: str, label: str) -> str:
+    """Check explicit role claims without guessing that different jobs are synonyms."""
+    match = re.search(
+        r"\b(?:an? assigned|assigned an?)\s+([a-z]+(?:[ -][a-z]+)*)", text, re.I
+    )
+    if not match:
+        return ""
+    stated = re.findall(r"[a-z]+", match[1].casefold())
+    expected = label.split()
+    # Allow a shortened key token to be spelled out in prose. Require
+    # every qualifier in order so a shared last word cannot hide a swap.
+    if len(stated) >= len(expected) and all(
+        word == token or (len(token) >= 3 and word.startswith(token))
+        for token, word in zip(expected, stated)
+    ):
+        return ""
+    return "The assignment does not match the role named by the checked reference."
+
+
 def row_alternative(facts: Row, scope: Row) -> Row | None:
     """Shorten a disputed table draft using only checked direct bindings."""
     if (role := scope.get("lookup_role")) and not facts[role["link"]].get("view_link"):
