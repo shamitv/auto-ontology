@@ -5,7 +5,7 @@
 [project]
 name = "py-ontology"
 version = "1.4.0"
-description = "Local Auto-Ontology application and Python service"
+description = "Turn database schemas into a business glossary, data dictionary and portable semantic models for AI and analytics."
 readme = "docs/plans/py-ontology/pypi.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "OPEN_SOURCE_NOTICE"]
