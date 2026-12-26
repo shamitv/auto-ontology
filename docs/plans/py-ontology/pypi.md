@@ -66,9 +66,16 @@ the converter omits.
 
 ## Document your first database
 
-Use CPython 3.12 or 3.13 on Linux x86-64. The package includes the browser UI,
-FastAPI server, background workers and a local SQLite store. You can run it
-without Docker, Podman or Node.js.
+Use CPython 3.12 or 3.13. The package includes the browser UI, FastAPI server,
+background workers and a local SQLite store. You can run it without Docker,
+Podman or Node.js.
+
+Linux, macOS and native Windows use the same wheel. Pip selects the
+dependencies for your system, including `pywin32` on Windows. Use a
+local disk and let the service create a new private data directory.
+On Windows, use NTFS. WSL is optional.
+
+### Linux and macOS
 
 ```sh
 python3.12 -m venv .venv
@@ -77,6 +84,16 @@ python -m pip install py-ontology
 py-ontology start --data-dir ./ontology-data --port 0
 ```
 
+### Windows PowerShell
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install py-ontology
+.\.venv\Scripts\py-ontology.exe start --data-dir .\ontology-data --port 0
+```
+
+### First sign-in
+
 Enter an administrator email and a password of at least 12 characters.
 Open the local URL printed in the terminal and sign in.
 
@@ -84,7 +101,8 @@ Open the local URL printed in the terminal and sign in.
    output and tool calling, plus an embedding model. Enter the OpenAI-compatible
    endpoint URLs, model IDs and any required API keys.
 2. In **Settings → Connections**, test and save a SQLite connection. Enter
-   the absolute path to an existing file outside `./ontology-data`.
+   the absolute path to an existing file outside `./ontology-data`, such
+   as `C:\Data\sales.sqlite` or `/home/me/data/sales.sqlite`.
    Py-Ontology opens it read-only and starts drafting after indexing.
 3. Open **Documentation** to compare drafts with the evidence. Review linked
    terms under **Concepts**.

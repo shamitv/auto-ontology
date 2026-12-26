@@ -180,9 +180,12 @@ files. Retain PostgreSQL-specific profiling for PostgreSQL sources.
 
 Use the existing [Hatchling build](../../../pyproject.toml) and ship one
 platform-independent application wheel. Pip selects compatible native Python
-dependencies for the target. The first supported targets are Linux x86-64
-and WSL 2. A portable wheel tag alone does not establish support for other
-platforms.
+dependencies for the target, including `pywin32` only on Windows. Keep
+platform-specific file locks, access controls, socket transfer and console
+signals behind the same CLI and Python interface. Run the full installation,
+service, worker and browser suite against the same wheel and sdist on Linux
+x86-64, macOS and native Windows. See the
+[platform coverage table](release-candidate.md#platform-coverage).
 
 - **UI provenance.** Build the browser assets from the exact source snapshot
   in the UI tarball. Include a pinned lockfile, build instructions, licenses

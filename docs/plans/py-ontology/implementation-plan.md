@@ -16,8 +16,9 @@ answer questions and retain history after restart.
 Ship a single Python application with a compiled React UI, its matching UI
 source tarball and a private SQLite database. The end user needs no Docker,
 Podman, Kubernetes, Node.js, PostgreSQL server, pgvector, Git or compiler.
-The user supplies reachable model endpoints and source data. Test CPython
-3.12 and 3.13 on Linux x86-64 and Ubuntu under WSL 2.
+The user supplies reachable model endpoints and source data. Require full
+acceptance on Linux x86-64 with CPython 3.12 and 3.13. Track additional
+[platform coverage](release-candidate.md#platform-coverage) separately.
 
 This plan supersedes the [earlier native wheel proposal](../native-pip-package/implementation-plan.md).
 Use fresh instances. Keep previous releases available to existing operators.
@@ -107,13 +108,26 @@ py-ontology --version
 py-ontology start --data-dir ./data --port 0
 ```
 
+In Windows PowerShell, use the same wheel directly.
+
+```powershell
+$wheel = (Resolve-Path .\dist\py_ontology-1.4.0-py3-none-any.whl).Path
+$work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP (New-Guid))
+Set-Location $work.FullName
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install $wheel
+.\.venv\Scripts\py-ontology.exe --version
+.\.venv\Scripts\py-ontology.exe start --data-dir .\data --port 0
+```
+
 On first start, enter the administrator email and type the hidden password
 twice. Use at least 12 characters. Open the printed URL to
 [sign in and configure models and connections](local-api.md).
 Press Ctrl+C to stop the instance and release its
 directory lock. Omit `--port` for port 3010. The service creates its data
-directory with mode `0700`. If the directory already exists, it must be
-private and owned by the current user. Use a separate directory per instance.
+directory with mode `0700` on POSIX or a restricted, inheritable access
+control list on Windows. Use a separate private directory per instance
+on a local disk. Let the service create it on NTFS on Windows.
 
 The Python interface owns the same process and stops it on context exit.
 The example reopens the directory initialized above. For a new directory,
@@ -209,8 +223,9 @@ PostgreSQL connection during application startup and local operations.
 
 ### SQLite storage and recovery
 
-Starting the development wheel creates `ontology.sqlite3` (mode `0600`) in
-the instance directory. Keep the directory on a writable local filesystem.
+Starting the development wheel creates `ontology.sqlite3` in the instance
+directory. It uses mode `0600` on POSIX and inherits directory permissions
+on Windows. Keep the directory on a writable local filesystem.
 Use the same directory to reopen the instance. The service takes its lock
 before checking the [packaged SQLite migrations](../../../auto_ontology/dal/migrations_sqlite/versions).
 It refuses foreign databases, unknown revisions and incomplete schemas.
@@ -223,8 +238,10 @@ database. Protect backups like the live database.
 
 To recover after a failed upgrade, stop the instance and keep the original
 directory intact, including its SQLite sidecar files. Create a fresh private
-directory with mode `0700`. Copy the verified pre-upgrade backup there as
-`ontology.sqlite3` with mode `0600`. Start the matching previous package
+directory and copy the verified pre-upgrade backup there as
+`ontology.sqlite3`. On POSIX use directory mode `0700` and file mode `0600`.
+On Windows, use a fresh directory with the same restricted, inheritable
+NTFS permissions as the original. Start the matching previous package
 with `--data-dir` pointing at that directory. Check health and retained
 records before retiring the original. PostgreSQL migrations and the previous
 deployment remain independent.
@@ -566,18 +583,22 @@ py_ontology/
    Verify the exact candidate from TestPyPI using production PyPI for its
    dependencies. Record the artifact hashes before authorizing production.
 
-**Acceptance.** Complete the matrix below with the staged candidate. Verify
-that installing and starting the application neither compiles the UI nor
-downloads additional application assets. Browser rebuilds are a separate
+**Acceptance.** Complete the required checks below with the staged candidate.
+Verify that installing and starting the application neither compiles the UI
+nor downloads additional application assets. Browser rebuilds are a separate
 build-machine check.
 
 ## Release checks
 
-Run the installation and browser tests on both supported Python versions
-on Linux x86-64 and WSL 2. Use deterministic model fixtures for CI and a
-separate configured live-model run for release evidence. Do not put
-provider secrets or customer data in fixtures. Record which connector
-checks used a live service and which used a driver test double.
+Run the same installation, service, worker and browser tests on Linux
+x86-64, macOS and native Windows with both supported Python versions.
+Linux checks gate TestPyPI staging. macOS and Windows checks are advisory.
+WSL 2 testing is optional.
+
+Use deterministic model fixtures for CI and a separate configured live-model
+run for release evidence. Do not put provider secrets or customer data in
+fixtures. Record which connector checks used a live service and which used
+a driver test double.
 
 | Check | Evidence |
 | --- | --- |

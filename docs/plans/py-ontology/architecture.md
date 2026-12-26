@@ -15,8 +15,10 @@ the models and the data to analyze.
 
 This proposal supersedes the [native wheel design](../native-pip-package/architecture.md).
 It replaces the [current deployment](../../architecture.md) in stages. The
-commands and interfaces below describe the target release. The first tested
-platforms are x86-64 Linux and Ubuntu on WSL 2 with CPython 3.12 and 3.13.
+commands and interfaces below describe the target release. One wheel and
+one source archive target CPython 3.12 and 3.13 on Linux, macOS and native
+Windows. See [platform coverage](release-candidate.md#platform-coverage)
+for required and advisory checks.
 
 ## Start an instance
 
@@ -26,6 +28,9 @@ source .venv/bin/activate
 python -m pip install py-ontology
 py-ontology start
 ```
+
+On Windows, use the [PowerShell commands](pypi.md#windows-powershell).
+Omit `--data-dir` and `--port` to use the defaults shown here.
 
 On first start, collect the administrator email and prompt twice for a hidden
 password. Initialize the instance, print its URL and run in the foreground.
@@ -99,7 +104,7 @@ background workers.
 
 | Input | Environment or default | Required when |
 | --- | --- | --- |
-| Instance directory | `PY_ONTOLOGY_DATA_DIR`, default `$XDG_DATA_HOME/py-ontology` or `~/.local/share/py-ontology` | Created automatically on launch |
+| Instance directory | `PY_ONTOLOGY_DATA_DIR`. Windows defaults to `%LOCALAPPDATA%\py-ontology`, Linux and macOS to `$XDG_DATA_HOME/py-ontology` or `~/.local/share/py-ontology` | Created automatically on launch |
 | Host, port and log level | `PY_ONTOLOGY_HOST`, `PY_ONTOLOGY_PORT`, `PY_ONTOLOGY_LOG_LEVEL`, default `127.0.0.1`, `3010`, `INFO` | Optional |
 | Bootstrap admin | `AUTO_ONTOLOGY_ADMIN_EMAIL`, `AUTO_ONTOLOGY_ADMIN_PASSWORD` | Once per new instance. Unattended first launch requires both. |
 | Reasoning chat | `REASONING_ENDPOINT`, `REASONING_MODEL`, `REASONING_API_KEY` | Before compilation and chat |
@@ -131,6 +136,12 @@ model = "chat-model"
 endpoint = "http://127.0.0.1:8081/v1"
 model = "embedding-model"
 ```
+
+For a local SQLite or DuckDB source, use a file URL with the connector
+scheme and percent-encode special characters. For example, the Windows
+path `C:\My Data\sales.sqlite` becomes `sqlite:///C:/My%20Data/sales.sqlite`.
+In the browser, enter the native absolute path. Keep file sources on
+a local drive.
 
 Resolve relative TOML paths against the configuration file's directory.
 Resolve explicit CLI and Python paths against the caller's working directory.
@@ -192,8 +203,15 @@ broker or second public port is required.
 | Source databases | User-owned records. Query through the selected connector using read-only credentials or file access. Never run application migrations against a source. |
 | Model providers | Receive requests only for configured roles. Show the administrator which endpoints will receive prompts, schema information and sample values before ingestion. |
 
-Keep application state on a local filesystem. On WSL 2, default to the Linux
-home directory. Protect the data directory with owner-only permissions.
+Keep application state on a local filesystem. Linux and macOS use POSIX
+owner checks, file modes and `flock`. Windows uses NTFS access control
+lists and `LockFileEx`. The Windows instance directory must restrict access
+to its owner, SYSTEM and local Administrators, with permissions inherited
+by new files. Let the application create it. The parent passes a private
+control socket to the server by file descriptor on POSIX and by sharing
+the socket with the child process on Windows. Closing that channel signals
+the server to stop.
+
 Keep SQLite, backup and key files outside the static file root. Reject any
 file source that resolves to private instance state, including aliases.
 

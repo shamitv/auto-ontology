@@ -41,7 +41,8 @@ enough.
 
 For the standalone Python package under development, see the
 [development wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-development-wheel).
-The wheel serves a compiled React UI and FastAPI on loopback and stores
+One wheel targets Linux, macOS and native Windows with CPython 3.12 or 3.13.
+It serves a compiled React UI and FastAPI on loopback and stores
 instance data in SQLite. It includes the matching UI source archive.
 First launch prompts for an administrator account. You can
 [sign in and configure models and sources](docs/plans/py-ontology/local-api.md)
@@ -52,6 +53,8 @@ semantic layer automatically. Open Chat when a source shows **Ready**.
 You can also [start an instance from Python](docs/plans/py-ontology/architecture.md#python-service)
 and wait for it to accept questions. Maintainers can
 [build and verify the wheel and source distribution](docs/plans/py-ontology/release-candidate.md).
+See [platform coverage](docs/plans/py-ontology/release-candidate.md#platform-coverage)
+for the required Linux checks and advisory macOS and Windows runs. WSL 2 is optional.
 
 ### Docker Compose quickstart
 
