@@ -21,6 +21,8 @@ acceptance on Linux x86-64 with CPython 3.12 and 3.13. Track additional
 [platform coverage](release-candidate.md#platform-coverage) separately.
 
 This plan supersedes the [earlier native wheel proposal](../native-pip-package/implementation-plan.md).
+The [NVIDIA 1.5.0 integration plan](../nvidia-1.5.0-integration/README.md)
+covers upstream changes to storage, conversation memory and packaging.
 Use fresh instances. Keep previous releases available to existing operators.
 Defer enterprise identity federation, OAuth/MCP authorization and Kumo until
 they can run against the new access and deployment model.
