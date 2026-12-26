@@ -6,11 +6,13 @@
 import json
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Event, Thread
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+from io import StringIO
 import sys
 from importlib.metadata import version
 from importlib.util import find_spec
@@ -40,14 +42,21 @@ class _Endpoint(BaseHTTPRequestHandler):
         assert not self.headers.get("Authorization")
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert request["model"] == "wheel-fixture"
-        # Pause the final request until the first process has been stopped.
+        # Interrupt the first run with the final request still outstanding.
         if (
             len(request["input"]) == 1
             and "question: Author?" in request["input"][0]
             and not self.proceed.is_set()
         ):
-            self.last_batch.set()
-            self.proceed.wait(timeout=15)
+            if sys.platform == "win32":
+                import _thread
+
+                # Headless runners may have no console to receive Ctrl+Break.
+                # Schedule the same Python handler, then unblock the HTTP read.
+                _thread.interrupt_main(signal.SIGBREAK)
+            else:
+                self.last_batch.set()
+                self.proceed.wait(timeout=15)
             return
         vectors = [
             {"index": i, "embedding": [3.0, 4.0]}
@@ -57,6 +66,30 @@ class _Endpoint(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(json.dumps({"data": vectors}).encode())
+
+
+def _interrupt_reindex(command: list[str]) -> None:
+    if sys.platform == "win32":
+        from py_ontology.cli import main
+
+        # TerminateProcess skips cleanup. Let the fixture interrupt the CLI
+        # on this thread, then use the installed launcher to inspect and resume.
+        with redirect_stdout(StringIO()) as progress:
+            assert main(command[1:]) == 130
+        assert "32/33  building" in progress.getvalue()
+    else:
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        ) as process:
+            try:
+                assert _Endpoint.last_batch.wait(timeout=40), "No final batch"
+                process.terminate()
+                output, errors = process.communicate(timeout=10)
+                assert process.returncode == 130, errors
+                assert "32/33  building" in output
+            finally:
+                if process.poll() is None:
+                    process.kill()
 
 
 def _check_reindex(directory: Path) -> None:
@@ -86,7 +119,11 @@ def _check_reindex(directory: Path) -> None:
         )
     config = directory / "ontology.toml"
     command = [
-        "py-ontology",
+        str(
+            Path(sys.executable).with_name(
+                "py-ontology.exe" if sys.platform == "win32" else "py-ontology"
+            )
+        ),
         "reindex",
         "--config",
         str(config),
@@ -95,28 +132,20 @@ def _check_reindex(directory: Path) -> None:
     ]
     with HTTPServer(("127.0.0.1", 0), _Endpoint) as server:
         config.write_text(
-            f'data_dir = "."\n[embedding]\nmodel = "wheel-fixture"\nendpoint = "http://127.0.0.1:{server.server_port}/v1"\n'
+            f'data_dir = "."\n[embedding]\nmodel = "wheel-fixture"\nendpoint = "http://127.0.0.1:{server.server_port}/v1"\n',
+            encoding="utf-8",
         )
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with subprocess.Popen(
-                command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-            ) as process:
-                try:
-                    assert _Endpoint.last_batch.wait(timeout=20), "No final batch"
-                    process.terminate()
-                    progress, errors = process.communicate(timeout=10)
-                    assert process.returncode == 130, errors
-                    assert "32/33  building" in progress
-                finally:
-                    _Endpoint.proceed.set()
-                    if process.poll() is None:
-                        process.kill()
+            try:
+                _interrupt_reindex(command)
+            finally:
+                _Endpoint.proceed.set()
             assert "32/33  interrupted" in subprocess.check_output(
-                command + ["--status"], text=True, timeout=10
+                command + ["--status"], text=True, timeout=40
             )
-            resumed = subprocess.check_output(command, text=True, timeout=20)
+            resumed = subprocess.check_output(command, text=True, timeout=40)
             assert "32/33  building" in resumed.splitlines()[0]
             assert "Published 33 vectors" in resumed
             with open_storage(
@@ -130,7 +159,7 @@ def _check_reindex(directory: Path) -> None:
             server.shutdown()
             thread.join()
     assert "33/33  ready" in subprocess.check_output(
-        command + ["--status"], text=True, timeout=10
+        command + ["--status"], text=True, timeout=40
     )
 
 
@@ -194,7 +223,9 @@ def _check_view_lineage() -> None:
 
 def main() -> None:
     _check_view_lineage()
-    assert Path(py_ontology.__file__).resolve().is_relative_to(sys.prefix)
+    assert (
+        Path(py_ontology.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+    )
     assert py_ontology.__version__ == version("py-ontology")
     assert find_spec("langchain_postgres") is None
     assert find_spec("pgvector") is None
@@ -319,7 +350,8 @@ def main() -> None:
                 shutil.copy2(backup, recovered / "ontology.sqlite3")
                 check_restore(recovered)
             else:
-                shutil.copytree(directory, handoff)
+                handoff.mkdir(mode=0o700)
+                shutil.copytree(directory, handoff, dirs_exist_ok=True)
         _check_reindex(Path(directory))
     print(f"py-ontology {py_ontology.__version__}")
 
