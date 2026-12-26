@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       testpypi:
-        description: "Publish this protected tag to TestPyPI after the Linux and WSL checks"
+        description: "Publish this protected tag to TestPyPI after both required Python checks"
         type: boolean
         default: false
 
@@ -53,13 +53,12 @@ jobs:
 
   verify:
     needs: build
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python: ["3.12", "3.13"]
-        runner: ${{ fromJSON(inputs.testpypi && '["ubuntu-latest","py-ontology-wsl2"]' || '["ubuntu-latest"]') }}
-    runs-on: ${{ matrix.runner }}
-    steps:
+    steps: &verify-distributions
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -77,14 +76,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "24.23.0"
-      - name: Check target environment
-        env:
-          TARGET: ${{ matrix.runner }}
-        run: |
-          test "$(uname -sm)" = "Linux x86_64"
-          if [ "$TARGET" = py-ontology-wsl2 ]; then
-            grep -qi 'microsoft.*WSL2' /proc/sys/kernel/osrelease
-          fi
       - name: Prepare browser harness
         working-directory: frontend
         run: |
@@ -92,6 +83,19 @@ jobs:
           pnpm exec playwright install chromium
       - name: Install and exercise both distributions
         run: python dev_tools/check_install.py --browser
+
+  # Independent of the upload path. A missing runner must never hold up staging.
+  compatibility:
+    name: Advisory (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    steps: *verify-distributions
 
   testpypi:
     if: inputs.testpypi && github.ref_protected

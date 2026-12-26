@@ -12,8 +12,28 @@ from zipfile import ZipFile, ZipInfo
 from hashlib import sha256
 
 import pytest
+import yaml
 
 from dev_tools import check_install, release_candidate as release
+
+
+def test_only_required_installations_gate_testpypi() -> None:
+    workflow = release.ROOT / ".github/workflows/py-ontology-candidate.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    assert jobs["testpypi"]["needs"] == "verify"
+    assert jobs["verify"]["needs"] == "build"
+    assert jobs["verify"]["runs-on"] == "ubuntu-latest"
+    assert jobs["verify"]["strategy"]["matrix"] == {"python": ["3.12", "3.13"]}
+    assert jobs["compatibility"]["continue-on-error"] is True
+    assert jobs["compatibility"]["needs"] == "build"
+    assert jobs["compatibility"]["strategy"]["matrix"]["os"] == [
+        "macos-latest",
+        "windows-latest",
+    ]
+    assert jobs["compatibility"]["strategy"]["matrix"]["python"] == ["3.12", "3.13"]
+    steps = jobs["verify"]["steps"]
+    assert steps == jobs["compatibility"]["steps"]
+    assert steps[-1]["run"] == "python dev_tools/check_install.py --browser"
 
 
 def test_windows_runs_the_same_installed_application_checks(
