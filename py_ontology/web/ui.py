@@ -17,6 +17,10 @@ from starlette.types import Scope
 from py_ontology import __version__
 from py_ontology.web.security import ProtectedRoute
 
+# Use the standard Python media types for bundled resources. Windows
+# registry overrides (e.g. text/plain for .js) break module loading.
+_MEDIA_TYPES = mimetypes.MimeTypes()
+
 PAGES = {
     "",
     "login",
@@ -57,7 +61,9 @@ PAGES = {
 def browser_assets() -> frozenset[str]:
     package = files("py_ontology")
     try:
-        manifest = json.loads(package.joinpath("sources", "manifest.json").read_text())
+        manifest = json.loads(
+            package.joinpath("sources", "manifest.json").read_text(encoding="utf-8")
+        )
         names = frozenset(manifest["assets"])
         if (
             manifest["version"] == __version__
@@ -102,7 +108,7 @@ def mount(app: FastAPI) -> None:
             raise HTTPException(404, "Not found")
         data = files("py_ontology").joinpath("static", resource).read_bytes()
         immutable = resource.startswith("assets/")
-        media_type = mimetypes.guess_type(resource)[0] or "application/octet-stream"
+        media_type = _MEDIA_TYPES.guess_type(resource)[0] or "application/octet-stream"
         headers = {
             "Cache-Control": "public, max-age=31536000, immutable"
             if immutable

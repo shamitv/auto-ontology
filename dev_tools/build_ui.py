@@ -116,7 +116,9 @@ def hashes(root: Path) -> dict[str, str]:
 
 
 def version_of(root: Path) -> str:
-    return tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+    return tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["version"]
 
 
 def verify(root: Path) -> None:
@@ -126,7 +128,7 @@ def verify(root: Path) -> None:
     path = src / f"frontend-{version}.tar.gz"
     if src.is_symlink() or set(hashes(src)) != {path.name, "manifest.json"}:
         raise ValueError("Missing or unexpected UI source files")
-    manifest = json.loads((src / "manifest.json").read_text())
+    manifest = json.loads((src / "manifest.json").read_text(encoding="utf-8"))
     if (
         version != manifest["version"]
         or sha256(path.read_bytes()).hexdigest() != manifest["source_sha256"]
@@ -185,7 +187,9 @@ def build(root: Path, *, offline: bool = False, compare: bool = False) -> None:
         subprocess.run(["pnpm", "run", "build:standalone"], cwd=project, check=True)
         output = project / "out"
         assets = hashes(output)
-        chunks = json.loads((output / ".vite/manifest.json").read_text())
+        chunks = json.loads(
+            (output / ".vite/manifest.json").read_text(encoding="utf-8")
+        )
         for chunk in chunks.values():
             for name in [
                 chunk["file"],
@@ -205,7 +209,7 @@ def build(root: Path, *, offline: bool = False, compare: bool = False) -> None:
             "assets": assets,
         }
         (src / "manifest.json").write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         if compare:
             verify(root)

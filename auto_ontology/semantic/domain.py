@@ -30,7 +30,7 @@ def load_domain_summary(database_name: str) -> DomainSummary | None:
     if not path.exists():
         return None
     try:
-        return DomainSummary.model_validate_json(path.read_text())
+        return DomainSummary.model_validate_json(path.read_text(encoding="utf-8"))
     except Exception:
         logger.warning("Failed to load domain summary from %s", path)
         return None

@@ -29,7 +29,7 @@ class UIHook(BuildHookInterface):
             # The vendored Kumo index belongs to the checkout. Keep all
             # project metadata identical when rebuilding from the sdist.
             source = root / "pyproject.toml"
-            text = source.read_text()
+            text = source.read_text(encoding="utf-8")
             before, marker, after = text.partition("[[tool.uv.index]]")
             if not marker:
                 return
@@ -40,7 +40,7 @@ class UIHook(BuildHookInterface):
                 raise RuntimeError("Could not isolate the checkout-only index")
             self._stage = TemporaryDirectory()
             config = Path(self._stage.name) / "pyproject.toml"
-            config.write_text(public)
+            config.write_text(public, encoding="utf-8")
             includes = build_data["force_include"]
             del includes[str(source)]
             includes[str(config)] = "pyproject.toml"

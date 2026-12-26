@@ -27,7 +27,9 @@ from py_ontology import _secrets
 from py_ontology.web import authors
 from py_ontology.web.accounts import LoginThrottle, digest, public_user
 
-POLICY = json.loads(files("py_ontology.web").joinpath("permissions.json").read_text())
+POLICY = json.loads(
+    files("py_ontology.web").joinpath("permissions.json").read_text(encoding="utf-8")
+)
 COOKIE = "py_ontology_session"
 
 
