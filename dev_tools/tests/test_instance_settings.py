@@ -3,10 +3,13 @@
 
 """Configuration isolation and filesystem ownership for local instances."""
 
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from py_ontology import config
 from py_ontology._instance import instance_lock
 from py_ontology.config import ModelEndpoint, load_settings
 
@@ -16,7 +19,8 @@ def test_defaults_and_no_implicit_dotenv(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("PY_ONTOLOGY_PORT=9123\nREASONING_MODEL=unsolicited")
-    settings = load_settings(environ={"XDG_DATA_HOME": str(tmp_path)})
+    key = "LOCALAPPDATA" if os.name == "nt" else "XDG_DATA_HOME"
+    settings = load_settings(environ={key: str(tmp_path)})
     assert settings.data_dir == tmp_path / "py-ontology"
     assert (settings.host, settings.port, settings.log_level) == (
         "127.0.0.1",
@@ -25,6 +29,19 @@ def test_defaults_and_no_implicit_dotenv(
     )
     assert settings.reasoning is settings.embedding is None
     assert not settings.sources and not settings.rerank_enabled
+
+
+def test_windows_uses_local_app_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "sys", SimpleNamespace(platform="win32"))
+    env = {"LOCALAPPDATA": str(tmp_path)}
+    assert load_settings(environ=env).data_dir == tmp_path / "py-ontology"
+    assert (
+        load_settings(environ={}).data_dir == Path.home() / "AppData/Local/py-ontology"
+    )
+    env["PY_ONTOLOGY_DATA_DIR"] = str(tmp_path / "chosen")
+    assert load_settings(environ=env).data_dir == tmp_path / "chosen"
 
 
 def test_precedence_and_secret_isolation(
@@ -104,10 +121,33 @@ def test_bad_options_never_echo_values(option: dict[str, str]) -> None:
     assert "secret" not in str(error.value)
 
 
+def grant_public_read(path: Path) -> None:
+    if os.name == "nt":
+        import win32con
+        import win32security as security
+
+        info = security.DACL_SECURITY_INFORMATION
+        descriptor = security.GetFileSecurity(str(path), info)
+        acl = descriptor.GetSecurityDescriptorDacl()
+        acl.AddAccessAllowedAce(
+            security.ACL_REVISION,
+            win32con.GENERIC_READ,
+            security.ConvertStringSidToSid("S-1-1-0"),  # Everyone.
+        )
+        descriptor.SetSecurityDescriptorDacl(True, acl, False)
+        security.SetFileSecurity(str(path), info, descriptor)
+    else:
+        path.chmod(0o755 if path.is_dir() else 0o644)
+
+
 def test_instance_lock(tmp_path: Path) -> None:
     private = tmp_path / "data"
     with instance_lock(private):
-        assert private.stat().st_mode & 0o777 == 0o700
+        if os.name == "nt":
+            with pytest.raises(PermissionError):
+                (private / ".instance.lock").unlink()
+        else:
+            assert private.stat().st_mode & 0o777 == 0o700
         with (
             pytest.raises(RuntimeError, match="Another instance"),
             instance_lock(private),
@@ -117,6 +157,22 @@ def test_instance_lock(tmp_path: Path) -> None:
             pass
     with instance_lock(private):
         pass
-    private.chmod(0o755)
+    grant_public_read(private)
     with pytest.raises(PermissionError, match="private"), instance_lock(private):
         pytest.fail("Unprotected directory accepted")
+
+
+def test_instance_lock_rejects_redirects(tmp_path: Path) -> None:
+    private = tmp_path / "data"
+    with instance_lock(private):
+        pass
+    redirect = tmp_path / "redirect"
+    if os.name == "nt":
+        import _winapi
+
+        # A junction is a reparse point that does not require symlink privilege.
+        _winapi.CreateJunction(str(private), str(redirect))
+    else:
+        redirect.symlink_to(private, target_is_directory=True)
+    with pytest.raises(OSError), instance_lock(redirect):
+        pytest.fail("Instance followed a redirected path")

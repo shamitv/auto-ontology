@@ -54,6 +54,7 @@ build artifact — see `pyproject.toml`, `frontend/package.json`, and the
 | pyodbc | >=5.3.0 | MIT | https://github.com/mkleehammer/pyodbc |
 | python-dotenv | >=1.2.3 | BSD-3-Clause | https://github.com/theskumar/python-dotenv |
 | python-multipart | >=0.0.32 | Apache-2.0 | https://github.com/Kludex/python-multipart |
+| pywin32 (Windows only) | >=312 | PSF | https://github.com/mhammond/pywin32 |
 | PyYAML | >=6.0.3 | MIT | https://github.com/yaml/pyyaml |
 | regex | >=2026.7.19 | Apache-2.0 AND CNRI-Python | https://github.com/mrabarnett/mrab-regex |
 | Requests | >=2.34.2 | Apache-2.0 | https://github.com/psf/requests |

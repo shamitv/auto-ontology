@@ -8,6 +8,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+import sys
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -201,7 +202,10 @@ def load_settings(
 
     values.update({name: val for name, val in overrides.items() if val is not None})
 
-    root = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    if sys.platform == "win32":
+        root = Path(env.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        root = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     directory = values.get("data_dir", root / "py-ontology")
     if not isinstance(directory, (str, Path)) or not directory:
         raise ValueError("data_dir cannot be empty")
