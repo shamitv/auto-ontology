@@ -34,6 +34,7 @@ import pandas as pd
 from typing import Optional
 
 from auto_ontology.connectors.base import SQLDatabase, StatementTimeout
+from auto_ontology.connectors.local_files import source_path
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,10 @@ class DuckDBDatabase(SQLDatabase):
     ) -> None:
         db_path = connection_string
         if db_path.startswith("duckdb://"):
+            # Preserve the legacy duckdb://:memory: and relative path forms.
             db_path = db_path[len("duckdb://") :]
+            if db_path.startswith("/") or Path(db_path).is_absolute():
+                db_path = str(source_path(connection_string))
         options = (
             {"enable_external_access": False, "lock_configuration": True}
             if isolated

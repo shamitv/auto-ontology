@@ -15,12 +15,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import unquote, urlparse
 
 import pandas as pd
 
 from auto_ontology.catalog.constants import TableTypes
 from auto_ontology.connectors.base import SQLDatabase, StatementTimeout
+from auto_ontology.connectors.local_files import source_path
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +55,7 @@ def _fold_identifier(name: str) -> str:
 def _sqlite_path_from_connection_string(connection_string: str) -> Path:
     """Resolve a ``sqlite:///`` URI or bare filesystem path to a ``.sqlite`` file."""
     if connection_string.startswith("sqlite:"):
-        parsed = urlparse(connection_string)
-        path = unquote(parsed.path)
-        if not path:
-            raise ValueError(f"Invalid SQLite connection string: {connection_string!r}")
-        return Path(path)
+        return source_path(connection_string)
     return Path(connection_string)
 
 
@@ -72,6 +68,7 @@ class SQLiteDatabase(SQLDatabase):
         A SQLite URI or filesystem path, e.g.::
 
             sqlite:////absolute/path/to/db.sqlite
+            sqlite:///C:/data/db.sqlite
             /absolute/path/to/db.sqlite
     """
 

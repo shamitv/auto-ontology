@@ -15,15 +15,14 @@ from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
-from pathlib import Path
 import sqlite3
 from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from sqlalchemy import func, select
 
 from auto_ontology.catalog.table_filter import from_connection
+from auto_ontology.connectors.local_files import require_local_path, source_path
 from auto_ontology.dal import application as app, schema as s
 from auto_ontology.dal.session import is_local, store, write_transaction
 from auto_ontology.dal.tags import PII_TAG_NAME
@@ -58,10 +57,13 @@ def _digest(value: Any) -> str:
 
 def _stamp(url: str) -> list[tuple[int, ...]]:
     """Detect replacement and writes, including uncheckpointed WAL commits."""
-    parts = urlsplit(url)
-    if parts.scheme != "sqlite" or parts.netloc or parts.query or parts.fragment:
+    if not url.startswith("sqlite://"):
         raise Conflict("Documentation requires a local SQLite source.")
-    source = Path(unquote(parts.path))
+    try:
+        source = source_path(url)
+        require_local_path(source)
+    except ValueError:
+        raise Conflict("Documentation requires a local SQLite source.") from None
     stamps = []
     for path in (source, source.with_name(source.name + "-wal")):
         try:

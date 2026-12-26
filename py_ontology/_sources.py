@@ -15,6 +15,11 @@ from urllib.parse import urlsplit
 from auto_ontology.catalog.table_filter import from_connection
 from auto_ontology.connectors import registry
 from auto_ontology.connectors.connection_string_factory import build_connection_string
+from auto_ontology.connectors.local_files import (
+    require_local_path,
+    source_path,
+    source_url,
+)
 from auto_ontology.server.connections.service import (
     SECRET_FIELDS,
     _validate_required_fields,
@@ -113,11 +118,11 @@ def candidate(data: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def local_path(path: str) -> Path:
+def local_path(path: str | Path) -> Path:
     source = Path(path)
-    if not source.is_absolute():
-        raise ValueError()
+    require_local_path(source)
     source = source.resolve(strict=True)
+    require_local_path(source)
     if (
         source.is_relative_to(_secrets.directory().resolve())
         or not source.is_file()
@@ -176,9 +181,7 @@ class Source:
     @classmethod
     def saved(cls, row: dict[str, Any]) -> "Source":
         if row["type"] in {"sqlite", "duckdb"}:
-            url = (
-                row["type"] + "://" + Path(row["path"]).as_uri().removeprefix("file://")
-            )
+            url = source_url(row["type"], Path(row["path"]))
         else:
             url = build_connection_string(row)
         return cls(row["database"], url, row)
@@ -190,7 +193,7 @@ class Source:
         query = parse_qs(parts.query)
         name = unquote(parts.path.strip("/").split("/")[0])
         if kind in {"sqlite", "duckdb"}:
-            name = Path(unquote(parts.path)).stem
+            name = source_path(url).stem
         elif kind == "snowflake":
             name = (query.get("metadata_database") or query.get("database") or [name])[
                 0
@@ -206,9 +209,7 @@ class Source:
         kind = parts.scheme.split("+")[0]
         scope = from_connection(self.options)
         if kind in {"sqlite", "duckdb"}:
-            if parts.netloc or parts.query or parts.fragment:
-                raise ValueError("Expected a local file URL")
-            path = str(local_path(unquote(parts.path)))
+            path = str(local_path(source_path(self.url)))
             if kind == "sqlite":
                 connector = registry.SQLiteDatabase(
                     path, read_only=True, alias=self.name

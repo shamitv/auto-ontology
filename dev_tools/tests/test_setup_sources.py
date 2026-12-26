@@ -27,8 +27,8 @@ URL = "/api/connections"
 @pytest.mark.parametrize("kind", ["sqlite", "duckdb"])
 def test_files(tmp_path: Path, kind: str):
     directory = tmp_path / "private"
-    directory.mkdir()
-    source = tmp_path / ("demo." + kind)
+    directory.mkdir(mode=0o700)
+    source = tmp_path / ("demo #1 %2F." + kind)
     with closing((sqlite3 if kind == "sqlite" else duckdb).connect(str(source))) as db:
         db.execute("CREATE TABLE artist (id int)")
     before = source.read_bytes()
@@ -36,18 +36,20 @@ def test_files(tmp_path: Path, kind: str):
         bootstrap(OWNER, PASSWORD)
         login(client)
         link = tmp_path / "link"
-        link.symlink_to(directory / "ontology.sqlite3")
+        link.hardlink_to(source)
         for invalid in (link, directory / "ontology.sqlite3", tmp_path / "missing"):
             data = dict(database="demo", type=kind, path=str(invalid))
             assert (
                 client.post(URL + "/test", json={"connection": data}).status_code == 422
             )
+        link.unlink()
         data.update(path=str(source), table_allow_regex="artist")
         result = client.post(URL + "/test", json={"connection": data})
         assert result.status_code == 200, result.text
         assert "main" in result.json()["schemas"]
         assert not client.get(URL).json()["count"]
         assert client.post(URL, json={"connection": data}).status_code == 201
+        assert _secrets.read("source:demo")[1]["path"] == str(source.resolve())
         assert (
             client.get("/api/semantic-compilation/status").json()["sources"]["demo"]
             == "pending ingestion"
