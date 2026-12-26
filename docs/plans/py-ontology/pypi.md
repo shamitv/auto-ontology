@@ -5,6 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # Py-Ontology
 
+Py-Ontology is a standalone Python distribution of the
+[NVIDIA Auto-Ontology project](https://github.com/NVIDIA/auto-ontology).
+It packages the application, browser UI and background workers into a single
+pip-installable package with embedded SQLite storage.
+
 **Turn your database into business context you can reuse across AI and analytics tools.**
 
 Connect a SQLite database and Py-Ontology drafts a data dictionary and

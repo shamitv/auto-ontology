@@ -5,7 +5,7 @@
 [project]
 name = "py-ontology"
 version = "1.4.0"
-description = "Turn database schemas into a business glossary, data dictionary and portable semantic models for AI and analytics."
+description = "A standalone Python distribution of NVIDIA Auto-Ontology for generating business glossaries, data dictionaries and semantic models from database schemas."
 readme = "docs/plans/py-ontology/pypi.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "OPEN_SOURCE_NOTICE"]
@@ -74,6 +74,12 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "pywin32>=312 ; sys_platform == 'win32'",
 ]
+
+[project.urls]
+Homepage = "https://github.com/shamitv/auto-ontology"
+Repository = "https://github.com/shamitv/auto-ontology"
+Issues = "https://github.com/shamitv/auto-ontology/issues"
+Upstream = "https://github.com/NVIDIA/auto-ontology"
 
 [project.scripts]
 py-ontology = "py_ontology.cli:main"
