@@ -4,6 +4,7 @@
 """Restart, WAL-aware backup and recovery without a PostgreSQL instance."""
 
 from contextlib import closing
+import os
 from pathlib import Path
 import sqlite3
 
@@ -25,7 +26,26 @@ def test_open_and_reopen(tmp_path: Path) -> None:
         assert session.store().query_read("SELECT name FROM term") == [{"name": "bus"}]
     assert schema_version.head_revision() == postgres
     assert not (tmp_path / "backups").exists()
-    assert (tmp_path / "ontology.sqlite3").stat().st_mode & 0o777 == 0o600
+    path = tmp_path / "ontology.sqlite3"
+    if os.name == "nt":
+        from auto_ontology.infra import windows_files
+
+        assert windows_files.check_file(path)
+    else:
+        assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
+def test_reject_linked_instance_file(tmp_path: Path, suffix: str) -> None:
+    source = tmp_path / "source"
+    source.write_bytes(b"do not modify")
+    (tmp_path / f"ontology.sqlite3{suffix}").hardlink_to(source)
+    with (
+        pytest.raises(RuntimeError, match="Unsafe SQLite path"),
+        open_storage(tmp_path),
+    ):
+        pytest.fail("Unsafe SQLite path accepted")
+    assert source.read_bytes() == b"do not modify"
 
 
 def test_backup_contains_wal_and_rollback(

@@ -4,7 +4,7 @@
 """Open only the locked instance's own database. Never adopt a source file."""
 
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
 import sqlite3
@@ -36,12 +36,18 @@ def _revision(db: sqlite3.Connection) -> str:
 
 
 def _backup(db: sqlite3.Connection, directory: Path, revision: str) -> Path:
-    directory.mkdir(mode=0o700, exist_ok=True)
-    if directory.is_symlink() or directory.stat().st_mode & 0o077:
-        raise RuntimeError("Use a private backup directory (mode 0700)")
-    target = directory / f"{revision}-{uuid4().hex}.sqlite3"
-    target.touch(mode=0o600, exist_ok=False)
-    with closing(sqlite3.connect(target)) as copy:
+    with ExitStack() as stack:
+        if os.name == "nt":
+            from auto_ontology.infra import windows_files
+
+            stack.enter_context(windows_files.private_directory(directory))
+        else:
+            directory.mkdir(mode=0o700, exist_ok=True)
+            if directory.is_symlink() or directory.stat().st_mode & 0o077:
+                raise RuntimeError("Use a private backup directory (mode 0700)")
+        target = directory / f"{revision}-{uuid4().hex}.sqlite3"
+        target.touch(mode=0o600, exist_ok=False)
+        copy = stack.enter_context(closing(sqlite3.connect(target)))
         db.backup(copy)
         if (
             _revision(copy) != revision
@@ -54,7 +60,12 @@ def _backup(db: sqlite3.Connection, directory: Path, revision: str) -> Path:
 
 def _initialize(path: Path) -> None:
     # Never expose a partial baseline under the live name if creation fails.
-    with NamedTemporaryFile(dir=path.parent, prefix=".new-") as tmp:
+    # Close before reopening through SQLite on Windows. The context still
+    # removes the temporary name on success and failure.
+    with NamedTemporaryFile(
+        dir=path.parent, prefix=".new-", delete_on_close=False
+    ) as tmp:
+        tmp.close()
         engine = local_engine(Path(tmp.name))
         try:
             migrations.upgrade(engine)
@@ -63,23 +74,37 @@ def _initialize(path: Path) -> None:
         os.link(tmp.name, path)
 
 
+def _check_file(file: Path) -> bool:
+    """Return whether the database or sidecar exists, rejecting unsafe paths."""
+    error = "Unsafe SQLite path. Use a private instance directory."
+    if os.name == "nt":
+        from auto_ontology.infra import windows_files
+
+        try:
+            return windows_files.check_file(file)
+        except OSError:
+            raise RuntimeError(error) from None
+    if file.is_symlink() or (
+        file.exists()
+        and (
+            not file.is_file()
+            or file.stat().st_nlink != 1
+            or file.stat().st_uid != os.getuid()
+        )
+    ):
+        raise RuntimeError(error)
+    return file.exists()
+
+
 def _prepare(path: Path) -> None:
-    for suffix in ("", "-wal", "-shm", "-journal"):
+    exists = _check_file(path)
+    for suffix in ("-wal", "-shm", "-journal"):
         file = path.with_name(path.name + suffix)
-        if file.is_symlink() or (
-            file.exists()
-            and (
-                not file.is_file()
-                or file.stat().st_nlink != 1
-                or file.stat().st_uid != os.getuid()
-            )
-        ):
-            raise RuntimeError("Unsafe SQLite path. Use a private instance directory.")
-        if suffix and file.exists() and not path.exists():
+        if _check_file(file) and not exists:
             raise RuntimeError(
                 "Missing SQLite database with remaining sidecars. Restore a backup."
             )
-    if not path.exists():
+    if not exists:
         _initialize(path)
         return
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
@@ -93,7 +118,8 @@ def _prepare(path: Path) -> None:
             raise RuntimeError(
                 "Unsupported SQLite revision. Use the matching package or restore a backup."
             )
-        path.chmod(0o600)
+        if os.name != "nt":
+            path.chmod(0o600)
         if revision == migrations.head():
             return
         backup = _backup(db, path.parent / "backups", revision)

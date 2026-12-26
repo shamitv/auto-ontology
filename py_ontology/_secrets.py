@@ -48,6 +48,10 @@ def _cipher(*, create: bool = False) -> AESGCM:
                     fp.write(AESGCM.generate_key(bit_length=256))
                     fp.flush()
                     os.fsync(fp.fileno())
+        if os.name == "nt":
+            from auto_ontology.infra import windows_files
+
+            return AESGCM(windows_files.read_key(path))
         with os.fdopen(
             os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
         ) as fp:
