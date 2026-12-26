@@ -123,8 +123,8 @@ const FILE_FIELDS: ConnectionField[] = [
 	{
 		key: 'path',
 		label: 'Absolute file path',
-		placeholder: '/data/chinook.sqlite',
-		hint: 'Select an existing database on the machine running Py-Ontology. The file opens read-only.',
+		placeholder: 'C:\\data\\chinook.sqlite or /data/chinook.sqlite',
+		hint: 'Enter the path to an existing database on the machine running Py-Ontology. The file opens read-only.',
 	},
 ];
 export const CONNECTION_FIELDS: Record<ConnectionType, ConnectionField[]> = {

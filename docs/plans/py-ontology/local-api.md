@@ -41,7 +41,9 @@ pause survives the upgrade and still permits catalog ingestion.
 4. In **Settings → Connections**, choose **Add Connection**. Supply the
    connection fields and scope for the selected connector. For SQLite
    or DuckDB, enter a name and the absolute path to an existing file
-   outside the instance directory. The service opens it read-only.
+   outside the instance directory. Enter a local filesystem path such as
+   `C:\Data\sales.sqlite` on Windows or `/home/me/data/sales.sqlite` on
+   Linux. The service opens it read-only.
    Choose **Test Connection**, then **Create**. Use a read-only account
    for remote sources.
 5. Review **Setup status** for missing settings, pending ingestion,
