@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import httpx
 import yaml
+from auto_ontology.connectors.local_files import source_url
 from py_ontology import ModelEndpoint, OntologyService
 
 OWNER = "owner@example.org"
@@ -329,7 +330,8 @@ def read_model(client: httpx.Client, home: Path, edge: tuple[str, str]) -> None:
 
 def verify(directory: Path, model: ModelEndpoint) -> None:
     home = directory / "instance"
-    path = directory / "music.sqlite"
+    path = directory / "local data #1 – café" / "music.sqlite"
+    path.parent.mkdir()
     sql = Path(__file__).parent / "fixtures/sql/chinook.sql"
     with closing(sqlite3.connect(path)) as db:
         db.executescript(sql.read_text(encoding="utf-8-sig"))
@@ -433,7 +435,7 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
             admin_password=PASSWORD,
             reasoning=model,
             embedding=model,
-            sources=["sqlite://" + str(p) for p in (unavailable, path)],
+            sources=[source_url("sqlite", p) for p in (unavailable, path)],
         ) as service,
         closing(login(service)) as client,
     ):

@@ -98,7 +98,7 @@ def run(root: Path) -> None:
             reasoning=endpoint("REASONING"),
             non_reasoning=endpoint("REASONING"),
             embedding=endpoint("EMBED"),
-            sources=["sqlite://" + str(fixture)],
+            sources=[fixture.resolve().as_uri().replace("file:", "sqlite:", 1)],
             rerank_enabled=False,
         ) as service,
         httpx.Client(base_url=service.url, trust_env=False, timeout=900) as client,

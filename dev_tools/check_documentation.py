@@ -60,7 +60,7 @@ def _copy(source: Path, dest: Path, bare: bool, layout: Path | None = None) -> N
         ).fetchall()
         if not tables:
             raise ValueError("Expected at least one ordinary table")
-        order = json.loads(layout.read_text()) if layout else None
+        order = json.loads(layout.read_text(encoding="utf-8")) if layout else None
         if order is not None and set(order) != {t for (t,) in tables}:
             raise ValueError("Layout must preserve every table")
         copies = []
@@ -236,7 +236,7 @@ def _decide(
 ) -> None:
     out.mkdir(mode=0o700)
     results = []
-    for entry in json.loads(script.read_text()):
+    for entry in json.loads(script.read_text(encoding="utf-8")):
         items = _read(client, "dictionary")["items"]
         item = next(
             (
@@ -326,7 +326,7 @@ def run(
             reasoning=reasoning,
             non_reasoning=reasoning,
             embedding=embed,
-            sources=["sqlite://" + str(fixture.resolve())],
+            sources=[fixture.resolve().as_uri().replace("file:", "sqlite:", 1)],
             rerank_enabled=False,
             **({"documentation_examples": examples} if observe else {}),
         ) as service,
