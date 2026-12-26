@@ -10,7 +10,7 @@ port 1433, one database per warehouse or lakehouse, through pyodbc and
 Microsoft's "ODBC Driver 18 for SQL Server".
 
 The package includes pyodbc and azure-identity. Both are imported lazily.
-Only a Fabric connection needs the msodbcsql18 system driver.
+Only a Fabric connection needs the Microsoft ODBC driver installed on the host.
 
 Properties of the engine that shape this connector:
 
@@ -253,8 +253,9 @@ def _import_pyodbc() -> Any:
         import pyodbc
     except ImportError as exc:
         raise ImportError(
-            "The Fabric connector needs pyodbc and Microsoft's ODBC Driver 18 for "
-            "SQL Server. Check unixODBC and install the msodbcsql18 system package."
+            "The Fabric connector needs pyodbc and Microsoft ODBC Driver 18 for "
+            "SQL Server. Install the driver for your operating system and check "
+            "that the ODBC driver manager is available."
         ) from exc
     return pyodbc
 
