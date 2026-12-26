@@ -6,12 +6,46 @@
 from io import BytesIO
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 from zipfile import ZipFile, ZipInfo
 from hashlib import sha256
 
 import pytest
 
-from dev_tools import release_candidate as release
+from dev_tools import check_install, release_candidate as release
+
+
+def test_windows_runs_the_same_installed_application_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        check_install, "sys", SimpleNamespace(platform="win32", executable="python.exe")
+    )
+    monkeypatch.setenv("SYSTEMROOT", "windows")
+    run = Mock()
+    monkeypatch.setattr(check_install.subprocess, "run", run)
+    prefix = tmp_path / "venv"
+    check_install.check(
+        tmp_path / release.FILES[0],
+        tmp_path,
+        prefix,
+        locked=False,
+        browser=True,
+    )
+    binary = prefix / "Scripts"
+    python = str(binary / "python.exe")
+    _, install, check, version, wheel, workers, browser = run.call_args_list
+    assert install.args[0][0] == python
+    assert check.args[0] == (python, "-I", "-m", "pip", "check")
+    assert version.args[0] == (str(binary / "py-ontology.exe"), "--version")
+    assert version.kwargs["env"]["PATH"] == str(binary)
+    assert version.kwargs["env"]["SYSTEMROOT"] == "windows"
+    assert version.kwargs["env"]["LOCALAPPDATA"] == str(tmp_path)
+    for call, script in [(wheel, "check_wheel.py"), (workers, "check_workers.py")]:
+        assert call.args[0][:2] == (python, "-I")
+        assert Path(call.args[0][2]).name == script
+    assert browser.args[0] == ["node", "scripts/check-standalone.mjs", python]
 
 
 @pytest.mark.parametrize(

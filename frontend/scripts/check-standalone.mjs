@@ -13,7 +13,15 @@ const python = resolve(process.argv[2]);
 const fixture = fileURLToPath(new URL('../../dev_tools/check_browser.py', import.meta.url));
 const child = spawn(python, ['-I', fixture], {
 	cwd: dirname(python),
-	env: { PATH: dirname(python), HOME: process.env.HOME },
+	env: {
+		PATH: dirname(python),
+		HOME: process.env.HOME,
+		SystemRoot: process.env.SystemRoot,
+		USERPROFILE: process.env.USERPROFILE,
+		LOCALAPPDATA: process.env.LOCALAPPDATA,
+		TEMP: process.env.TEMP,
+		TMP: process.env.TMP,
+	},
 	stdio: ['pipe', 'pipe', 'inherit'],
 });
 const closed = once(child, 'exit');
@@ -46,8 +54,10 @@ try {
 		if (r.status() >= 400 && r.status() !== 401)
 			errors.push(String(r.status()) + ' ' + new URL(r.url()).pathname);
 	});
-	await page.goto('/');
-	await page.getByLabel('Email').fill('owner@example.org');
+	const entry = await page.goto('/');
+	assert.equal(entry?.status(), 200);
+	// Cold browser startup on a shared runner can outlast a normal interaction.
+	await page.getByLabel('Email').fill('owner@example.org', { timeout: 30000 });
 	await page.getByLabel('Password').fill(password);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await page.getByText('Model settings', { exact: true }).waitFor();

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import json
+from email.parser import BytesParser
 from hashlib import sha256
 from io import BytesIO
 import tarfile
@@ -18,6 +19,9 @@ from zipfile import ZipFile
 
 import pytest
 from alembic.script import ScriptDirectory
+from packaging.requirements import Requirement
+
+from dev_tools.check_install import runtime
 
 ROOT = Path(__file__).resolve().parents[2]
 PERMISSION_RESOURCE = "auto_ontology/server/users/access.json"
@@ -39,6 +43,16 @@ def built_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_wheel_carries_runtime_resources(tmp_path: Path, built_wheel: Path) -> None:
     with ZipFile(built_wheel) as wheel:
+        assert built_wheel.name.endswith("-py3-none-any.whl")
+        (metadata,) = (p for p in wheel.namelist() if p.endswith(".dist-info/METADATA"))
+        info = BytesParser().parsebytes(wheel.read(metadata))
+        deps = [Requirement(s) for s in info.get_all("Requires-Dist", [])]
+        (win32,) = (dep for dep in deps if dep.name == "pywin32")
+        assert win32.marker is not None
+        for platform in ("linux", "darwin", "win32"):
+            assert win32.marker.evaluate({"sys_platform": platform}) == (
+                platform == "win32"
+            )
         packaged = wheel.read(PERMISSION_RESOURCE)
         manifest = json.loads(wheel.read("py_ontology/sources/manifest.json"))
         archive = wheel.read(
@@ -121,26 +135,25 @@ def test_wheel_installs_and_serves_outside_checkout(
         check=True,
     )
     outside = tmp_path / "outside"
-    outside.mkdir()
+    outside.mkdir(mode=0o700)
+    python, cli, env = runtime(prefix, outside)
 
-    def run(*args: str) -> str:
+    def run(*args: str | Path) -> str:
         return subprocess.run(
             args,
             cwd=outside,
-            env={"PATH": str(prefix / "bin"), "HOME": str(outside)},
+            env=env,
             stdout=subprocess.PIPE,
             check=True,
             text=True,
             timeout=240,
         ).stdout
 
-    run("python", "-m", "ensurepip")
-    run("python", "-m", "pip", "install", "--no-index", str(built_wheel))
-    run("python", "-m", "pip", "check")
-    assert "start" in run("py-ontology", "--help")
-    assert "--config" in run("py-ontology", "start", "--help")
-    version = run("py-ontology", "--version").strip()
-    assert (
-        version == run("python", "-I", str(ROOT / "dev_tools/check_wheel.py")).strip()
-    )
-    run("python", "-I", str(ROOT / "dev_tools/check_workers.py"))
+    run(python, "-m", "ensurepip")
+    run(python, "-m", "pip", "install", "--no-index", str(built_wheel))
+    run(python, "-m", "pip", "check")
+    assert "start" in run(cli, "--help")
+    assert "--config" in run(cli, "start", "--help")
+    version = run(cli, "--version").strip()
+    assert version == run(python, "-I", str(ROOT / "dev_tools/check_wheel.py")).strip()
+    run(python, "-I", str(ROOT / "dev_tools/check_workers.py"))

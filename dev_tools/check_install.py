@@ -16,14 +16,38 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(
-    artifact: Path, work: Path, prefix: Path, *, locked: bool, browser: bool
-) -> None:
-    binary = prefix / "bin"
-    python = binary / "python"
+def runtime(prefix: Path, work: Path) -> tuple[Path, Path, dict[str, str]]:
+    """Select absolute launchers and a minimal environment for the installed app."""
+    windows = sys.platform == "win32"
+    binary = prefix / ("Scripts" if windows else "bin")
+    python = binary / ("python.exe" if windows else "python")
+    cli = binary / ("py-ontology.exe" if windows else "py-ontology")
     env = {"PATH": str(binary), "HOME": str(work)}
+    if windows:
+        # Windows launchers need the system directory even with a private PATH.
+        env.update(
+            SYSTEMROOT=os.environ["SYSTEMROOT"],
+            USERPROFILE=str(work),
+            LOCALAPPDATA=str(work),
+            TEMP=str(work),
+            TMP=str(work),
+        )
+    return python, cli, env
+
+
+def check(
+    artifact: Path,
+    work: Path,
+    prefix: Path,
+    *,
+    locked: bool,
+    browser: bool,
+) -> None:
+    python, cli, env = runtime(prefix, work)
+    binary = python.parent
     print(
-        f"Testing {artifact.name} with {platform.python_version()} on {platform.release()}",
+        f"Testing {artifact.name} with {platform.python_version()} on "
+        f"{platform.system()} {platform.release()} {platform.machine()}",
         flush=True,
     )
 
@@ -87,7 +111,7 @@ def check(
         str(artifact),
     )
     run(str(python), "-I", "-m", "pip", "check")
-    run("py-ontology", "--version")
+    run(str(cli), "--version")
     run(
         str(python), "-I", str(ROOT / "dev_tools/check_wheel.py"), str(work / "handoff")
     )
@@ -109,7 +133,7 @@ def main() -> None:
     args = parser.parse_args()
     dist = args.dist.resolve()
     with TemporaryDirectory() as tmp:
-        work = Path(tmp)
+        work = Path(tmp).resolve()
         if work.is_relative_to(ROOT):
             raise RuntimeError("Use a temporary directory outside the checkout")
         for pattern in ("py_ontology-*.whl", "py_ontology-*.tar.gz"):
