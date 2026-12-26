@@ -54,6 +54,16 @@
     "review_status": "() -> sqlalchemy.sql.elements.ColumnElement[str]",
     "with_review": "(source: sqlalchemy.sql.selectable.FromClause) -> sqlalchemy.sql.selectable.Join"
   },
+  "concepts": {
+    "checkpoint": "(run_id: 'str', candidates: 'list[Row]', elapsed_ms: 'int' = 0) -> 'None'",
+    "decide": "(database_name: 'str', key: 'str', *, actor: 'str', version: 'str', published_version: 'str', action: 'str', reason: 'str' = '', definition: 'str | None' = None, name: 'str | None' = None, keep_links: 'list[int] | None' = None, restore_version: 'str | None' = None) -> 'None'",
+    "identity": "(database_id: 'str', target: 'str') -> 'str'",
+    "imported": "(database_id: 'str') -> 'list[Row]'",
+    "portable": "(scope: 'Row') -> 'Row'",
+    "read": "(database_name: 'str', *, admin: 'bool') -> 'list[Row]'",
+    "stage_import": "(database_ids: 'list[str]', glossary: 'Row') -> 'None'",
+    "validate_glossary": "(glossary: 'Row', native: 'Row') -> 'None'"
+  },
   "connections": {
     "clear_connection": "(*, database_name: 'str') -> 'None'",
     "insert_connection": "(*, connection: 'str', database_name: 'str') -> 'dict[str, Any]'",
@@ -158,9 +168,11 @@
     "checkpoint": "(run_id: 'str', table_id: 'str', *, evidence: 'Row', proposals: 'list[Row]', rules: 'list[Row]', usage: 'Row | None' = None) -> 'None'",
     "decide": "(database_name: 'str', target_id: 'str', *, version: 'str', actor: 'str', action: 'str', text: 'str | None' = None, reason: 'str' = '') -> 'bool'",
     "finish": "(run_id: 'str', *, error: 'str | None' = None) -> 'None'",
-    "import_provenance": "(database_ids: 'list[str]', data: 'Row') -> 'None'",
+    "import_provenance": "(database_ids: 'list[str]', data: 'Row', *, document: 'AutoOntologyModelDocument | None' = None) -> 'None'",
+    "imported_structure": "(database_id: 'str') -> 'Row'",
     "portable_provenance": "(scope: 'Row', value: 'Row') -> 'Row'",
     "read": "(database_name: 'str') -> 'Row'",
+    "record_concept_check": "(run_id: 'str', table_id: 'str', key: 'str', votes: 'list[bool]', usage: 'Row') -> 'None'",
     "start": "(database_name: 'str', *, revision: 'str', refresh: 'bool' = False) -> 'Row'"
   },
   "exploration": {
