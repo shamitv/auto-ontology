@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import socket
 import subprocess
 import sys
@@ -26,6 +27,14 @@ QUERY_UNAVAILABLE = "Querying is unavailable. Check setup and source status."
 
 class BootstrapRequired(RuntimeError):
     """Only the instance owner can provision a fresh installation."""
+
+
+def _windows_interpreter(env: dict[str, str]) -> str:
+    """Launch the actual interpreter, so socket sharing targets its PID."""
+    # Follow multiprocessing's convention to bypass the venv redirector.
+    if sys.executable != sys._base_executable:
+        env["__PYVENV_LAUNCHER__"] = sys.executable
+    return sys._base_executable
 
 
 class OntologyService:
@@ -59,41 +68,70 @@ class OntologyService:
             )
         return process
 
+    def _spawn(self, child: socket.socket) -> None:
+        # Do not inherit unrelated application secrets, PYTHONPATH or .env.
+        # Pin imports to the same installed distribution as this caller.
+        keys = ("PATH", "HOME", "LANG", "LC_ALL")
+        if sys.platform == "win32":
+            keys += (
+                "SYSTEMROOT",
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "TEMP",
+                "TMP",
+            )
+        env = {k: os.environ[k] for k in keys if k in os.environ}
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+        command = ["-P", "-m", "py_ontology._server"]
+        if sys.platform == "win32":
+            self._process = subprocess.Popen(
+                [_windows_interpreter(env), *command],
+                stdin=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                env=env,
+            )
+            assert self._process.stdin is not None
+            with self._process.stdin as pipe:
+                pipe.write(child.share(self._process.pid))
+        else:
+            self._process = subprocess.Popen(
+                [sys.executable, *command, str(child.fileno())],
+                pass_fds=(child.fileno(),),
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=env,
+            )
+
     def start(self) -> Self:
         """Wait for the child to own its instance lock and accept HTTP requests."""
         if self._process is not None:
             self._check_running()
             return self
 
-        # Do not inherit unrelated application secrets, PYTHONPATH or .env.
-        # Pin imports to the same installed distribution as this caller.
-        env = {
-            k: os.environ[k]
-            for k in ("PATH", "HOME", "LANG", "LC_ALL")
-            if k in os.environ
-        }
-        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         control, child = socket.socketpair()
         self._control = control
         try:
             with child:
-                self._process = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-P",
-                        "-m",
-                        "py_ontology._server",
-                        str(child.fileno()),
-                    ],
-                    pass_fds=(child.fileno(),),
-                    stdin=subprocess.DEVNULL,
-                    start_new_session=True,
-                    env=env,
-                )
+                # Older Windows socketpair implementations use a temporary
+                # loopback listener without verifying the accepted peer.
+                if sys.platform == "win32" and (
+                    control.getpeername() != child.getsockname()
+                    or child.getpeername() != control.getsockname()
+                ):
+                    raise ConnectionError("Unexpected control socket peer")
+                self._spawn(child)
             control.settimeout(_START_TIMEOUT)
             payload = asdict(self.settings)
             payload["data_dir"] = str(self.settings.data_dir)
             control.sendall(json.dumps(payload).encode() + b"\n")
+            if sys.platform == "win32":
+                # A blocking Winsock read can defer Ctrl+C for the entire
+                # startup timeout. Check for interrupts until the reply arrives.
+                deadline = monotonic() + _START_TIMEOUT
+                while not select.select([control], [], [], 0.1)[0]:
+                    if monotonic() >= deadline:
+                        raise TimeoutError("Waiting for service startup")
             with control.makefile("rb") as stream:
                 response = stream.readline()
             if not response:
@@ -147,6 +185,11 @@ class OntologyService:
     def wait(self) -> None:
         """Block until stop, treating an unsolicited child exit as a failure."""
         process = self._check_running()
+        # An indefinite Windows process wait prevents Python from dispatching
+        # console interrupts. Return to the interpreter periodically.
+        if sys.platform == "win32":
+            while process.poll() is None:
+                sleep(0.1)
         code = process.wait()
         if self._process is process:
             self.stop()

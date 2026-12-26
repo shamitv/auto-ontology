@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 import errno
 import json
@@ -145,8 +145,8 @@ def create_app(
     return app
 
 
-def _send(channel: socket.socket, **message: Any) -> None:
-    channel.sendall(json.dumps(message).encode() + b"\n")
+def _message(**fields: Any) -> bytes:
+    return json.dumps(fields).encode() + b"\n"
 
 
 class _Server(uvicorn.Server):
@@ -159,28 +159,30 @@ class _Server(uvicorn.Server):
         self.control = control
         self.port = port
 
-    async def main_loop(self) -> None:
+    async def _watch_owner(self) -> None:
+        # Socket coroutines also work on Windows' ProactorEventLoop, where
+        # add_reader is unavailable. Keep diagnostics on the private channel.
         loop = asyncio.get_running_loop()
-
-        def parent_closed() -> None:
-            # The owner's private socket doubles as a readiness channel.
-            # Never expose per-source diagnostics from the public health route.
-            try:
-                if self.control.recv(1) == b"?":
-                    _send(self.control, **self.config.app.state.coordinator.readiness())
-                    return
-            except OSError:
-                pass
+        try:
+            while await loop.sock_recv(self.control, 1) == b"?":
+                status = self.config.app.state.coordinator.readiness()
+                await loop.sock_sendall(self.control, _message(**status))
+        except OSError:
+            pass
+        finally:
             # EOF also handles a parent killed without a chance to call stop().
-            loop.remove_reader(self.control)
             self.should_exit = True
 
-        loop.add_reader(self.control, parent_closed)
+    async def main_loop(self) -> None:
+        self.control.sendall(_message(port=self.port))
+        self.control.setblocking(False)
+        watch = asyncio.create_task(self._watch_owner())
         try:
-            _send(self.control, port=self.port)
             await super().main_loop()
         finally:
-            loop.remove_reader(self.control)
+            watch.cancel()
+            with suppress(asyncio.CancelledError):
+                await watch
 
 
 def main(control: socket.socket) -> int:
@@ -222,7 +224,7 @@ def main(control: socket.socket) -> int:
             browser_assets()
 
             if not bootstrap(settings.admin_email, settings.admin_password):
-                _send(control, bootstrap_required=True)
+                control.sendall(_message(bootstrap_required=True))
                 return 1
             host = f"[{settings.host}]" if family == socket.AF_INET6 else settings.host
             config = uvicorn.Config(
@@ -243,10 +245,13 @@ def main(control: socket.socket) -> int:
             if isinstance(error, SQLAlchemyError)
             else str(error)
         )
-        if isinstance(error, OSError) and error.errno == errno.EADDRINUSE:
+        if isinstance(error, OSError) and error.errno in (
+            errno.EADDRINUSE,
+            getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE),
+        ):
             message = f"Port {settings.port} is already in use"
         try:
-            _send(control, error=message)
+            control.sendall(_message(error=message))
         except OSError:
             pass  # The parent cancelled startup.
         return 1
@@ -254,5 +259,10 @@ def main(control: socket.socket) -> int:
 
 
 if __name__ == "__main__":
-    with socket.socket(fileno=int(sys.argv[1])) as channel:
+    if sys.platform == "win32":
+        channel = socket.fromshare(sys.stdin.buffer.read())
+        channel.set_inheritable(False)
+    else:
+        channel = socket.socket(fileno=int(sys.argv[1]))
+    with channel:
         raise SystemExit(main(channel))

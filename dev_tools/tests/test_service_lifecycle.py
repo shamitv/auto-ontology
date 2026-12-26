@@ -10,7 +10,8 @@ import sqlite3
 from contextlib import closing
 import subprocess
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 
@@ -48,7 +49,14 @@ def test_service_owns_listener_and_keeps_secrets_private(tmp_path, monkeypatch):
         for secret in ("private-password", "private-key", "private-source"):
             assert secret not in repr(spawn.call_args)
         assert dict(os.environ) == before
-        assert directory.stat().st_mode & 0o777 == 0o700
+        if os.name == "nt":
+            from auto_ontology.infra import windows_files
+
+            assert directory.is_dir()
+            with windows_files.private_directory(directory):
+                pass
+        else:
+            assert directory.stat().st_mode & 0o777 == 0o700
         assert service.url.startswith("http://127.0.0.1:")
         assert __version__.encode() in _read(service.url)
         assert json.loads(_read(service.url + "/api/version")) == {
@@ -127,6 +135,67 @@ def test_interrupt_during_startup_reaps_child(tmp_path):
     assert len(children) == 1 and children[0].returncode is not None
     with service:
         assert _read(service.url)
+
+
+def test_windows_socketpair_rejects_unexpected_peer(tmp_path: Path) -> None:
+    service = OntologyService(data_dir=tmp_path / "data", port=0)
+    control, child = MagicMock(), MagicMock()
+    control.getpeername.return_value = ("127.0.0.1", 45520)
+    child.getsockname.return_value = ("127.0.0.1", 45521)
+    with (
+        patch("py_ontology.service.sys", SimpleNamespace(platform="win32")),
+        patch("socket.socketpair", return_value=(control, child)),
+        patch("subprocess.Popen") as spawn,
+        pytest.raises(ConnectionError, match="Unexpected control socket peer"),
+    ):
+        service.start()
+    spawn.assert_not_called()
+    control.sendall.assert_not_called()
+    control.close.assert_called_once()
+
+
+@pytest.mark.parametrize("error", [OSError, KeyboardInterrupt])
+def test_windows_startup_failure_reaps_interpreter(
+    tmp_path: Path, error: type[BaseException]
+) -> None:
+    service = OntologyService(data_dir=tmp_path / "data", port=0)
+    interpreter = SimpleNamespace(
+        platform="win32", executable="venv/python.exe", _base_executable="python.exe"
+    )
+    control, child = MagicMock(), MagicMock()
+    control.getpeername.return_value = child.getsockname.return_value
+    child.getpeername.return_value = control.getsockname.return_value
+    if error is OSError:
+        child.share.side_effect = OSError("share failed")
+    with (
+        patch("py_ontology.service.sys", interpreter),
+        patch("socket.socketpair", return_value=(control, child)),
+        patch("select.select", side_effect=KeyboardInterrupt),
+        patch("subprocess.CREATE_NEW_PROCESS_GROUP", 512, create=True),
+        patch("subprocess.Popen") as spawn,
+        pytest.raises(error),
+    ):
+        service.start()
+    command = spawn.call_args.args[0]
+    options = spawn.call_args.kwargs
+    assert command == ["python.exe", "-P", "-m", "py_ontology._server"]
+    assert options["env"]["__PYVENV_LAUNCHER__"] == interpreter.executable
+    assert "private-password" not in repr(options)
+    assert options["stdin"] == subprocess.PIPE
+    assert "pass_fds" not in options
+    child.share.assert_called_once_with(spawn.return_value.pid)
+    if error is KeyboardInterrupt:
+        pipe = spawn.return_value.stdin.__enter__.return_value
+        pipe.write.assert_called_once_with(child.share.return_value)
+    control.close.assert_called_once()
+    spawn.return_value.wait.assert_called_once()
+
+
+def test_owner_disconnect_shuts_down_listener(tmp_path: Path) -> None:
+    with OntologyService(data_dir=tmp_path / "data", port=0) as service:
+        assert service._control is not None and service._process is not None
+        service._control.close()
+        assert service._process.wait(timeout=10) == 0
 
 
 def test_unexpected_exit_reported_and_lock_released(tmp_path: Path):
