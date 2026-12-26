@@ -4,18 +4,38 @@
 """Check foreground startup, configuration errors and shutdown from a shell."""
 
 import os
-import select
 import signal
 import subprocess
 import sys
 from pathlib import Path
+from queue import Queue
+from threading import Thread
 
 import pytest
 
 from py_ontology import __version__
 from py_ontology._instance import instance_lock
+from py_ontology.service import _windows_interpreter
 
 COMMAND = [sys.executable, "-m", "py_ontology"]
+INTERRUPTS = (
+    [signal.CTRL_BREAK_EVENT]
+    if sys.platform == "win32"
+    else [signal.SIGINT, signal.SIGTERM]
+)
+
+
+def _environment() -> dict[str, str]:
+    keys = (
+        "PATH",
+        "SYSTEMROOT",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP",
+    )
+    return {k: os.environ[k] for k in keys if k in os.environ}
 
 
 def test_cli_information():
@@ -31,14 +51,28 @@ def test_cli_information():
             assert "start" in output
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
-def test_cli_stops_child_and_releases_lock(tmp_path, signum):
+@pytest.mark.parametrize("signum", INTERRUPTS)
+def test_cli_stops_child_and_releases_lock(tmp_path, signum, request):
     config = tmp_path / "ontology.toml"
     config.write_text('data_dir = "private"\nport = 3010\nlog_level = "ERROR"\n')
+    env = _environment()
+    command = COMMAND
+    flags = 0
+    if sys.platform == "win32":
+        import ctypes
+
+        # Target just this CLI process group on console-less CI runners too.
+        kernel = ctypes.windll.kernel32
+        if not kernel.GetConsoleCP():
+            assert kernel.AllocConsole()
+            request.addfinalizer(kernel.FreeConsole)
+        command = [_windows_interpreter(env), "-m", "py_ontology"]
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
     process = subprocess.Popen(
-        [*COMMAND, "start", "--config", str(config), "--port", "0"],
+        [*command, "start", "--config", str(config), "--port", "0"],
+        creationflags=flags,
         env={
-            "PATH": os.environ["PATH"],
+            **env,
             "PY_ONTOLOGY_PORT": "3011",
             "AUTO_ONTOLOGY_ADMIN_EMAIL": "owner@example.org",
             "AUTO_ONTOLOGY_ADMIN_PASSWORD": "private-password",
@@ -48,8 +82,10 @@ def test_cli_stops_child_and_releases_lock(tmp_path, signum):
         text=True,
     )
     try:
-        assert select.select([process.stdout], [], [], 20)[0], "startup timed out"
-        line = process.stdout.readline()
+        # Windows select() accepts sockets only.
+        lines: Queue[str] = Queue()
+        Thread(target=lambda: lines.put(process.stdout.readline()), daemon=True).start()
+        line = lines.get(timeout=40)
         assert f"{__version__} (development) at http://127.0.0.1:" in line
         assert int(line.strip().rsplit(":", 1)[1]) > 0
         directory = tmp_path / "private"
@@ -77,7 +113,7 @@ def test_cli_reports_startup_errors_without_printing_secrets(tmp_path):
     result = subprocess.run(
         [*COMMAND, "start", "--config", str(config)],
         capture_output=True,
-        env={"PATH": os.environ["PATH"]},
+        env=_environment(),
         text=True,
         timeout=10,
     )
@@ -97,7 +133,7 @@ def test_reindex_ownership_and_configuration(tmp_path: Path) -> None:
             [*COMMAND, "reindex", "--data-dir", str(directory), *args],
             capture_output=True,
             text=True,
-            env={"PATH": os.environ["PATH"]},
+            env=_environment(),
             timeout=20,
         )
 

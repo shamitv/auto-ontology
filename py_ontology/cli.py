@@ -55,8 +55,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    # Unwind the context manager for both terminal interrupts and SIGTERM.
-    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # Unwind the service or reindex context for Ctrl+C, Ctrl+Break and SIGTERM.
+    interrupts = [signal.SIGTERM]
+    if sys.platform == "win32":
+        interrupts.append(signal.SIGBREAK)
+    previous = {
+        sig: signal.signal(sig, signal.default_int_handler) for sig in interrupts
+    }
     try:
         if command == "reindex":
             from py_ontology._reindex import run
@@ -101,5 +106,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{parser.prog}: {error}", file=sys.stderr)
         return 1
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     return 0
