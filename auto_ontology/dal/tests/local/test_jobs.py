@@ -115,7 +115,8 @@ def test_stale_generation_blocks_publish_after_restart(tmp_path: Path) -> None:
 
 def _reset_in_child(path, ready, entered):
     with session.local_store(path):
-        with hold_scope("Movies"):
+        # A writer in the same scope and a reset in another may coexist.
+        with share_scope("books"), hold_scope("Movies"):
             ready.set()
         with hold_scope("books"):
             entered.set()

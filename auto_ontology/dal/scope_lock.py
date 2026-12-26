@@ -84,18 +84,29 @@ def _local_scope(database_name: str | None, *, exclusive: bool) -> Iterator[None
     Closing the file descriptors also releases the locks after a worker crash.
     Never unlink a lock file while another process might have it open.
     """
-    import fcntl
-
     path = session.get_engine().url.database
     assert path
     directory = Path(path).parent / ".locks"
-    directory.mkdir(mode=0o700, exist_ok=True)
-    if directory.is_symlink() or directory.stat().st_mode & 0o077:
-        raise RuntimeError("Scope locks require a private directory (mode 0700)")
-
     with ExitStack() as stack:
+        if os.name == "nt":
+            from auto_ontology.infra import windows_files
+
+            stack.enter_context(windows_files.private_directory(directory))
+        else:
+            import fcntl
+
+            directory.mkdir(mode=0o700, exist_ok=True)
+            if directory.is_symlink() or directory.stat().st_mode & 0o077:
+                raise RuntimeError(
+                    "Scope locks require a private directory (mode 0700)"
+                )
 
         def lock(name: str, writer: bool) -> None:
+            if os.name == "nt":
+                stack.enter_context(
+                    windows_files.lock(directory / name, exclusive=writer)
+                )
+                return
             fd = os.open(
                 directory / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600
             )
