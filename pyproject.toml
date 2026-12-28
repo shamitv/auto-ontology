@@ -4,7 +4,7 @@
 
 [project]
 name = "py-ontology"
-version = "1.5.0"
+version = "1.5.1"
 description = "A standalone Python distribution of NVIDIA Auto-Ontology for generating business glossaries, data dictionaries and semantic models from database schemas."
 readme = "docs/plans/py-ontology/pypi.md"
 license = "Apache-2.0"
