@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 def _within_distance(hit: dict[str, Any], max_distance: float) -> bool:
     try:
-        return float(hit.get("score") or float("inf")) <= max_distance
+        return float(hit.get("score", float("inf"))) <= max_distance
     except (TypeError, ValueError):
         return False
 
@@ -187,10 +187,7 @@ def _enrich_custom_analyses(
 
 
 def _rank_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return sorted(
-        candidates,
-        key=lambda h: float(h.get("score") or float("inf")),
-    )
+    return sorted(candidates, key=lambda h: float(h["score"]))
 
 
 def _to_response_candidate(hit: dict[str, Any]) -> dict[str, Any]:

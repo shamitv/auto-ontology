@@ -103,6 +103,11 @@ def respond(data: dict) -> dict:
                 }
             ]
         }
+    elif name == "QuestionExtractionLiteModel":
+        payload = {
+            "sanitized_question": "How many tracks are there?",
+            "required_entity_name": ["Track"],
+        }
     elif name == "VisualizationRecommendation":
         field = "total" if invoices else "tracks"
         payload = {
@@ -328,6 +333,17 @@ def read_model(client: httpx.Client, home: Path, edge: tuple[str, str]) -> None:
         assert len(rows) >= 2, rows
 
 
+def check_coverage(client: httpx.Client) -> None:
+    result = client.post(
+        "/api/question-entity-coverage",
+        json={"question": "How many tracks are there?"},
+    ).raise_for_status()
+    grade = result.json()["data"]
+    # The fixture emits identical embeddings for indexing and lookup.
+    assert grade["coverage"] == 1.0, grade
+    assert any(c["id"] and c["attribute"] for c in grade["candidates"]), grade
+
+
 def verify(directory: Path, model: ModelEndpoint) -> None:
     home = directory / "instance"
     path = directory / "local data #1 – café" / "music.sqlite"
@@ -399,6 +415,7 @@ def verify(directory: Path, model: ModelEndpoint) -> None:
         cancel(client)
         service.wait_until_queryable(timeout=90)
         assert client.get("/api/health").json()["queryable"]
+        check_coverage(client)
         transcript = ask(client, "How many tracks are there?", TRACKS, {"tracks": 3503})
         client.post(
             "/api/semantic-compilation/reindex?database_name=music"

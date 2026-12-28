@@ -106,9 +106,7 @@ def _dedupe_best_score(hits: list[dict]) -> list[dict]:
         if evidence_query:
             evidence_by_id[key] = str(evidence_query)
         prev = best.get(key)
-        if prev is None or float(hit.get("score") or float("inf")) < float(
-            prev.get("score") or float("inf")
-        ):
+        if prev is None or _score(hit) < _score(prev):
             best[key] = hit
     result: list[dict] = []
     for key, hit in best.items():
@@ -119,10 +117,7 @@ def _dedupe_best_score(hits: list[dict]) -> list[dict]:
         if key in evidence_by_id:
             out["query_evidence"] = evidence_by_id[key]
         result.append(out)
-    return sorted(
-        result,
-        key=lambda h: float(h.get("score") or float("inf")),
-    )
+    return sorted(result, key=_score)
 
 
 def _database_name(hit: dict) -> str | None:

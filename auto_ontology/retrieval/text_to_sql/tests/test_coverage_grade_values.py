@@ -46,6 +46,20 @@ def _hits() -> list[dict[str, Any]]:
     ]
 
 
+def test_zero_distance_counts_as_an_exact_match_and_ranks_first() -> None:
+    response = _grade(
+        ["Track", "Artist"],
+        [
+            {"id": "near", "score": 0.2, "query_entity": "Track"},
+            {"id": "exact", "score": 0.0, "query_entity": "Artist"},
+            {"id": "unknown", "query_entity": "Artist"},
+        ],
+        {},
+    )
+    assert response["coverage"] == 1.0
+    assert [hit["id"] for hit in response["candidates"]] == ["exact", "near"]
+
+
 def test_value_named_in_the_data_is_covered() -> None:
     response = _grade(["astrolabe", "harness version"], _hits(), _REPO_VALUES)
 

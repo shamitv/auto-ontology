@@ -37,6 +37,17 @@ def _hit(
     return hit
 
 
+def test_deduplication_retains_and_ranks_exact_matches_first() -> None:
+    hits = [
+        _hit("other", "music", 0.25),
+        _hit("track", "music", 0.0, query_entity="Track"),
+        _hit("track", "music", 0.5, query_entity="Song"),
+    ]
+    best = candidates_retrieval._dedupe_best_score(hits)
+    assert [(h["id"], h["score"]) for h in best] == [("track", 0.0), ("other", 0.25)]
+    assert best[0]["query_entities"] == ["Song", "Track"]
+
+
 def _state(
     entities: list[str],
     *,
