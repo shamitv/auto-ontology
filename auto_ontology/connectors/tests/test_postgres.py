@@ -20,7 +20,9 @@ import logging
 import os
 import uuid
 from collections.abc import Iterator
+from contextlib import closing
 from typing import Any
+from urllib.parse import quote
 
 import pandas as pd
 import psycopg
@@ -945,6 +947,50 @@ def test_live_schema_allowlist_scopes_pagila_introspection(
     finally:
         scoped.close()
         url_scoped.close()
+
+
+def test_live_postgres_picker_preserves_quoted_schema_names(fk_shapes_db: str) -> None:
+    """Discovery, saved worker settings and startup URLs must agree on scope."""
+    from py_ontology import _sources
+
+    url = _admin_dsn(fk_shapes_db)
+    with psycopg.connect(url) as db:
+        db.execute("""
+            CREATE SCHEMA sales;
+            CREATE SCHEMA " sales ";
+            CREATE TABLE sales.orders (id int PRIMARY KEY, parent int REFERENCES sales.orders);
+            CREATE TABLE " sales ".orders (id int PRIMARY KEY, parent int REFERENCES " sales ".orders);
+            CREATE VIEW sales.recent AS SELECT * FROM sales.orders;
+            CREATE VIEW " sales ".recent AS SELECT * FROM " sales ".orders;
+        """)
+    try:
+        for name in ("sales", " sales "):
+            row = _sources.candidate(
+                dict(
+                    type="postgresql",
+                    database=fk_shapes_db,
+                    host=os.environ.get("POSTGRES_HOST", "localhost"),
+                    port=os.environ.get("POSTGRES_PORT", "5432"),
+                    user=os.environ["POSTGRES_USER"],
+                    password=os.environ["POSTGRES_PASSWORD"],
+                    schemas=[name],
+                ),
+                {},
+            )
+            assert {"sales", " sales "} <= set(_sources.test_source(row))
+            for source in (
+                _sources.Source.saved(row),
+                _sources.Source.startup(f"{url}?schemas={quote(name)}"),
+            ):
+                with closing(source.open()) as connector:
+                    assert set(connector.get_tables().table_schema) == {name}
+                    assert set(connector.get_columns().table_schema) == {name}
+                    assert set(connector.get_pks().table_schema) == {name}
+                    assert set(connector.get_fks().table_schema) == {name}
+                    assert set(connector.get_views().table_schema) == {name}
+    finally:
+        with psycopg.connect(url) as db:
+            db.execute('DROP SCHEMA sales, " sales " CASCADE')
 
 
 # ----------------------------------------------------------------------------
