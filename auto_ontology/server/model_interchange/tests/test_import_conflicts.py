@@ -93,7 +93,12 @@ def catalog() -> Iterator[Catalog]:
             ("catalog_column", {"id": "col", "name": "id", "table_id": "tbl"}),
         ):
             connection.execute(tables[name].insert().values(**row))
-    with patch("auto_ontology.dal.session.get_engine", return_value=engine):
+    # Exercise the server's authentication and locking paths, but compile ID
+    # lookups for the SQLite engine used by this catalog.
+    with (
+        patch("auto_ontology.dal.session.get_engine", return_value=engine),
+        patch("auto_ontology.dal.dialect.is_local", return_value=True),
+    ):
         yield engine, tables
     engine.dispose()
 
