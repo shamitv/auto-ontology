@@ -492,16 +492,17 @@ def _set_column_property(table_id: str, values: dict[str, Any], column: str) -> 
         return
 
     target = s.catalog_column.c[column]
+    statement = update(s.catalog_column).where(
+        s.catalog_column.c.table_id == table_id,
+        s.catalog_column.c.name.in_(list(values)),
+    )
+    if column == "sample_values":
+        # Completeness belongs to the exact list observed at profiling time.
+        # Only a fresh profile can set it again, in the same transaction.
+        statement = statement.values(sample_values_complete=None)
     store().query_write(
-        update(s.catalog_column)
-        .where(
-            and_(
-                s.catalog_column.c.table_id == table_id,
-                s.catalog_column.c.name.in_(list(values)),
-            )
-        )
-        .values(
-            **{
+        statement.values(
+            {
                 column: case(
                     {
                         name: literal(value, target.type)
@@ -587,7 +588,7 @@ def store_empty_column_marks(
                 s.catalog_column.c.name.in_(names),
                 s.catalog_column.c.sample_values.in_(_READS_AS_EMPTY),
             )
-            .values(sample_values=None)
+            .values(sample_values=None, sample_values_complete=None)
         )
 
 
@@ -929,6 +930,13 @@ def apply_metadata_batch(
                     sample_values=func.coalesce(
                         incoming.c.sample_values, s.catalog_column.c.sample_values
                     ),
+                    sample_values_complete=case(
+                        (
+                            incoming.c.sample_values.is_(None),
+                            s.catalog_column.c.sample_values_complete,
+                        ),
+                        else_=None,
+                    ),
                 )
             )
 
@@ -958,6 +966,8 @@ def patch_catalog_node(
         values = {k: v for k, v in properties.items() if k in columns and k != "id"}
         if isinstance(values.get("sample_values"), list):
             values["sample_values"] = dump_sample_values(values["sample_values"])
+        if "sample_values" in values:
+            values["sample_values_complete"] = None
         rows = store().query_read(select(table.c.id).where(table.c.id == node_id))
         if not rows:
             continue

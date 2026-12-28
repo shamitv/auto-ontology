@@ -71,6 +71,7 @@ from auto_ontology.server.sql_attributes.service import (
     SqlAttributeNameConflict,
     create_sql_attribute,
 )
+from auto_ontology.utils.sample_values import parse_sample_values
 from auto_ontology.utils.sql_identifiers import quoted_identifier
 from auto_ontology.utils.sql_limits import with_row_limit
 
@@ -1624,7 +1625,13 @@ def _profile_columns(
             continue
 
         repeats = distinct_ratio is not None and distinct_ratio < _UNIQUE_RATIO
-        filtered = [v for v in col_values if _keep_persisted_sample(v, repeats=repeats)]
+        # Apply the sample encoder's binary-value filter before claiming the
+        # stored set is complete. It drops strings containing a NUL.
+        filtered = [
+            v
+            for v in (parse_sample_values(col_values) or [])
+            if _keep_persisted_sample(v, repeats=repeats)
+        ]
         # A value dropped for its length leaves the list short of complete. A
         # column none of whose values can be stored keeps its old samples, so
         # it is written False: the old list must not still claim to be all.
@@ -1654,7 +1661,6 @@ def _profile_columns(
         # beside the marks of an earlier compilation.
         with write_transaction():
             store_column_sample_values(table_id, sample_values)
-            store_column_sample_values_complete(table_id, samples_complete)
             store_empty_column_marks(
                 table_id,
                 empty_columns,
@@ -1664,6 +1670,7 @@ def _profile_columns(
                     if name not in empty_set
                 ],
             )
+            store_column_sample_values_complete(table_id, samples_complete)
     if profile_uniqueness:
         # A sample shorter than the cap is the whole table, so its verdict
         # already holds; a full one only saw the table's first rows.

@@ -130,6 +130,7 @@ def apply_description_values(
 
     for name, values in samples.items():
         by_name[name]["sample_values"] = dump_sample_values(values)
+        by_name[name]["sample_values_complete"] = None
     for name in written:
         new = replacements[name][1]
         by_name[name]["own_description"] = new
