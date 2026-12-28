@@ -429,7 +429,13 @@ def test_connection(
             {**connection, "type": stored_type or incoming_type}, stored
         )
 
-    requested_schema = str(connection.get("schema") or "").strip()
+    requested_schema = str(connection.get("schema") or "")
+    postgres = str(connection.get("type") or "").strip().lower() in (
+        "postgres",
+        "postgresql",
+    )
+    if not postgres:
+        requested_schema = requested_schema.strip()
 
     # Surface a bad allow/deny pattern here, while the operator is still looking
     # at the form. Left to ingestion it would be logged and skipped, and the
@@ -449,7 +455,9 @@ def test_connection(
 
         schemas = list(get_schemas())
         if requested_schema and not any(
-            str(name).strip().casefold() == requested_schema.casefold()
+            name == requested_schema
+            if postgres
+            else str(name).strip().casefold() == requested_schema.casefold()
             for name in schemas
         ):
             raise ValueError(

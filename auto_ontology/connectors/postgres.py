@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import weakref
 from collections.abc import Iterator
@@ -66,12 +67,19 @@ def _parse_schemas_from_url(
         if unquote(key) == "schemas":
             saw_param = True
             if sep:
-                raw_values.append(unquote(value))
+                raw_values.append(value)
         else:
             kept_parts.append(part)
     if not saw_param:
         return None, connection_string
-    schemas = [s.strip() for raw in raw_values for s in raw.split(",") if s.strip()]
+    # Trim separator padding before decoding: %20 at either edge belongs to
+    # the identifier. Keep accepting percent-encoded comma separators.
+    schemas = [
+        unquote(name.strip())
+        for raw in raw_values
+        for name in re.split(r",|%2[cC]", raw)
+        if name.strip()
+    ]
     # Rebuild around the raw query/fragment rather than urlunparse(): Python's
     # urlunparse drops the "//" authority on postgres(ql):// URIs with an empty
     # host (e.g. postgresql:///pagila -> postgresql:/pagila).
@@ -275,7 +283,7 @@ class PostgresDatabase(SQLDatabase):
         # CONNECTION_STRINGS can scope a multi-schema database without needing
         # a catalog connection dict. Explicit *schemas* wins.
         url_schemas, clean_url = _parse_schemas_from_url(connection_string)
-        explicit = [s.strip() for s in (schemas or []) if s and s.strip()]
+        explicit = [s for s in (schemas or []) if s and s.strip()]
         self._schemas: list[str] | None = explicit or url_schemas
         self._connection_string = clean_url
         # Pool transparently replaces connections killed by server timeouts or

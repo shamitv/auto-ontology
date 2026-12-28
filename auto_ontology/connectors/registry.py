@@ -146,7 +146,13 @@ def schema_filter(connection: Mapping[str, Any]) -> list[str] | None:
     raw = connection.get("schemas")
     if not isinstance(raw, list):
         return None
-    schemas = [str(s).strip() for s in raw if str(s).strip()]
+    # PostgreSQL's picker returns physical identifiers. A quoted schema can
+    # differ from another schema only by its surrounding spaces.
+    postgres = str(connection.get("type") or "").strip().lower() in (
+        "postgres",
+        "postgresql",
+    )
+    schemas = [str(s) if postgres else str(s).strip() for s in raw if str(s).strip()]
     return schemas or None
 
 

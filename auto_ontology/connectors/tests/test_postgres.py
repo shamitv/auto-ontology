@@ -35,7 +35,7 @@ from auto_ontology.connectors.postgres import (
     _fetch_frame,
     _parse_schemas_from_url,
 )
-from auto_ontology.connectors.registry import create_connector
+from auto_ontology.connectors.registry import create_connector, schema_filter
 
 logger = logging.getLogger(__name__)
 
@@ -706,6 +706,14 @@ def test_parse_schemas_from_url_preserves_percent_encoded_spaces() -> None:
     )
 
 
+def test_postgres_schema_names_preserve_encoded_padding() -> None:
+    schemas, clean = _parse_schemas_from_url(
+        "postgresql:///pagila?schemas=%20Sales%20%2Cpublic, analytics &sslmode=require"
+    )
+    assert schemas == [" Sales ", "public", "analytics"]
+    assert clean == "postgresql:///pagila?sslmode=require"
+
+
 @pytest.mark.parametrize(
     ("raw_url", "expected_url"),
     [
@@ -814,9 +822,11 @@ def test_introspection_queries_push_down_schema_allowlist(
     expected_column: str,
 ) -> None:
     _, executed = _stub_pool_and_execute(monkeypatch)
-    database = PostgresDatabase(
+    database = create_connector(
         "postgresql://user:pass@localhost:5432/pagila",
-        schemas=["analytics", "reporting"],
+        schemas=schema_filter(
+            {"type": "postgresql", "schemas": ["analytics", "reporting", " Sales "]}
+        ),
     )
     executed.clear()
 
@@ -825,7 +835,7 @@ def test_introspection_queries_push_down_schema_allowlist(
     assert len(executed) == 1
     sql, params = executed[0]
     assert f"AND {expected_column} = ANY(%s)" in sql
-    assert params == [["analytics", "reporting"]]
+    assert params == [["analytics", "reporting", " Sales "]]
 
 
 def test_introspection_queries_omit_schema_filter_when_unset(

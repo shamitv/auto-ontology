@@ -179,6 +179,31 @@ def test_test_connection_enumerates_postgres_schemas() -> None:
     assert connector.closed
 
 
+def test_postgres_schema_selection_uses_physical_identifiers() -> None:
+    connection = {
+        "type": "postgres",
+        "host": "localhost",
+        "user": "postgres",
+        "password": "secret",
+        "database": "pagila",
+    }
+    with (
+        patch.object(service, "_database_already_connected", return_value=False),
+        patch.object(
+            service, "create_connector", return_value=_StubConnector([" Sales "])
+        ),
+    ):
+        assert service.test_connection(dict(connection, schema=" Sales ")) == [
+            " Sales "
+        ]
+        for missing in ["Sales", " sales "]:
+            with pytest.raises(ValueError, match="was not found"):
+                service.test_connection(dict(connection, schema=missing))
+    assert service._ingest_scope(
+        dict(connection, schemas=[" Sales "])
+    ) != service._ingest_scope(dict(connection, schemas=["Sales"]))
+
+
 def test_test_connection_rejects_a_schema_that_does_not_exist() -> None:
     """The UI skips schema selection once a schema is named, so a typo has to fail
     here — otherwise it surfaces later as an ingest that silently finds nothing."""

@@ -41,6 +41,10 @@ no table filters. Some connectors honor a schema scope in the URL during
 ingestion: PostgreSQL with `?schemas=schema1,schema2`, and Snowflake, Trino and
 BigQuery with `?schema=...`. `GET /api/connections/source` reports whether it is set.
 
+PostgreSQL schema names are case-sensitive. The picker preserves spaces in a
+quoted name. In a connection URL, encode leading and trailing spaces as `%20`
+so `?schemas=%20sales%20` selects `" sales "` even when `sales` also exists.
+
 The URL scheme selects the connector:
 
 | Engine        | Scheme                      | Add in the UI |
