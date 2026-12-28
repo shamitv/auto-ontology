@@ -48,7 +48,7 @@ Your task — produce a FRESH updated list:
      e.g. "adjusted by X", "modified with Y", "compensated for Z" where different \
      placements of the adjustment (inside a fraction vs. outside, numerator vs. denominator) \
      produce different values; include the user's exact phrase in the description
- 
+
 Do NOT flag:
 - Business context or motivation that does not affect SQL structure
 - Terms fully defined by an explicit formula in the answer or KB

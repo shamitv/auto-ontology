@@ -2,8 +2,6 @@
 # All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-import sys
-import types
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
@@ -71,27 +69,6 @@ def test_ground_passes_question_and_kg_to_prompt():
 
 
 # ── wiring: _run_sql_generation grounds the evidence in the KB ────────────────
-#
-# coordinator._run_sql_generation does a lazy `from auto_ontology.retrieval.text_to_sql.main import ...`
-# which triggers module-level LLM client initialisation (requires REASONING_API_KEY).
-# Inject a fake module into sys.modules before the import runs to avoid this.
-
-
-def _make_fake_t2s_main(fake_fn):
-    mod = types.ModuleType("auto_ontology.retrieval.text_to_sql.main")
-    mod.get_agent_response_with_state = fake_fn
-    return mod
-
-
-def _make_fake_t2s_state():
-    mod = types.ModuleType("auto_ontology.retrieval.text_to_sql.state")
-    # Both names: the type is AgentRequest and TextToSQLPayload is kept as an
-    # alias, and a stand-in that carries only one of them turns a rename into
-    # an ImportError here rather than wherever the rename was incomplete.
-    # Either is a TypedDict, so a plain dict suffices for tests.
-    mod.AgentRequest = dict
-    mod.TextToSQLPayload = dict
-    return mod
 
 
 def test_run_sql_generation_grounds_evidence_in_the_kb():
@@ -129,18 +106,12 @@ def test_run_sql_generation_grounds_evidence_in_the_kb():
             "auto_ontology.retrieval.interactive.coordinator.generate_evidence",
             return_value="",
         ) as generate_evidence,
+        patch(
+            "auto_ontology.retrieval.text_to_sql.main.get_agent_response_with_state",
+            fake_get_agent_response,
+        ),
     ):
-        sys.modules["auto_ontology.retrieval.text_to_sql.main"] = _make_fake_t2s_main(
-            fake_get_agent_response
-        )
-        sys.modules["auto_ontology.retrieval.text_to_sql.state"] = (
-            _make_fake_t2s_state()
-        )
-        try:
-            _run_sql_generation(sess)
-        finally:
-            sys.modules.pop("auto_ontology.retrieval.text_to_sql.main", None)
-            sys.modules.pop("auto_ontology.retrieval.text_to_sql.state", None)
+        _run_sql_generation(sess)
 
     knowledge = generate_evidence.call_args.args[1]
     assert "PPR" in knowledge
@@ -178,18 +149,12 @@ def test_run_sql_generation_empty_kg_grounds_nothing():
             "auto_ontology.retrieval.interactive.coordinator.generate_evidence",
             return_value="",
         ) as generate_evidence,
+        patch(
+            "auto_ontology.retrieval.text_to_sql.main.get_agent_response_with_state",
+            fake_get_agent_response,
+        ),
     ):
-        sys.modules["auto_ontology.retrieval.text_to_sql.main"] = _make_fake_t2s_main(
-            fake_get_agent_response
-        )
-        sys.modules["auto_ontology.retrieval.text_to_sql.state"] = (
-            _make_fake_t2s_state()
-        )
-        try:
-            _run_sql_generation(sess)
-        finally:
-            sys.modules.pop("auto_ontology.retrieval.text_to_sql.main", None)
-            sys.modules.pop("auto_ontology.retrieval.text_to_sql.state", None)
+        _run_sql_generation(sess)
 
     assert generate_evidence.call_args.args[1] == ""
     assert captured_payload["question"] == "How many panels?"
@@ -214,18 +179,12 @@ def _evidence_sent(sess: "InteractiveSessionState") -> str:
             "auto_ontology.retrieval.interactive.coordinator.generate_evidence",
             return_value="Revenue is price * quantity.",
         ),
+        patch(
+            "auto_ontology.retrieval.text_to_sql.main.get_agent_response_with_state",
+            fake_get_agent_response,
+        ),
     ):
-        sys.modules["auto_ontology.retrieval.text_to_sql.main"] = _make_fake_t2s_main(
-            fake_get_agent_response
-        )
-        sys.modules["auto_ontology.retrieval.text_to_sql.state"] = (
-            _make_fake_t2s_state()
-        )
-        try:
-            _run_sql_generation(sess)
-        finally:
-            sys.modules.pop("auto_ontology.retrieval.text_to_sql.main", None)
-            sys.modules.pop("auto_ontology.retrieval.text_to_sql.state", None)
+        _run_sql_generation(sess)
     return captured_payload["evidence"]
 
 

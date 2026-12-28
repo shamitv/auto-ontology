@@ -11,6 +11,7 @@ from auto_ontology.retrieval.interactive import (
     InteractiveSessionState,
     SubmitSQLAction,
     TurnType,
+    apply_submit_result,
     apply_user_answer,
     create_session,
     step,
@@ -129,6 +130,17 @@ def test_step_initial_sets_question():
         step(sess, turn_type=TurnType.INITIAL, initial_question="How many aliens?")
     assert sess.working_question == "How many aliens?"
     assert sess.original_question == "How many aliens?"
+
+
+def test_submit_result_keeps_the_sql_that_was_graded():
+    session = _make_session(last_submitted_sql="SELECT 2")
+    session.path_state["sql_code"] = "SELECT 1"
+
+    apply_submit_result(session, {"phase_completed": 1, "message": "Accepted."})
+
+    assert session.prior_round_sql == "SELECT 2"
+    assert session.prior_round_question == session.working_question
+    assert session.latest_feedback == "Accepted."
 
 
 def test_apply_user_answer_merges_question():
