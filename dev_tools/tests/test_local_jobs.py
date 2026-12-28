@@ -4,6 +4,7 @@
 """No warehouse or provider connections are made in these scheduler tests."""
 
 from contextlib import closing
+import json
 from pathlib import Path
 from time import time
 from unittest.mock import Mock
@@ -261,6 +262,10 @@ def test_metadata_and_chart_clients_use_current_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     from auto_ontology.retrieval.entity_coverage import main
+    from auto_ontology.retrieval.text_to_sql.visualization import analyze
+    from auto_ontology.retrieval.text_to_sql.visualization.prompts import (
+        VisualizationDecisionModel,
+    )
     from auto_ontology.server.metadata import service
     from auto_ontology.server.chat import router
 
@@ -269,10 +274,15 @@ def test_metadata_and_chart_clients_use_current_revision(
     monkeypatch.setattr(main, "fetch_custom_analyses", lambda: [])
     run = Mock(return_value={"path_state": {"final_response": {"coverage": 1}}})
     monkeypatch.setattr(main, "run", run)
-    analyze = Mock(return_value=[])
-    monkeypatch.setattr(router, "analyze_and_visualize", analyze)
+    decide = Mock(
+        return_value=VisualizationDecisionModel(
+            render_as="table", table_title='  "Track totals."  '
+        )
+    )
+    monkeypatch.setattr(analyze, "invoke_with_structured_output", decide)
     monkeypatch.setattr(router, "is_flag_enabled", lambda key: True)
-    monkeypatch.setattr(router, "persist_result_message", Mock())
+    save = Mock()
+    monkeypatch.setattr(router, "persist_result_message", save)
     slot = Mock(question="Tracks?")
     slot.cancelled.is_set.return_value = False
     with open_storage(tmp_path), closing(Coordinator(settings(tmp_path))) as jobs:
@@ -287,11 +297,19 @@ def test_metadata_and_chart_clients_use_current_revision(
             state = run.call_args.args[0]
             assert state["llm"].model_name == model
             assert state["path_state"]["target_db"] == "music"
-            router._build_charts_event(
-                slot,
-                {"response": "Tracks", "sql_response_from_db": ['[{"tracks":3503}]']},
+            rows = ['[{"tracks":3503}]']
+            event = router._build_charts_event(
+                slot, {"response": "Tracks", "sql_response_from_db": rows}
             )
-            assert analyze.call_args.kwargs["llm"].model_name == model
+            assert decide.call_args.args[0].model_name == model
+            assert event == {
+                "type": "charts",
+                "content": "Track totals",
+                "sql_response": json.dumps(rows),
+            }
+            assert save.call_args.kwargs["content"] == event["content"]
+            assert save.call_args.kwargs["sql_response"] == event["sql_response"]
+    assert decide.call_count == save.call_count == 2
 
 
 def test_automatic_pass_follows_index_and_keeps_chat_on_failure(

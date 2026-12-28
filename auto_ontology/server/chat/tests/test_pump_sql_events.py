@@ -13,9 +13,16 @@ import json
 import threading
 import uuid
 from typing import Any, Iterator
+from unittest.mock import Mock
 
 import pytest
 
+from auto_ontology.retrieval.text_to_sql.visualization import analyze
+from auto_ontology.retrieval.text_to_sql.visualization.prompts import (
+    PlotRecommendation,
+    VisualizationDecisionModel,
+    VisualizationRecommendation,
+)
 from auto_ontology.server.chat import router
 
 
@@ -56,6 +63,103 @@ def _run_pump(events: list[dict[str, Any]]) -> router._Slot:
     )
     router._pump(slot)
     return slot
+
+
+@pytest.fixture
+def save_result(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Keep the real visualization path and replace only storage and the pool."""
+    save = Mock()
+    monkeypatch.setattr(router, "persist_result_message", save)
+    monkeypatch.setattr(router, "persist_assistant_result", Mock())
+    monkeypatch.setattr(router, "_release", Mock())
+    monkeypatch.setattr(
+        router, "is_flag_enabled", lambda key: key == "visualization_enabled"
+    )
+    return save
+
+
+def test_chart_uses_the_server_fallback_and_replays_the_persisted_spec(
+    monkeypatch: pytest.MonkeyPatch, save_result: Mock
+) -> None:
+    client = object()
+    monkeypatch.setattr(router.session, "is_local", lambda: False)
+    monkeypatch.setattr(router, "_non_reasoning_llm", None)
+    monkeypatch.setattr(router, "_reasoning_llm", client)
+    invoke = Mock(
+        side_effect=[
+            VisualizationDecisionModel(render_as="chart", table_title="Ignored"),
+            VisualizationRecommendation(
+                plots=[
+                    PlotRecommendation(plot_type="bar", title="Orders", x="city", y="n")
+                ]
+            ),
+        ]
+    )
+    monkeypatch.setattr(analyze, "invoke_with_structured_output", invoke)
+    answer = {
+        "response": "Orders by city",
+        "sql_response_from_db": ['[{"city":"Paris","n":2},{"city":"Rome","n":4}]'],
+    }
+    slot = _run_pump([{"type": "result", "answer": answer}])
+
+    assert [call.args[0] for call in invoke.call_args_list] == [client, client]
+    event = slot.buffer[1]
+    assert event["type"] == "charts" and event["sql_response"] is None
+    fence, spec, end = event["content"].splitlines()
+    assert (fence, end) == ("```chart", "```")
+    assert json.loads(spec)["title"] == "Orders"
+    save_result.assert_called_once_with(
+        conversation_id=slot.conversation_id,
+        user_id=slot.user_id,
+        content=event["content"],
+        sql_response=None,
+    )
+    assert json.loads(list(router._stream_slot(slot))[1][6:]) == event
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["disabled", "no_model", "client_error", "decision_error", "no_plot", "protected"],
+)
+def test_untitled_table_survives_unavailable_or_disallowed_visualization(
+    monkeypatch: pytest.MonkeyPatch, save_result: Mock, case: str
+) -> None:
+    local = case in {"disabled", "client_error", "protected"}
+    monkeypatch.setattr(router.session, "is_local", lambda: local)
+    monkeypatch.setattr(
+        router, "_non_reasoning_llm", None if case == "no_model" else object()
+    )
+    monkeypatch.setattr(router, "_reasoning_llm", None)
+    get_client = Mock(side_effect=ValueError("unavailable"))
+    monkeypatch.setattr(router, "get_non_reasoning_llm_client", get_client)
+    if case == "disabled":
+        monkeypatch.setattr(router, "is_flag_enabled", lambda _: False)
+    invoke = Mock(side_effect=RuntimeError("unavailable"))
+    if case == "no_plot":
+        invoke.side_effect = [VisualizationDecisionModel(render_as="chart"), None]
+    monkeypatch.setattr(analyze, "invoke_with_structured_output", invoke)
+    response = (
+        "Constraint 123456789abc requires one value."
+        if case == "protected"
+        else "Orders"
+    )
+    rows = ['[{"orders":5}]']
+    answer = {"response": response, "sql_response_from_db": rows}
+    slot = _run_pump([{"type": "result", "answer": answer}])
+
+    assert get_client.call_count == int(case == "client_error")
+    assert invoke.call_count == {"decision_error": 1, "no_plot": 2}.get(case, 0)
+    assert slot.buffer[1] == {
+        "type": "charts",
+        "content": "",
+        "sql_response": json.dumps(rows),
+    }
+    save_result.assert_called_once_with(
+        conversation_id=slot.conversation_id,
+        user_id=slot.user_id,
+        content="",
+        sql_response=json.dumps(rows),
+    )
 
 
 def test_sql_event_reaches_the_client_buffer(
