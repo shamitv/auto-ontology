@@ -1226,7 +1226,8 @@ def _resolve_entities_batch(
     if parent_key:
         fields.append(table.c[parent_key])
     statement = select(*fields).where(
-        table.c.imported_id.in_(imported_ids) | table.c.id.in_(imported_ids)
+        matches_ids(table.c.imported_id, imported_ids)
+        | matches_ids(table.c.id, imported_ids)
     )
     if parent_key:
         # Keep a validated parent stable until the import transaction commits.
@@ -1790,34 +1791,34 @@ def _import_foreign_keys(
     if not names:
         return
     fk_table = s.column__foreign_key
-    existing = {
-        (row["source_column_id"], row["target_column_id"])
-        for row in store().query_read(
-            select(fk_table.c.source_column_id, fk_table.c.target_column_id).where(
-                tuple_(fk_table.c.source_column_id, fk_table.c.target_column_id).in_(
-                    list(names)
-                )
-            )
+    # RETURNING identifies just the pairs this transaction actually added.
+    # A separate IN lookup would bind two variables for every pair at once.
+    rows = [
+        {"source_column_id": source, "target_column_id": target}
+        for source, target in names
+    ]
+    new = {}
+    for batch in session.batches(rows):
+        added = store().query_write(
+            insert(fk_table)
+            .values(batch)
+            .on_conflict_do_nothing()
+            .returning(fk_table.c.source_column_id, fk_table.c.target_column_id)
         )
-    }
-    _link(
-        fk_table,
-        [
-            {"source_column_id": source, "target_column_id": target}
-            for source, target in names
-        ],
-    )
-    member = s.column__foreign_key_constraint
-    new = {pair: n for pair, n in names.items() if pair not in existing and n}
+        for row in added:
+            pair = (row["source_column_id"], row["target_column_id"])
+            if names[pair]:
+                new[pair] = names[pair]
     if not new:
         return
+    member = s.column__foreign_key_constraint
     column = s.catalog_column
     source_col, target_col = column.alias(), column.alias()
     table_of = {
         row["id"]: row["table_id"]
         for row in store().query_read(
             select(column.c.id, column.c.table_id).where(
-                column.c.id.in_({c for pair in new for c in pair})
+                matches_ids(column.c.id, sorted({c for pair in new for c in pair}))
             )
         )
     }
@@ -1836,7 +1837,12 @@ def _import_foreign_keys(
                     source_col, source_col.c.id == member.c.source_column_id
                 ).join(target_col, target_col.c.id == member.c.target_column_id)
             )
-            .where(member.c.constraint_name.in_({x for n in new.values() for x in n}))
+            .where(
+                matches_ids(
+                    member.c.constraint_name,
+                    sorted({x for n in new.values() for x in n}),
+                )
+            )
             .distinct()
         )
     }
