@@ -70,6 +70,41 @@ def test_publishes_exactly_the_curated_tools_plus_the_handwritten_ones() -> None
     }
 
 
+def test_check_answerable_grades_a_question_through_the_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    payload = {"question": "How many tracks?", "max_distance": 0.35}
+    grade = {"data": {"coverage": 0.5, "candidates": [{"term": "Track"}]}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=grade)
+
+    def client(settings: Settings) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=settings.upstream_url,
+            transport=httpx.MockTransport(handler),
+            auth=CallerAuth(),
+        )
+
+    monkeypatch.setattr(server, "build_client", client)
+    monkeypatch.setattr(server, "auto_ontology_access_token", lambda: "caller-token")
+    mcp, upstream = build_server(_settings())
+
+    async def run() -> Any:
+        async with upstream, Client(mcp) as session:
+            return await session.call_tool("check_answerable", payload)
+
+    result = asyncio.run(run())
+    (request,) = requests
+    assert request.method == "POST"
+    assert request.url.path == "/api/question-entity-coverage"
+    assert request.headers["authorization"] == "Bearer caller-token"
+    assert json.loads(request.content) == payload
+    assert result.structured_content == grade
+
+
 def test_every_tool_carries_a_description() -> None:
     # An undescribed tool is close to unusable: selection is driven almost
     # entirely by this text.
@@ -150,6 +185,7 @@ def test_instructions_point_at_the_primary_tool() -> None:
     # Sequencing guidance lives here rather than in any one tool description,
     # so a host that shows only this still knows where to start.
     assert "ask_question" in INSTRUCTIONS
+    assert "check_answerable" in INSTRUCTIONS
     assert "check_readiness" in INSTRUCTIONS
 
 

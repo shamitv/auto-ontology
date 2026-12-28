@@ -25,6 +25,10 @@ SPEC = json.loads(DEFAULT_SPEC_PATH.read_text(encoding="utf-8"))
 # for handing this to an autonomous agent, so it is asserted rather than assumed.
 _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
+# The one exception: coverage grading is a POST because it takes a question in
+# the body, but it only reads the semantic layer.
+_READ_ONLY_POSTS = {("POST", "/api/question-entity-coverage", "check_answerable")}
+
 
 def test_every_curated_operation_exists_in_the_spec() -> None:
     # The guard that matters most: a renamed or removed endpoint would
@@ -54,6 +58,7 @@ def test_no_curated_operation_mutates_state() -> None:
         f"{spec.method} {spec.path}"
         for spec in CURATED
         if spec.method.upper() in _WRITE_METHODS
+        and (spec.method.upper(), spec.path, spec.name) not in _READ_ONLY_POSTS
     ]
 
     assert mutating == []

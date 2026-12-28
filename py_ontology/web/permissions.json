@@ -148,6 +148,7 @@
   "POST /api/profiling/hypotheses/{hypothesis_id}/reviews": "catalog:edit",
   "POST /api/profiling/runs": "semanticCompilation:manage",
   "POST /api/profiling/runs/{run_id}/cancel": "semanticCompilation:manage",
+  "POST /api/question-entity-coverage": "chat:use",
   "POST /api/rules": "tag:manage",
   "POST /api/search/global-search": "catalog:read",
   "POST /api/search/global-search/count": "catalog:read",

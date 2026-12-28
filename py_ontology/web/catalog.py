@@ -10,6 +10,7 @@ from auto_ontology.server.conversation_uploads.router import router as uploads
 from auto_ontology.server.custom_analyses.governed import router as publications
 from auto_ontology.server.datasources.router import router as datasources
 from auto_ontology.server.exploration.router import router as exploration
+from auto_ontology.server.metadata.router import router as coverage
 from auto_ontology.server.model_interchange.router import router as interchange
 from auto_ontology.server.profiling.router import ProfilingRoute
 from auto_ontology.server.profiling.router import router as profiling
@@ -34,6 +35,7 @@ def mount(app: FastAPI) -> None:
         publications,
         datasources,
         exploration,
+        coverage,
         interchange,
         rules,
         search,

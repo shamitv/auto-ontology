@@ -29,11 +29,10 @@ def _operations(spec: str) -> dict[tuple[str, str], dict[str, Any]]:
 def test_gateway_inventory() -> None:
     public = _operations("auto-ontology-api.json")
     backend = _operations("backend.json")
-    assert len(public) == 149
-    assert (
-        "post",
-        "/api/question-entity-coverage",
-    ) not in public.keys() | backend.keys()
+    assert len(public) == 150
+    coverage = ("post", "/api/question-entity-coverage")
+    assert coverage in public.keys() & backend.keys()
+    assert coverage in _operations("py-ontology-api.json")
     assert len(public.keys() - backend.keys()) == 42
     assert backend.keys() - public.keys() == {
         ("get", "/api/sql-attributes"),
