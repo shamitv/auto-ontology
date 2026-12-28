@@ -284,7 +284,10 @@ def run_conversation_ingest(
         database_name,
     )
 
-    vdb = local_writer(get_conversation_vdb)
+    # Capture the local scope before embedding, but only mark it for pruning
+    # after receiving records. Pruning cancels a resumable rebuild.
+    local = local_writer(get_conversation_vdb)
+    vdb = None
     turns_df = ingest_conversation(conversation, database_name=database_name)
     embed_rows = ConversationEmbeddingRowsOp(database_name=database_name)(turns_df)
 
@@ -297,8 +300,9 @@ def run_conversation_ingest(
             # Every row in the chunk came back without an embedding. Already
             # logged as a warning by the embed step; nothing to write.
             continue
-        if is_local():
+        if local is not None:
             # The handle captured its scope version before the first remote call.
+            vdb = local
             with write_transaction():
                 rows_written += vdb.run(records, upsert=True)
             continue

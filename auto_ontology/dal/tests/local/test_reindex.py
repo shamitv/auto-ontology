@@ -152,6 +152,39 @@ def test_interrupted_rebuild(
         assert rebuild(force=True) == 171
 
 
+def test_empty_ingest_preserves_a_resumable_transcript_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.conversations import ingest
+    from auto_ontology.vdb.reindex import Progress
+
+    def stop_after_batch(item: Progress) -> None:
+        if item.completed == 32:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        chat = Conversation("chat", (Turn("Who wrote it?", "Ada", 0),), source="chat")
+        other = Conversation(
+            "other", tuple(Turn("q", str(i), i) for i in range(32)), source="chat"
+        )
+        for item in (chat, other):
+            ingest_conversation(item, database_name="memory")
+        assert rebuild() == 33
+        with pytest.raises(KeyboardInterrupt):
+            rebuild(force=True, report=stop_after_batch)
+        monkeypatch.setattr(ingest, "batch_embed_chunks", lambda *a, **kw: iter(()))
+        assert ingest.run_conversation_ingest(chat, database_name="memory") == 0
+        assert {p.state: p.completed for p in status()} == {
+            "ready": 33,
+            "interrupted": 32,
+        }
+        progress: list[Progress] = []
+        assert rebuild(report=progress.append) == 33
+        assert progress[0].completed == 32
+        assert [p.state for p in status()] == ["ready"]
+
+
 def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from auto_ontology.retrieval.conversation.search import search_turns
 
