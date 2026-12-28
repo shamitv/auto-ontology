@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from auto_ontology.conversations.store import (
+    DIRECT,
     Owner,
     fetch_turns,
     owned_transcripts,
@@ -138,7 +139,7 @@ def search_turns(
     query: str,
     *,
     database_name: str | None,
-    owner: Owner,
+    owner: Owner = DIRECT,
     top_k: int = 10,
     widen: int = 0,
     vector: list[float] | None = None,
@@ -156,7 +157,9 @@ def search_turns(
 
     *database_name* of ``None`` searches every memory, and names each hit's
     transcript as :func:`~auto_ontology.conversations.store.transcript_id`
-    writes it. Only *owner*'s transcripts are searched.
+    writes it. Pass the authenticated user's id as *owner* to search uploads.
+    Explicit ``None`` grants no access. Omitting *owner* searches only transcripts
+    ingested by scripts without an upload row.
 
     Returns an empty list when the query embeds to nothing or the memory holds
     no turns; neither is an error, and both are what an empty memory looks

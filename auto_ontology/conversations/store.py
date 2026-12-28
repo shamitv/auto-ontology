@@ -23,7 +23,8 @@ names in ``uploaded_by`` -- the admin who uploaded the file, or the user whose
 app chat it is -- and a read returns only *owner*'s transcripts. ``None`` owns
 nothing, so a read for no one returns nothing rather than everyone's memory;
 :data:`EVERYONE` is for the code that writes memory and reads it back, never
-for a question being answered.
+for a question being answered. :data:`DIRECT` reads only transcripts ingested
+outside the app, without an upload row.
 """
 
 from __future__ import annotations
@@ -45,9 +46,10 @@ from sqlalchemy import (
 )
 
 from auto_ontology.dal import schema as s
-from auto_ontology.dal.session import store
+from auto_ontology.dal.session import is_local, store
 
 __all__ = [
+    "DIRECT",
     "EVERYONE",
     "MEMORY_SEPARATOR",
     "Owner",
@@ -73,9 +75,16 @@ class _Everyone:
 #: transcript it is building, never for a question being answered.
 EVERYONE: Final = _Everyone()
 
-#: Whose transcripts a read returns: a user id, :data:`EVERYONE`, or ``None``
-#: for no one's.
-Owner = str | _Everyone | None
+
+class _Direct:
+    def __repr__(self) -> str:
+        return "DIRECT"
+
+
+#: Compatibility scope for scripts that write turns without an upload.
+DIRECT: Final = _Direct()
+
+Owner = str | _Everyone | _Direct | None
 
 #: Between a memory's name and a transcript id, in a read across memories.
 MEMORY_SEPARATOR = "/"
@@ -154,13 +163,14 @@ def owned_by(owner: Owner, table: Table) -> ColumnElement[bool]:
     if not owner:
         return false()
     upload = s.conversation_upload
-    return exists(
-        select(upload.c.id).where(
-            upload.c.database_id == table.c.database_id,
-            upload.c.conversation_id == table.c.conversation_id,
-            upload.c.uploaded_by == owner,
-        )
+    linked = select(upload.c.id).where(
+        upload.c.database_id == table.c.database_id,
+        upload.c.conversation_id == table.c.conversation_id,
     )
+    if isinstance(owner, _Direct):
+        # Even an upload with no recorded owner is private.
+        return ~exists(linked)
+    return exists(linked.where(upload.c.uploaded_by == owner))
 
 
 def owned_transcripts(
@@ -171,10 +181,23 @@ def owned_transcripts(
     For filtering what a vector search returned, whose rows carry the two
     names and nothing about who owns them.
     """
-    if isinstance(owner, _Everyone):
-        return None
     if not owner:
         return set()
+    if isinstance(owner, (_Everyone, _Direct)):
+        # SQLite needs explicit source scopes for a cross-memory search.
+        if isinstance(owner, _Everyone) and (
+            database_name is not None or not is_local()
+        ):
+            return None
+        rows = store().query_read(
+            _joined(
+                database_name,
+                owner,
+                s.catalog_database.c.name,
+                s.conversation.c.conversation_id,
+            ).distinct()
+        )
+        return {(str(row["name"]), str(row["conversation_id"])) for row in rows}
     upload = s.conversation_upload
     rows = store().query_read(
         in_memory(

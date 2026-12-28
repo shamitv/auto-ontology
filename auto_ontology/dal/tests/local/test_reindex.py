@@ -282,6 +282,67 @@ def test_live_turns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
 
+def test_direct_search_excludes_every_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.retrieval.conversation.search import search_turns
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        anonymous = conversation_uploads.start_upload(
+            database_name="memory",
+            conversation_id="legacy",
+            file_name="legacy.txt",
+            size_bytes=12,
+            uploaded_by=None,
+            replace=False,
+        )
+        for name in ("legacy", "script"):
+            ingest_conversation(
+                Conversation(name, (Turn("Who?", name, 0),), source="chat"),
+                database_name="memory",
+            )
+        conversation_uploads.finish_ingest(anonymous.upload, turns=1)
+        rebuild()
+
+        def answers(**kwargs: Any) -> list[str]:
+            return [
+                hit.answer
+                for hit in search_turns(
+                    "who", database_name="memory", vector=[1, 0], **kwargs
+                )
+            ]
+
+        assert answers() == ["script"]
+        assert answers(owner="reader") == ["Ada"]
+        assert answers(owner="other") == []
+        assert answers(owner=None) == []
+
+
+def test_internal_search_across_local_memories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.conversations.store import EVERYONE
+    from auto_ontology.retrieval.conversation.search import search_turns
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        ingest_conversation(
+            Conversation("chat", (Turn("Who?", "Sam", 0),), source="chat"),
+            database_name="other",
+        )
+        rebuild()
+        hits = search_turns("who", database_name=None, owner=EVERYONE, vector=[1, 0])
+        assert {h.conversation_id: h.answer for h in hits} == {
+            "memory/chat": "Ada",
+            "other/chat": "Sam",
+        }
+        direct = search_turns("who", database_name=None, vector=[1, 0])
+        assert [h.conversation_id for h in direct] == ["other/chat"]
+
+
 def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from auto_ontology.conversations.semantic import pipeline
     from auto_ontology.vdb import get_one_hop_path_vdb
