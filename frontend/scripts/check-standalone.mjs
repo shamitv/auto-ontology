@@ -148,6 +148,9 @@ try {
 	const answer = page.getByText('tracks = 3503', { exact: true });
 	await answer.waitFor({ timeout: 60000 });
 	assert.equal(await page.getByText(/There are 3503 tracks/).count(), 0);
+	await button('Send message').waitFor();
+	await page.getByRole('heading', { name: 'Answer Details' }).waitFor();
+	await page.getByText('artists » main', { exact: true }).waitFor();
 	console.log('Automatic ingestion and live viewer chat passed');
 	// A compiled catalog can temporarily lose its worker. Existing answers
 	// remain readable, but neither a follow-up nor a retry can start a query.
@@ -162,14 +165,34 @@ try {
 	});
 	await question.waitFor({ state: 'hidden' });
 	await answer.waitFor();
+	// Give the reloaded transcript a final turn which would normally offer Retry.
+	const conversation = new URL(page.url()).searchParams.get('focus');
+	const viewer = await (await page.request.get('/api/auth/session')).json();
+	const failed = "I couldn't finish that request";
+	for (const turn of [
+		{ role: 'user', content: 'Another question' },
+		{ role: 'assistant', content: failed },
+	]) {
+		const saved = await page.request.post(`/api/conversations/${conversation}/messages`, {
+			headers: { 'X-CSRF-Token': viewer.csrf_token },
+			data: turn,
+		});
+		assert.equal(saved.status(), 201);
+	}
 	await page.reload();
 	await answer.waitFor();
+	await page.getByText(failed, { exact: true }).waitFor();
 	assert.equal(await question.count(), 0);
 	assert.equal(await button('Send message').count(), 0);
 	assert.equal(await button('Retry').count(), 0);
 	await page.unroute(statusRoute);
 	await question.waitFor();
+	await button('Retry').waitFor();
 	await answer.waitFor();
+	await page.getByText('artists » main', { exact: true }).waitFor();
+	await button('Open Track in Data').click();
+	await page.waitForURL('**/data?focus=*');
+	assert.equal(new URL(page.url()).searchParams.get('focus').split('|').length, 3);
 	console.log('Saved history and recovery after query readiness changes passed');
 	assert.equal(await page.locator('nav a[href="/settings"]').count(), 0);
 	assert.equal(await page.getByText('Settings', { exact: true }).count(), 0);
