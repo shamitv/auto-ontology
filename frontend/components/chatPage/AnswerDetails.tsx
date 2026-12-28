@@ -4,7 +4,7 @@
 
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ChatMessage } from '@/types/chat';
 import { Tag } from '@/common/Tag';
@@ -13,13 +13,7 @@ import { Modal } from '@/common/modal';
 import { ButtonTheme, Size } from '@/enums/button';
 import { Icon, IconName } from '@/common/icons';
 import { tokenizeSql } from '@/lib/sql';
-import {
-	findTableHref,
-	sourcesOf,
-	useResolvedSources,
-	type ResolvedSource,
-	type Source,
-} from '@/lib/sqlSources';
+import { sourcesOf, useResolvedSources, type ResolvedSource, type Source } from '@/lib/sqlSources';
 import { Hint } from '@/common/Hint';
 
 type AnswerDetailsProps = {
@@ -94,24 +88,10 @@ export const AnswerDetails = ({
 	const sql = message.sql ?? '';
 	const label = sql.trim().toUpperCase().startsWith('PREDICT') ? 'PQL' : 'SQL';
 	const router = useRouter();
-	const [opening, setOpening] = useState<string | null>(null);
 	const [expanded, setExpanded] = useState(false);
 	const [sourcesExpanded, setSourcesExpanded] = useState(false);
-	const sources = useMemo(() => sourcesOf(sql), [sql]);
+	const sources = useMemo(() => sourcesOf(sql, message.targetDb), [sql, message.targetDb]);
 	const resolved = useResolvedSources(sources);
-	const openSource = useCallback(
-		async (source: Source) => {
-			setOpening(source.name);
-			try {
-				router.push(await findTableHref(source));
-			} catch {
-				router.push('/data');
-			} finally {
-				setOpening(null);
-			}
-		},
-		[router],
-	);
 	const sourceRows = (
 		<ul>
 			{sources.map((source, index) => (
@@ -129,7 +109,7 @@ export const AnswerDetails = ({
 						</div>
 						<div className="flex min-w-0 flex-1 flex-col gap-[3px]">
 							<p className="truncate text-sm font-semibold text-body">
-								[{index + 1}] {source.name.split('.').pop()}
+								[{index + 1}] {source.table}
 							</p>
 							<p className="truncate text-xs text-secondary">
 								{crumbLabels(resolved.get(source.name), source).join(' » ')}
@@ -138,8 +118,10 @@ export const AnswerDetails = ({
 						<Hint text="Open in Data">
 							<button
 								type="button"
-								onClick={() => void openSource(source)}
-								disabled={opening === source.name}
+								onClick={() =>
+									router.push(resolved.get(source.name)?.href ?? '/data')
+								}
+								disabled={!resolved.has(source.name)}
 								aria-label={`Open ${source.name} in Data`}
 								className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-body transition-colors hover:bg-action-light-hover hover:text-action-text focus-visible:bg-action-light-hover focus-visible:text-action-text focus-visible:outline-2 focus-visible:outline-action disabled:cursor-wait disabled:text-disabled"
 							>

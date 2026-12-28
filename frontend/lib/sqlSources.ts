@@ -2,14 +2,13 @@
 // All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { tokenizeSql } from '@/lib/sql';
 import { searchApi, globalSearchItemsFromResponse } from '@/api/search';
 import { SearchObjectType } from '@/enums/search';
-import { hrefForGlobalSearchItem } from '@/common/GlobalSearchResults';
 import { catalogPathFromFocusId } from '@/lib/data/data-catalog-path';
 
-export type Source = { name: string; schema: string | null };
+export type Source = { name: string; table: string; schema: string | null; database?: string };
 
 /** `"Sales"` -> `Sales`, `` `orders` `` -> `orders`; a bare name is returned as is. */
 const unquote = (name: string): string => {
@@ -27,7 +26,7 @@ const RELATION_PREFIXES = new Set(['lateral', 'only']);
  * `IS DISTINCT FROM` does not name a table, a name followed by `(` is a table function
  * (`generate_series(0, 23)`), and a name bound by WITH is the query's own result.
  */
-export const sourcesOf = (sql: string): Source[] => {
+export const sourcesOf = (sql: string, targetDb?: string): Source[] => {
 	const tokens = tokenizeSql(sql).filter((t) => t.type !== 'space' && t.type !== 'comment');
 	const lower = (i: number): string => tokens[i]?.text.toLowerCase() ?? '';
 
@@ -73,9 +72,11 @@ export const sourcesOf = (sql: string): Source[] => {
 		if (parts.length === 0 || tokens[j + 1]?.text === '(') continue;
 		if (parts.length === 1 && ctes.has(parts[0].toLowerCase())) continue;
 		const name = parts.join('.');
-		if (!found.has(name.toLowerCase())) {
-			found.set(name.toLowerCase(), {
+		if (!found.has(name)) {
+			found.set(name, {
 				name,
+				table: parts[parts.length - 1],
+				database: targetDb,
 				schema: parts.length > 1 ? parts[parts.length - 2] : null,
 			});
 		}
@@ -88,79 +89,56 @@ export type SourceCrumb = { label: string; type: 'database' | 'schema'; href: st
 /** Where a table sits in the catalog: the page of the table and of each database and schema above it. */
 export type ResolvedSource = { href: string; crumbs: SourceCrumb[] };
 
-const resolved = new Map<string, Promise<ResolvedSource>>();
+const dataRoot: ResolvedSource = { href: '/data', crumbs: [] };
 
-/**
- * Finds a table in the catalog by name, since the query only carries `schema.table`: its
- * page and the database it lives in. Looked up once per name for the life of the page.
- */
-export const resolveSource = (source: Source): Promise<ResolvedSource> => {
-	const key = source.name.toLowerCase();
-	const cached = resolved.get(key);
-	if (cached) return cached;
-	const table = source.name.split('.').pop() ?? source.name;
-	const lookup = searchApi
-		.globalSearch({
-			search_term: table,
-			filters: { objects: [SearchObjectType.Table] },
-		})
-		.then((response): ResolvedSource => {
-			const hits = globalSearchItemsFromResponse(response).filter(
-				(hit) => hit.name?.toLowerCase() === table.toLowerCase(),
-			);
-			const hit =
-				hits.find((h) =>
-					source.schema == null
-						? true
-						: h.breadcrumbs.some(
-								(c) => c.name?.toLowerCase() === source.schema?.toLowerCase(),
-							),
-				) ?? hits[0];
-			if (!hit) return { href: '/data', crumbs: [] };
-			const crumbs: SourceCrumb[] = [];
-			const ids: string[] = [];
-			for (const crumb of hit.breadcrumbs) {
-				if (crumb.id) ids.push(crumb.id);
-				const type =
-					crumb.type === SearchObjectType.Db
-						? 'database'
-						: crumb.type === SearchObjectType.Schema
-							? 'schema'
-							: null;
-				if (type && crumb.name) {
-					crumbs.push({
-						label: crumb.name,
-						type,
-						href: catalogPathFromFocusId(ids.join('|')),
-					});
-				}
-			}
-			return { href: hrefForGlobalSearchItem(hit), crumbs };
-		})
-		.catch((): ResolvedSource => ({ href: '/data', crumbs: [] }));
-	resolved.set(key, lookup);
-	return lookup;
+/** A history entry can lack a database. Only a unique, matching path is safe to open. */
+export const resolveSource = async (source: Source): Promise<ResolvedSource> => {
+	const response = await searchApi.globalSearch({
+		search_term: source.table,
+		filters: {
+			objects: [SearchObjectType.Table, SearchObjectType.View],
+			description: false,
+			synonyms: false,
+			tag_names: false,
+		},
+	});
+	const paths: ResolvedSource[] = [];
+	for (const hit of globalSearchItemsFromResponse(response)) {
+		if (hit.name?.toLowerCase() !== source.table.toLowerCase()) continue;
+		const database = hit.breadcrumbs.find((c) => c.type === SearchObjectType.Db);
+		const schema = hit.breadcrumbs.find((c) => c.type === SearchObjectType.Schema);
+		if (!database?.id || !schema?.id || !hit.id) continue;
+		if (source.database != null && database.name !== source.database) continue;
+		if (source.schema != null && schema.name.toLowerCase() !== source.schema.toLowerCase())
+			continue;
+
+		const schemaPath = [database.id, schema.id].join('|');
+		paths.push({
+			href: catalogPathFromFocusId([schemaPath, hit.id].join('|')),
+			crumbs: [
+				{
+					label: database.name,
+					type: 'database',
+					href: catalogPathFromFocusId(database.id),
+				},
+				{ label: schema.name, type: 'schema', href: catalogPathFromFocusId(schemaPath) },
+			],
+		});
+	}
+	return paths.length === 1 ? paths[0] : dataRoot;
 };
 
-/** The catalog page of a table. */
-export const findTableHref = async (source: Source): Promise<string> =>
-	(await resolveSource(source)).href;
-
-/** What the catalog says about each source, by name, once it has answered. */
+/** Share lookups between the answer and details without reusing another answer's database. */
 export const useResolvedSources = (sources: Source[]): Map<string, ResolvedSource> => {
-	const [resolvedByName, setResolvedByName] = useState<Map<string, ResolvedSource>>(new Map());
-	const key = sources.map((s) => s.name).join('|');
-	useEffect(() => {
-		let cancelled = false;
-		void Promise.all(sources.map((source) => resolveSource(source))).then((all) => {
-			if (cancelled) return;
-			setResolvedByName(new Map(sources.map((source, i) => [source.name, all[i]])));
-		});
-		return () => {
-			cancelled = true;
-		};
-		// `key` stands for the list: a new array with the same tables must not refetch.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [key]);
-	return resolvedByName;
+	const lookups = useQueries({
+		queries: sources.map((source) => ({
+			queryKey: ['chat-source', source.database, source.schema, source.table],
+			queryFn: () => resolveSource(source),
+		})),
+	});
+	const resolved = new Map<string, ResolvedSource>();
+	lookups.forEach(({ data, isError }, index) => {
+		if (data || isError) resolved.set(sources[index].name, data ?? dataRoot);
+	});
+	return resolved;
 };

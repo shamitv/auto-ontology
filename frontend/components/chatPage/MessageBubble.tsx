@@ -19,9 +19,8 @@ import { firstMarkdownTable } from '@/lib/formatMessageContent';
 import { DynamicTable } from './DynamicTable';
 import { FormattedContent } from './FormattedContent';
 import { Icon, IconName } from '@/common/icons';
-import { useRouter } from 'next/navigation';
 import { Tag } from '@/common/Tag';
-import { findTableHref, sourcesOf, useResolvedSources, type Source } from '@/lib/sqlSources';
+import { sourcesOf, useResolvedSources, type Source } from '@/lib/sqlSources';
 
 type SingleCellResult = { column: string; value: string };
 
@@ -139,16 +138,8 @@ const MessageMeta = ({
 
 /** The row under an answer: each table it was read from, as a link to its page in Data. */
 const SourceLinks = ({ sources }: { sources: Source[] }) => {
-	const router = useRouter();
 	const [expanded, setExpanded] = useState(false);
 	const resolved = useResolvedSources(sources);
-	const open = async (source: Source) => {
-		try {
-			router.push(await findTableHref(source));
-		} catch {
-			router.push('/data');
-		}
-	};
 	return (
 		<div className="flex flex-col gap-2 text-sm">
 			{/* Pulled back over the button's own padding and border so the label lines up with the text. */}
@@ -178,7 +169,7 @@ const SourceLinks = ({ sources }: { sources: Source[] }) => {
 								key={source.name}
 								outline
 								label={`${database ? `${database}.` : ''}${source.name}`}
-								onClick={() => void open(source)}
+								href={resolved.get(source.name)?.href}
 							/>
 						);
 					})}
@@ -215,7 +206,10 @@ export const MessageBubble = ({
 	const showQueryResults = !isUser && !showCharts && Boolean(message.sqlResponse);
 	// A result table's content is its title, not prose.
 	const showText = Boolean(message.content.trim()) && !showQueryResults;
-	const sources = useMemo(() => (message.sql ? sourcesOf(message.sql) : []), [message.sql]);
+	const sources = useMemo(
+		() => (message.sql ? sourcesOf(message.sql, message.targetDb) : []),
+		[message.sql, message.targetDb],
+	);
 
 	const cardRef = useRef<HTMLDivElement>(null);
 	// A table written into the answer text gets the same PDF/CSV actions a chart has.
