@@ -28,7 +28,7 @@ the Chinook environment marker it adds at the top.
 | `WINDOWS_MODEL_HOST` | The launcher refreshes the WSL gateway address. For Windows-hosted models, use the Compose alias `windows-models` in the model endpoints, with the ports and API paths your servers use. |
 | `POSTGRES_*`, `CHINOOK_READER_PASSWORD`, `CONNECTION_STRINGS` | The generated values configure the catalog and Chinook source. `postgres:5432` is the database address on the Compose network. |
 | `AUTO_ONTOLOGY_ADMIN_EMAIL`, `AUTO_ONTOLOGY_ADMIN_PASSWORD`, `AUTH_SECRET` | The generated admin credentials and authentication secret. Sign in with the admin credentials from this file. |
-| `PGADMIN_EMAIL`, `PGADMIN_PASSWORD` | Optional. PgAdmin is disabled by default. If you enable the `tools` profile, set a valid email address for pgAdmin. |
+| `PGADMIN_EMAIL`, `PGADMIN_PASSWORD` | Keep the generated password set. Compose requires it even when pgAdmin is disabled. Set a valid email address if you enable the `tools` profile. |
 
 Store any machine-specific Compose overrides in an ignored local file.
 
@@ -44,9 +44,12 @@ bash dev_tools/chinook_poc.sh serve
 
 On a fresh checkout, this creates `.env` and reports the missing model
 settings. Fill them in and rerun the command. If you already have a
-Chinook `.env`, reuse it. The launcher applies the Compose migrations, seeds
-Chinook when needed, and checks tool calls, structured output, and embeddings.
-Leave the `serve` session open while using the UI.
+Chinook `.env`, reuse it. If you previously omitted `PGADMIN_PASSWORD`, set
+it to a new random password before running the launcher.
+
+The launcher applies the Compose migrations, seeds Chinook when needed,
+and checks tool calls, structured output, and embeddings. Leave the `serve`
+session open while using the UI.
 
 Open the `APP_URL` from `.env`, sign in, and ask **How many tracks are in
 Chinook?** A working stack should answer **3,503**.
