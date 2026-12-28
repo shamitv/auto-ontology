@@ -10,6 +10,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 
 from auto_ontology.dal import application, local_migrations, schema, session
+from auto_ontology.dal.datasources import fetch_composite_foreign_keys
 from auto_ontology.dal.local_schema import CATALOG
 from auto_ontology.vdb.schema import VECTORS
 
@@ -74,3 +75,76 @@ def test_catalog_upgrade_preserves_uploaded_files(tmp_path: Path) -> None:
         ]
         with pytest.raises(IntegrityError, match="ck_conversation_upload_origin_value"):
             write(upload.update().values(origin="unknown"))
+
+
+@pytest.mark.parametrize("revision", ["local_010_concepts", "local_011_catalog"])
+def test_upgrade_recovers_complete_foreign_keys_only(
+    tmp_path: Path, revision: str
+) -> None:
+    with session.local_store(tmp_path / "db") as engine:
+        local_migrations.upgrade(engine, revision)
+        write = session.store().query_write
+        write(schema.catalog_database.insert().values(id="db", name="warehouse"))
+        write(
+            schema.catalog_schema.insert().values(
+                id="s", database_id="db", name="public"
+            )
+        )
+        for table in ("child", "parent"):
+            write(
+                schema.catalog_table.insert().values(
+                    id=table, name=table, schema_id="s"
+                )
+            )
+            for i in range(1, 4):
+                write(
+                    schema.catalog_column.insert().values(
+                        id=f"{table}{i}",
+                        table_id=table,
+                        name=f"c{i}",
+                        ordinal_position=i,
+                    )
+                )
+        for i in (1, 2):
+            write(
+                schema.column__foreign_key.insert().values(
+                    source_column_id=f"child{i}", target_column_id=f"parent{i}"
+                )
+            )
+        # One pair belongs to two keys. A third key lost its second edge.
+        for name, columns in (("both", (1, 2)), ("single", (1,)), ("broken", (2, 3))):
+            for position, i in enumerate(columns, 1):
+                write(
+                    schema.catalog_key_member.insert().values(
+                        table_id="child",
+                        kind="foreign",
+                        constraint_name=name,
+                        ordinal_position=position,
+                        column_id=f"child{i}",
+                        target_column_id=f"parent{i}",
+                    )
+                )
+        member = schema.column__foreign_key_constraint
+        if revision == "local_011_catalog":
+            # A store already partially populated by ingestion.
+            write(
+                member.insert().values(
+                    source_column_id="child1",
+                    target_column_id="parent1",
+                    constraint_name="single",
+                )
+            )
+
+        local_migrations.upgrade(engine)
+
+        assert {
+            (row["source_column_id"], row["constraint_name"])
+            for row in session.store().query_read(select(member))
+        } == {("child1", "both"), ("child2", "both"), ("child1", "single")}
+        (key,) = fetch_composite_foreign_keys(["child"])
+        assert [
+            (p["source_column"], p["target_column"], p["shared"]) for p in key["pairs"]
+        ] == [
+            ("c1", "c1", True),
+            ("c2", "c2", False),
+        ]
