@@ -894,36 +894,24 @@ class PostgresVDB:
                 )
             conn.commit()
 
-    @_holds_engine
     def delete_by_database(self, database_name: str) -> list[str]:
         """Delete all rows whose ``database_name`` column matches ``database_name``.
 
         Returns the list of deleted row IDs (empty if the table doesn't exist
         or no rows match).
         """
-        store = self._get_store()
-        if store is None:
-            logger.info(
-                "PostgresVDB.delete_by_database: collection %s not found, "
-                "nothing to delete",
-                self.collection_name,
-            )
+        # Reset is how a deployment clears old embeddings after a model
+        # change. Opening a PGVectorStore would reject their previous width.
+        if not self._table_exists():
             return []
-
-        filter: dict[str, Any] = {
-            _DATABASE_METADATA_COLUMN: database_name,
-        }
-
-        existing = store.get(
-            where=filter,
-            include=[],
+        statement = sql.SQL(
+            "DELETE FROM {} WHERE {} = %s RETURNING langchain_id::text"
+        ).format(
+            sql.Identifier(self.schema_name, self.collection_name),
+            sql.Identifier(_DATABASE_METADATA_COLUMN),
         )
-        ids = list(existing.get("ids", []) or [])
-        if not ids:
-            return []
-
-        store.delete(filter=filter)
-        return ids
+        with psycopg.connect(self.connection_string) as conn:
+            return [row[0] for row in conn.execute(statement, (database_name,))]
 
     def delete_all(self) -> int:
         """Delete every row in the collection.
@@ -1330,6 +1318,17 @@ class PostgresVDB:
                         ),
                     )
                     rows = cur.fetchall()
+        except psycopg.DataError as exc:
+            # Report an incompatible query instead of a misleading empty
+            # search. Inspect the column only on failure, off the hot path.
+            width = self._table_width()
+            if width is not None and width != len(query):
+                raise ValueError(
+                    f"{self.schema_name}.{self.collection_name} holds {width}-wide "
+                    f"embeddings, but the query has {len(query)} dimensions. "
+                    "Check EMBED_DIMENSIONS and the configured embedding model."
+                ) from exc
+            raise
         except Exception as e:
             logger.error(f"Error in retrieval_within: {e}")
             return []

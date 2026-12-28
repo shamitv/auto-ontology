@@ -147,3 +147,25 @@ def test_top_k_caps_the_hits(collection: str) -> None:
     )
 
     assert [hit["text"] for hit in hits] == ["mine near"]
+
+
+def test_width_change_refuses_search_but_allows_scoped_cleanup(collection: str) -> None:
+    db = PostgresVDB(
+        connection_string=get_postgres_connection_string(),
+        schema_name="vdb",
+        collection_name=collection,
+        vector_size=4,
+    )
+    with pytest.raises(ValueError, match="3-wide.*4"):
+        db.retrieval_within(
+            [1.0, 0.0, 0.0, 0.0],
+            {("other", "m")},
+            field="conversation_id",
+            label="Conversation",
+            top_k=1,
+        )
+    # A reset must be able to remove the old vectors before re-ingestion.
+    (deleted,) = db.delete_by_database("other")
+    assert str(uuid.UUID(deleted)) == deleted
+    assert db.delete_by_database("other") == []
+    assert len(db.delete_by_database("mem")) == _THEIRS + 2
