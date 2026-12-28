@@ -331,6 +331,32 @@ def test_an_answer_in_words_names_only_a_chosen_database(
     assert result["path_state"]["target_db"] == expected
 
 
+@pytest.mark.parametrize(
+    ("memory_enabled", "memory_read", "expected"),
+    [(False, False, "shop"), (True, False, "shop"), (True, True, None)],
+)
+def test_only_catalog_evidence_keeps_the_inferred_database(
+    monkeypatch: pytest.MonkeyPatch,
+    memory_enabled: bool,
+    memory_read: bool,
+    expected: str | None,
+) -> None:
+    def episode(_llm: object, ctx: ToolContext, **kwargs: object) -> EpisodeResult:
+        assert ctx.memory_scope is None
+        ctx.information_retrieved = True
+        ctx.conversation_retrieved = memory_read
+        return _episode(Submission("", "The orders table.", "", None), "submitted")
+
+    monkeypatch.setattr(agent_module, "run_episode", episode)
+    state = _state()
+    state["path_state"]["target_db_chosen"] = False
+    state["conversation"] = memory_enabled
+
+    result = agent_module.ReactSQLAgent().execute(state)
+
+    assert result["path_state"]["target_db"] == expected
+
+
 def test_calculation_only_turns_information_answers_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

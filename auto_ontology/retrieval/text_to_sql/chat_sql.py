@@ -123,9 +123,12 @@ _WRITE_TOKENS = frozenset(
 )
 
 
-def _find_write_token(sql: str, dialect: str | None) -> str | None:
+def _find_write_token(
+    sql: str, dialect: str | None, tree: exp.Expression
+) -> str | None:
     """Return the first write keyword in *sql*'s token stream, if any."""
     tokens = sqlglot.tokenize(sql, read=dialect or None)
+    names: set[tuple[int, int]] | None = None
     for previous, token, following in zip([None, *tokens], tokens, [*tokens[1:], None]):
         if token.token_type not in _WRITE_TOKENS:
             continue
@@ -142,6 +145,21 @@ def _find_write_token(sql: str, dialect: str | None) -> str | None:
             TokenType.JOIN,
         ):
             continue
+        # These dialects allow non-reserved keywords as bare column or
+        # table names. Match the exact occurrence in the parsed query,
+        # never the spelling alone. Implicit aliases are deliberately
+        # excluded: a parser can swallow a second command as an alias.
+        if dialect in {"sqlite", "duckdb", "postgres"}:
+            if names is None:
+                names = {
+                    (node.meta["start"], node.meta["end"])
+                    for node in tree.find_all(exp.Identifier)
+                    if isinstance(node.parent, (exp.Column, exp.Table))
+                    and "start" in node.meta
+                    and "end" in node.meta
+                }
+            if (token.start, token.end) in names:
+                continue
         return token.text.upper()
     return None
 
@@ -188,7 +206,7 @@ def assert_read_only_sql(sql: str, dialect: str | None = None) -> None:
             f"Only read-only SELECT statements are allowed, got {type(tree).__name__}."
         )
     try:
-        keyword = _find_write_token(sql, dialect)
+        keyword = _find_write_token(sql, dialect, tree)
     except SqlglotError:
         keyword = None
     if keyword is not None:

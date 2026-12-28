@@ -350,6 +350,28 @@ def test_command_named_columns_pass() -> None:
     assert_read_only_sql("SELECT vacuum FROM dbo.t", "tsql")
 
 
+@pytest.mark.parametrize(
+    ("dialect", "column"),
+    [
+        (dialect, column)
+        for dialect in ("sqlite", "duckdb", "postgres")
+        for column in ("merge", "truncate", "execute")
+    ]
+    + [("duckdb", "update"), ("duckdb", "delete")],
+)
+def test_bare_keyword_columns_pass(dialect: str, column: str) -> None:
+    assert_read_only_sql(f"SELECT SUM({column}) FROM totals", dialect)
+
+
+@pytest.mark.parametrize("dialect", ["sqlite", "duckdb", "postgres"])
+def test_bare_keyword_table_does_not_exempt_a_second_occurrence(dialect: str) -> None:
+    assert_read_only_sql("SELECT amount FROM merge", dialect)
+    with pytest.raises(ReadOnlyViolation):
+        assert_read_only_sql("SELECT amount FROM merge MERGE", dialect)
+    with pytest.raises(ReadOnlyViolation):
+        assert_read_only_sql("SELECT 1 DELETE FROM orders", dialect)
+
+
 def test_mariadb_executable_comments_are_refused() -> None:
     with pytest.raises(ReadOnlyViolation):
         assert_read_only_sql("SELECT 1 /*M! INTO OUTFILE '/tmp/x' */", "mysql")

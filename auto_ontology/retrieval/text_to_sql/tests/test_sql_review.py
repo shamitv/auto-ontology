@@ -75,6 +75,29 @@ def generator(*queries: str) -> ScriptedModel:
     )
 
 
+def test_reviewed_bare_column_executes_unchanged(
+    checked: tuple[ToolContext, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, reviewer = checked
+    db = SQLiteConnector(
+        "CREATE TABLE totals (merge INT); INSERT INTO totals VALUES (7);"
+    )
+    ctx.connectors = [db]
+    ctx.question = "What is the total of merge?"
+    ctx.show_table(None, "totals")
+    monkeypatch.setattr(
+        run_sql, "catalog_for", lambda *_: FakeCatalog({"totals": ["merge"]})
+    )
+    sql = "SELECT SUM(merge) AS total FROM totals AS t"
+
+    _, submission = loop.submit(ctx, sql)
+
+    reviewer.assert_called_once()
+    assert db.executed == [sql]
+    assert submission is not None
+    assert json.loads(submission.db_response.result[0]) == [{"total": 7}]
+
+
 def test_two_corrections_with_fresh_messages(checked: tuple[ToolContext, Mock]) -> None:
     ctx, review = checked
     review.side_effect = [_NO, _NO, _OK]

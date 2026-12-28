@@ -246,10 +246,17 @@ class ReactSQLAgent(BaseAgent):
                     "Which tables and columns should I use?"
                 )
                 return {"decision": "unconstructable", "path_state": path_state}
-            # Nothing ran on a database the episode only defaulted to, and the
-            # answer may rest on another one's memory: naming it would file the
-            # answer there.
-            if not ctx.database_chosen:
+            # Catalog lookups use the sole connector's scope. Conversation
+            # memory can span other databases, so a mixed or recalled answer
+            # must not be filed under that default.
+            catalog_only = (
+                ctx.information_retrieved
+                and not ctx.conversation_retrieved
+                and len(ctx.connectors) == 1
+                and ctx.database_name
+                == getattr(ctx.connectors[0], "database_name", None)
+            )
+            if not ctx.database_chosen and not catalog_only:
                 path_state["target_db"] = None
             path_state["formatted_response"] = submission.response
             path_state["final_response"] = {
