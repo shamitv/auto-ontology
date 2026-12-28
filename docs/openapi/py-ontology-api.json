@@ -11788,6 +11788,17 @@
               }
             ],
             "title": "Sql Response"
+          },
+          "target_db": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Db"
           }
         },
         "required": [
