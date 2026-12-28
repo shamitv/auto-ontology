@@ -5,6 +5,7 @@
 
 from collections.abc import Iterator
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -168,6 +169,30 @@ def test_owned_transcripts_and_stale_turn_cleanup(local: SQLiteVDB) -> None:
         ("theirs", "other"),
         ("unrelated", "shop"),
     }
+
+
+def test_large_owner_scope_filters_pairs_before_ranking(local: SQLiteVDB) -> None:
+    db = SQLiteVDB(COLLECTIONS[2], MODEL)
+    db.run(
+        [
+            record("mine", [0, 1], "shop", conversation_id="a", label="Conversation"),
+            record("wrong", [1, 0], "shop", conversation_id="b", label="Conversation"),
+            record("other", [1, 0], "else", conversation_id="a", label="Conversation"),
+        ]
+    )
+    within = {("shop", "a"), ("else", "b")}
+    within.update((f"db{i}", f"chat{i}") for i in range(100))
+    with session.write_transaction(), session.store().connection() as conn:
+        driver = conn.connection.driver_connection
+        limit = sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER
+        previous = driver.setlimit(limit, 64)
+        try:
+            hits = db.retrieval_within(
+                [1, 0], within, field="conversation_id", label="Conversation", top_k=1
+            )
+        finally:
+            driver.setlimit(limit, previous)
+    assert [hit["metadata"]["id"] for hit in hits] == ["mine"]
 
 
 def test_reset_rolls_back_vectors_with_catalog(
