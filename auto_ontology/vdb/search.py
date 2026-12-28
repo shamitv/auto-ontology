@@ -8,9 +8,10 @@ import itertools
 from typing import Any
 
 import numpy as np
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import JSON, func, literal, select, tuple_
 
 from auto_ontology.dal import session
+from auto_ontology.dal.dialect import matches_ids
 from auto_ontology.vdb import COLLECTIONS
 from auto_ontology.vdb.profile import Profile, ReindexRequired, normalize
 from auto_ontology.vdb.schema import generations as g, vectors as v
@@ -50,7 +51,7 @@ def _filters(collection: str, where: Any, user_id: str | None) -> list[Any]:
         if isinstance(value, str):
             predicates.append(_FIELDS[key] == value)
         elif isinstance(value, list) and all(isinstance(item, str) for item in value):
-            predicates.append(_FIELDS[key].in_(value))
+            predicates.append(matches_ids(_FIELDS[key], value))
         else:
             raise ValueError("Expected a string or list of strings")
     return predicates
@@ -64,8 +65,21 @@ def search(
     *,
     where: Any = None,
     user_id: str | None = None,
+    transcripts: set[tuple[str, str]] | None = None,
 ) -> list[list[dict]]:
     predicates = _filters(collection, where, user_id)
+    if transcripts is not None:
+        # Keep the two halves of each grant together, before scoring. A single
+        # JSON parameter also fits when the owner has thousands of transcripts.
+        grants = func.json_each(literal(list(transcripts), JSON)).table_valued("value")
+        predicates.append(
+            tuple_(g.c.database_name, v.c.conversation_id).in_(
+                select(
+                    func.json_extract(grants.c.value, "$[0]"),
+                    func.json_extract(grants.c.value, "$[1]"),
+                )
+            )
+        )
     if top_k <= 0 or not queries:
         return [[] for _ in queries]
     query_vectors = np.stack([normalize(q, profile.dimensions) for q in queries])

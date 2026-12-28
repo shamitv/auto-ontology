@@ -25,6 +25,7 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: {
+			'@/lib/server/gatewayAuth': resolve('standalone/gatewayAuth.ts'),
 			'@/api/users': resolve('standalone/users.ts'),
 			'@/auth/auth-client': resolve('standalone/session.ts'),
 			'@/auth/permissions': resolve('standalone/session.ts'),

@@ -55,6 +55,7 @@ def _transcripts(database: str) -> Iterator[tuple[str, Document]]:
     from auto_ontology.conversations.semantic import store as graph
     from auto_ontology.conversations.semantic.extract import node_text
     from auto_ontology.conversations.semantic.paths import path_rows
+    from auto_ontology.conversations.store import EVERYONE
 
     turns = s.conversation
     query = (
@@ -71,7 +72,7 @@ def _transcripts(database: str) -> Iterator[tuple[str, Document]]:
         )
         for row in frame.to_dict(orient="records"):
             yield TURNS, row
-        nodes = graph.fetch_nodes(database, conversation_id=cid)
+        nodes = graph.fetch_nodes(database, conversation_id=cid, owner=EVERYONE)
         for node in nodes:
             yield (
                 NODES,

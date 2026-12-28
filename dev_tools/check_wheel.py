@@ -93,6 +93,7 @@ def _interrupt_reindex(command: list[str]) -> None:
 
 
 def _check_reindex(directory: Path) -> None:
+    from auto_ontology.dal import conversation_uploads
     from auto_ontology.dal import schema as s
     from auto_ontology.retrieval.conversation.search import search_turns
     from py_ontology._storage import open_storage
@@ -100,6 +101,14 @@ def _check_reindex(directory: Path) -> None:
     with open_storage(directory):
         session.store().query_write(
             s.catalog_database.insert().values(id="db", name="memory")
+        )
+        started = conversation_uploads.start_upload(
+            database_name="memory",
+            conversation_id="chat",
+            file_name="chat.txt",
+            size_bytes=512,
+            uploaded_by="reader",
+            replace=False,
         )
         # One complete batch and one outstanding turn when interrupted.
         session.store().query_write(
@@ -117,6 +126,7 @@ def _check_reindex(directory: Path) -> None:
                 ]
             )
         )
+        conversation_uploads.finish_ingest(started.upload, turns=33)
     config = directory / "ontology.toml"
     command = [
         str(
@@ -154,7 +164,9 @@ def _check_reindex(directory: Path) -> None:
                     f"http://127.0.0.1:{server.server_port}/v1", "wheel-fixture"
                 ),
             ):
-                assert search_turns("author", database_name="memory")[0].answer == "Ada"
+                assert not search_turns("author", database_name="memory", owner="other")
+                hits = search_turns("author", database_name="memory", owner="reader")
+                assert hits[0].answer == "Ada"
         finally:
             server.shutdown()
             thread.join()

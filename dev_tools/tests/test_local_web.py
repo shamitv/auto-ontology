@@ -53,6 +53,35 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
             yield c
 
 
+def test_entity_coverage_uses_authenticated_chat_access(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from auto_ontology.server.metadata import service
+
+    path = "/api/question-entity-coverage"
+    payload = {"question": "Tracks?", "max_distance": 0.35}
+    grade = Mock(return_value={"coverage": 0.5, "candidates": [{"term": "Track"}]})
+    monkeypatch.setattr(service, "entity_coverage", grade)
+    assert client.post(path, json=payload).status_code == 401
+    login(client)
+    csrf = client.headers.pop("X-CSRF-Token")
+    assert client.post(path, json=payload).status_code == 403
+    client.headers["X-CSRF-Token"] = csrf
+    assert client.post(path, json={}).status_code == 422
+    assert client.post(path, json={**payload, "max_distance": 0}).status_code == 422
+    grade.assert_not_called()
+    response = client.post(path, json=payload)
+    assert response.status_code == 200, response.text
+    grade.assert_called_once_with("Tracks?", max_distance=0.35)
+    data = response.json()["data"]
+    assert data["coverage"] == 0.5
+    assert data["candidates"][0]["term"] == "Track"
+    grade.side_effect = service.PredictionFlowError("No match")
+    assert client.post(path, json=payload).status_code == 422
+
+
 def test_boundary(client: TestClient) -> None:
     from datetime import UTC, datetime
 
@@ -218,6 +247,13 @@ def test_settings(client: TestClient) -> None:
         client.put(base + "sql-query-timeout", json={"seconds": -1}).status_code == 422
     )
     assert client.get(base + "feature-flags").json()["flags"]
+    assert (
+        client.put(
+            base + "feature-flags",
+            json={"key": "app_conversation_enabled", "enabled": True},
+        ).status_code
+        == 400
+    )
     assert (
         client.post("/api/custom-prompts", json={"content": "prefer dates"}).status_code
         == 201

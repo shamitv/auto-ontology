@@ -359,6 +359,14 @@ administration. A missing, expired or revoked credential gives 401. Missing
 permission or a rejected origin or CSRF token gives 403. Another user's
 conversation is hidden with 404 for callers allowed to perform that operation.
 
+## Search directly ingested transcripts
+
+Python scripts that call `run_conversation_ingest` without creating an upload
+can still call `search_turns(query, database_name="memory")`. This searches
+only transcripts without an upload record. For uploads and saved chats, pass
+`owner=user_id` from the authenticated session. An explicit `owner=None` or
+an empty user ID returns no turns. Uploads that lack an owner remain private.
+
 ## Invite a viewer or reset a password
 
 1. In an administrator session, send an email and optional name to

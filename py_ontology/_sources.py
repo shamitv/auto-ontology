@@ -32,7 +32,7 @@ _AUTH = "host port user password"
 _FIELDS = {
     "sqlite": "path",
     "duckdb": "path",
-    "postgresql": _AUTH,
+    "postgresql": _AUTH + " schemas",
     "mysql": _AUTH,
     "oracle": _AUTH + " protocol ssl_ca_file ssl_server_cert_dn schemas",
     "snowflake": "account warehouse user password private_key private_key_passphrase schemas",
@@ -165,7 +165,14 @@ def test_source(data: dict[str, Any]) -> list[str]:
         required = data.get("schemas", [])
         if data.get("schema"):
             required = [data["schema"]]
-        if not {n.casefold() for n in required}.issubset({n.casefold() for n in names}):
+        # PostgreSQL filters by the exact schema name, including the case of
+        # quoted identifiers. Verify the same names the worker will use.
+        if kind == "postgresql":
+            if not set(registry.schema_filter(data) or ()).issubset(names):
+                raise ValueError()
+        elif not {n.casefold() for n in required}.issubset(
+            {n.casefold() for n in names}
+        ):
             raise ValueError()
         return names
 

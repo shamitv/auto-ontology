@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from auto_ontology.conversations.ingest import ingest_conversation
 from auto_ontology.conversations.model import Conversation, Turn
+from auto_ontology.dal import conversation_uploads
 from auto_ontology.dal import schema as s
 from auto_ontology.dal import session
 from auto_ontology.utils import embedding
@@ -23,11 +24,24 @@ from py_ontology import ModelEndpoint
 from py_ontology._storage import open_storage
 
 
+def reserve_transcript() -> conversation_uploads.StartedUpload:
+    return conversation_uploads.start_upload(
+        database_name="memory",
+        conversation_id="chat",
+        file_name="chat.txt",
+        size_bytes=12,
+        uploaded_by="reader",
+        replace=False,
+    )
+
+
 def transcript() -> None:
+    started = reserve_transcript()
     ingest_conversation(
         Conversation("chat", (Turn("Who wrote it?", "Ada", 0),), source="chat"),
         database_name="memory",
     )
+    conversation_uploads.finish_ingest(started.upload, turns=1)
     db = session.store().query_read(
         select(s.catalog_database.c.id).where(s.catalog_database.c.name == "memory")
     )[0]["id"]
@@ -138,6 +152,39 @@ def test_interrupted_rebuild(
         assert rebuild(force=True) == 171
 
 
+def test_empty_ingest_preserves_a_resumable_transcript_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.conversations import ingest
+    from auto_ontology.vdb.reindex import Progress
+
+    def stop_after_batch(item: Progress) -> None:
+        if item.completed == 32:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        chat = Conversation("chat", (Turn("Who wrote it?", "Ada", 0),), source="chat")
+        other = Conversation(
+            "other", tuple(Turn("q", str(i), i) for i in range(32)), source="chat"
+        )
+        for item in (chat, other):
+            ingest_conversation(item, database_name="memory")
+        assert rebuild() == 33
+        with pytest.raises(KeyboardInterrupt):
+            rebuild(force=True, report=stop_after_batch)
+        monkeypatch.setattr(ingest, "batch_embed_chunks", lambda *a, **kw: iter(()))
+        assert ingest.run_conversation_ingest(chat, database_name="memory") == 0
+        assert {p.state: p.completed for p in status()} == {
+            "ready": 33,
+            "interrupted": 32,
+        }
+        progress: list[Progress] = []
+        assert rebuild(report=progress.append) == 33
+        assert progress[0].completed == 32
+        assert [p.state for p in status()] == ["ready"]
+
+
 def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from auto_ontology.retrieval.conversation.search import search_turns
 
@@ -148,10 +195,14 @@ def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             rebuild(databases={"missing"})
         assert rebuild(databases={"memory"}) == 4
         assert (
-            search_turns("author", database_name="memory", vector=[1, 0])[0].answer
+            search_turns(
+                "author", owner="reader", database_name="memory", vector=[1, 0]
+            )[0].answer
             == "Ada"
         )
-        assert not search_turns("author", database_name="elsewhere", vector=[1, 0])
+        assert not search_turns(
+            "author", owner="reader", database_name="elsewhere", vector=[1, 0]
+        )
 
         def broken(texts: list[str], *args: Any, **kwargs: Any) -> list[list[float]]:
             raise RuntimeError("secret provider response")
@@ -160,7 +211,9 @@ def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(RuntimeError, match="Reindex failed") as error:
             rebuild(force=True)
         assert "secret" not in str(error.value)
-        assert search_turns("author", database_name="memory", vector=[1, 0])
+        assert search_turns(
+            "author", owner="reader", database_name="memory", vector=[1, 0]
+        )
         assert {item.state for item in status()} == {"ready", "failed"}
 
 
@@ -211,13 +264,83 @@ def test_live_turns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(embedding, "embed_texts", fake)
     with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        started = reserve_transcript()
         chat = Conversation("chat", (Turn("What?", "A report", 0),), source="chat")
         assert run_conversation_ingest(chat, database_name="memory") == 1
+        conversation_uploads.finish_ingest(started.upload, turns=1)
+        assert not search_turns(
+            "what", owner="other", database_name="memory", vector=[1, 0]
+        )
         assert (
-            search_turns("what", database_name="memory", vector=[1, 0])[0].answer
+            search_turns("what", owner="reader", database_name="memory", vector=[1, 0])[
+                0
+            ].answer
             == "A report"
         )
-        assert not search_turns("what", database_name="elsewhere", vector=[1, 0])
+        assert not search_turns(
+            "what", owner="reader", database_name="elsewhere", vector=[1, 0]
+        )
+
+
+def test_direct_search_excludes_every_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.retrieval.conversation.search import search_turns
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        anonymous = conversation_uploads.start_upload(
+            database_name="memory",
+            conversation_id="legacy",
+            file_name="legacy.txt",
+            size_bytes=12,
+            uploaded_by=None,
+            replace=False,
+        )
+        for name in ("legacy", "script"):
+            ingest_conversation(
+                Conversation(name, (Turn("Who?", name, 0),), source="chat"),
+                database_name="memory",
+            )
+        conversation_uploads.finish_ingest(anonymous.upload, turns=1)
+        rebuild()
+
+        def answers(**kwargs: Any) -> list[str]:
+            return [
+                hit.answer
+                for hit in search_turns(
+                    "who", database_name="memory", vector=[1, 0], **kwargs
+                )
+            ]
+
+        assert answers() == ["script"]
+        assert answers(owner="reader") == ["Ada"]
+        assert answers(owner="other") == []
+        assert answers(owner=None) == []
+
+
+def test_internal_search_across_local_memories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.conversations.store import EVERYONE
+    from auto_ontology.retrieval.conversation.search import search_turns
+
+    monkeypatch.setattr(embedding, "embed_texts", fake)
+    with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        transcript()
+        ingest_conversation(
+            Conversation("chat", (Turn("Who?", "Sam", 0),), source="chat"),
+            database_name="other",
+        )
+        rebuild()
+        hits = search_turns("who", database_name=None, owner=EVERYONE, vector=[1, 0])
+        assert {h.conversation_id: h.answer for h in hits} == {
+            "memory/chat": "Ada",
+            "other/chat": "Sam",
+        }
+        direct = search_turns("who", database_name=None, vector=[1, 0])
+        assert [h.conversation_id for h in direct] == ["other/chat"]
 
 
 def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,7 +351,7 @@ def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
         transcript()
         args = dict(database_name="memory", conversation_id="chat")
-        nodes = pipeline.semantic_store.fetch_nodes(**args)
+        nodes = pipeline.semantic_store.fetch_nodes(owner="reader", **args)
         assert pipeline._embed(stored=nodes, reset=True, **args) == 2
         assert pipeline._embed_paths(reset=True, **args) == 1
 

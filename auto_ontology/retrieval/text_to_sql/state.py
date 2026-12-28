@@ -33,6 +33,7 @@ class AgentRequest(TypedDict):
     """
 
     question: str
+    # The authenticated caller for semantic constraints and conversation memory.
     user_id: NotRequired[str | None]
     evidence: NotRequired[str]
     # For graders that compare numbers exactly: rewrite explicit float casts in
@@ -105,6 +106,8 @@ class AgentState(TypedDict):
     calculation: NotRequired[bool]
     information: NotRequired[bool]
     conversation: NotRequired[bool]
+    # The request user, whose transcripts conversation memory may read.
+    memory_owner: NotRequired[str | None]
     calculation_only: NotRequired[bool]
     # The payload's custom prompts and acronyms as one system-prompt section.
     custom_prompts: NotRequired[str]

@@ -34,6 +34,8 @@ const AGENT_FLAGS: FeatureFlagKey[] = [
 	'visualization_enabled',
 	'kumo_prediction_enabled',
 	'conversation_verify_enabled',
+	'conversation_enabled',
+	'app_conversation_enabled',
 	'conversation_briefing_enabled',
 ];
 
@@ -214,7 +216,10 @@ export const ManagementForm = ({
 
 					<SettingsSection title="Agent" bodyClassName="flex flex-col gap-3">
 						{AGENT_FLAGS.filter(
-							(k) => !isStandalone() || k !== 'kumo_prediction_enabled',
+							(k) =>
+								!isStandalone() ||
+								(k !== 'kumo_prediction_enabled' &&
+									k !== 'app_conversation_enabled'),
 						).map(renderFlagCard)}
 						<SqlQueryTimeoutCard
 							initialSeconds={initialTimeoutSeconds}

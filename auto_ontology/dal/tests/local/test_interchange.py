@@ -4,6 +4,7 @@
 """Reuse the model service without opening a warehouse or vector connection."""
 
 import io
+import sqlite3
 import zipfile
 from typing import Any
 
@@ -12,7 +13,58 @@ from sqlalchemy import select
 
 from auto_ontology.dal import model_interchange, profiling, schema, session
 from auto_ontology.server.model_interchange import service
-from auto_ontology.server.model_interchange.schemas import ExportRequest, ModelFormat
+from auto_ontology.server.model_interchange.schemas import (
+    AutoOntologyModelDocument,
+    ExportRequest,
+    ModelFormat,
+)
+
+
+def test_large_foreign_key_import_preserves_existing_pairs(local) -> None:
+    # Many named pairs can reference a small catalog. Exercise both the pair
+    # lookup and the constraint-name lookup above the driver's parameter limit.
+    tables = [
+        {
+            "id": table,
+            "name": table,
+            "columns": [{"id": f"{table}{i}", "name": f"c{i}"} for i in range(12)],
+        }
+        for table in ("child", "parent")
+    ]
+    pairs = [
+        {
+            "source_column_id": f"child{i}",
+            "target_column_id": f"parent{j}",
+            "constraint_name": f"fk_{i}_{j}",
+        }
+        for i in range(12)
+        for j in range(12)
+    ]
+    schema_doc = {"id": "s", "name": "public", "database_name": "db", "tables": tables}
+    document = AutoOntologyModelDocument.model_validate(
+        {
+            "data_layer": {
+                "databases": [{"id": "db", "schemas": [schema_doc]}],
+                "foreign_keys": pairs,
+            }
+        }
+    )
+    with session.write_transaction(), session.store().connection() as conn:
+        driver = conn.connection.driver_connection
+        limit = sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER
+        previous = driver.setlimit(limit, 128)
+        try:
+            model_interchange.apply_import_model(document, replace=False)
+            document.data_layer.foreign_keys[0].constraint_name = "renamed"
+            model_interchange.apply_import_model(document, replace=False)
+        finally:
+            driver.setlimit(limit, previous)
+    read = session.store().query_read
+    assert len(read(select(schema.column__foreign_key))) == len(pairs)
+    names = read(select(schema.column__foreign_key_constraint.c.constraint_name))
+    assert {row["constraint_name"] for row in names} == {
+        pair["constraint_name"] for pair in pairs
+    }
 
 
 def test_native_import_is_atomic(

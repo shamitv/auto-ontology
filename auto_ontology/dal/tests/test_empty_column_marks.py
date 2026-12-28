@@ -95,7 +95,7 @@ def test_clearing_sets_null_only_where_the_empty_list_is_stored(
 
     (statement,) = written.statements
     assert _sql(statement) == (
-        "UPDATE catalog_column SET sample_values=NULL "
+        "UPDATE catalog_column SET sample_values=NULL, sample_values_complete=NULL "
         "WHERE catalog_column.table_id = 't1' "
         "AND catalog_column.name IN ('spare', 'status') "
         "AND catalog_column.sample_values IN ('[]', '[null]')"
@@ -139,3 +139,4 @@ def test_an_edit_that_empties_the_samples_stores_null_not_the_mark(
 
     (statement,) = recorder.statements
     assert statement.compile().params["sample_values"] is None
+    assert statement.compile().params["sample_values_complete"] is None

@@ -31,7 +31,11 @@ from auto_ontology.catalog.segments import (
 )
 from auto_ontology.catalog.store.provenance import field_meanings
 from auto_ontology.connectors.connection_string_factory import build_connection_string
-from auto_ontology.connectors.postgres import PostgresDatabase, ProfileSnapshot
+from auto_ontology.connectors.postgres import (
+    PostgresDatabase,
+    ProfileSnapshot,
+    _parse_schemas_from_url,
+)
 from auto_ontology.connectors.registry import parse_connection_strings
 from auto_ontology.connectors.vault import is_vault_configured, read_secret
 from auto_ontology.dal import profiling as jobs
@@ -84,7 +88,9 @@ class _Scope:
         }
 
 
-def _connection(database: str, stored: Any) -> tuple[str, dict[str, Any]]:
+def _connection(
+    database: str, stored: Any
+) -> tuple[str, dict[str, Any], list[str] | None]:
     """Honor ingestion's environment override without bypassing stored filters."""
     from auto_ontology.dal.session import is_local
 
@@ -94,7 +100,8 @@ def _connection(database: str, stored: Any) -> tuple[str, dict[str, Any]]:
         source = source_for(database)
         if not source or urlsplit(source.url).scheme not in ("postgres", "postgresql"):
             raise _Skip("connection_unavailable")
-        return source.url, source.options
+        url_schemas, dsn = _parse_schemas_from_url(source.url)
+        return dsn, source.options, url_schemas
     if is_vault_configured():
         stored = read_secret(database)
         if not stored:
@@ -109,21 +116,29 @@ def _connection(database: str, stored: Any) -> tuple[str, dict[str, Any]]:
         raise _Skip("invalid_connection")
     configured = build_connection_string(config) if config else None
     urls = parse_connection_strings(os.environ.get("CONNECTION_STRINGS", ""))
+    url_schemas = None
     if urls:
-        matches = [
-            url
+        # The connector's schemas parameter isn't a libpq option. Remove it
+        # before parsing any URL, including URLs for other databases.
+        postgres_urls = (
+            _parse_schemas_from_url(url)
             for url in urls
             if urlsplit(url).scheme in ("postgresql", "postgres")
-            and conninfo_to_dict(url).get("dbname") == database
+        )
+        matches = [
+            (schemas, dsn)
+            for schemas, dsn in postgres_urls
+            if conninfo_to_dict(dsn).get("dbname") == database
         ]
-        if len(matches) != 1 or (
-            configured and conninfo_to_dict(configured) != conninfo_to_dict(matches[0])
-        ):
+        if len(matches) != 1:
             raise _Skip("ambiguous_connection")
-        configured = matches[0]
+        url_schemas, dsn = matches[0]
+        if configured and conninfo_to_dict(configured) != conninfo_to_dict(dsn):
+            raise _Skip("ambiguous_connection")
+        configured = dsn
     if not configured or conninfo_to_dict(configured).get("dbname") != database:
         raise _Skip("connection_unavailable")
-    return configured, config
+    return configured, config, url_schemas
 
 
 def _scope(database_id: str, table_id: str, version: int) -> _Scope:
@@ -160,7 +175,10 @@ def _scope(database_id: str, table_id: str, version: int) -> _Scope:
     ):
         raise _Skip("excluded_schema")
     try:
-        dsn, config = _connection(database, row["connection"])
+        dsn, config, url_schemas = _connection(database, row["connection"])
+        # A URL can narrow the stored scope, never widen it.
+        if url_schemas and namespace not in url_schemas:
+            raise _Skip("excluded_schema")
         schemas = config.get("schemas")
         if schemas is not None and (
             not isinstance(schemas, list)

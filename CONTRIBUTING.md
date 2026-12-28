@@ -107,8 +107,9 @@ After you open it:
   before merge.
 - **Approval:** a code owner (see `.github/CODEOWNERS`) must approve. Commits
   pushed after an approval can require a fresh one.
-- **Skills:** changes under `skills/` are re-signed by a maintainer
-  (`/nvskills-ci`) before merge.
+- **Skills:** for PRs targeting NVIDIA, a maintainer requests fresh signatures
+  for changes under `skills/` with `/nvskills-ci` before merge. PRs targeting
+  forks skip this workflow.
 
 ## Copyright and license headers
 

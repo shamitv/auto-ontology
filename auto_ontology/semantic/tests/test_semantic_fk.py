@@ -2151,3 +2151,13 @@ def test_local_lookup_error_cannot_succeed_with_no_relationships() -> None:
         ),
     ):
         _run_inferred_resolution(join_ok=True, resolve=fail)
+
+
+def test_a_marker_phrase_echoed_from_the_sql_is_not_a_timeout() -> None:
+    """A type mismatch that echoes the statement must still retry as text."""
+    sql = 'SELECT 1 FROM a JOIN b ON a."the connection is closed" = b.id'
+    exc = ValueError(f"operator does not exist: integer = text\nLINE 1: {sql}")
+
+    assert semantic_fk._timed_out(exc, sql) is False
+    assert semantic_fk._timed_out(exc) is True  # without the statement it misfires
+    assert semantic_fk._timed_out(ValueError("the connection is closed"), "SELECT 1")

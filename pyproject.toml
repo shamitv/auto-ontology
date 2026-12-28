@@ -4,7 +4,7 @@
 
 [project]
 name = "py-ontology"
-version = "1.4.0"
+version = "1.5.1"
 description = "A standalone Python distribution of NVIDIA Auto-Ontology for generating business glossaries, data dictionaries and semantic models from database schemas."
 readme = "docs/plans/py-ontology/pypi.md"
 license = "Apache-2.0"
@@ -90,6 +90,9 @@ kumo = ["kumo-relational-client[relational]>=1.0.0,<2"]
 fabric = []
 legacy-postgres = [
     "langchain-postgres>=0.0.17",
+]
+odbc = [
+    "pyodbc>=5.5.0",
 ]
 
 [build-system]

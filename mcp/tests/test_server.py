@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from auto_ontology_mcp.server import (
 )
 from auto_ontology_mcp.tools import CURATED
 from auto_ontology_mcp import get_version
+from auto_ontology_mcp.auto_ontology_auth import build_auto_ontology_auth
 
 
 def _settings(spec_path: Path = DEFAULT_SPEC_PATH) -> Settings:
@@ -66,6 +68,41 @@ def test_publishes_exactly_the_curated_tools_plus_the_handwritten_ones() -> None
         "ask_question",
         "check_readiness",
     }
+
+
+def test_check_answerable_grades_a_question_through_the_gateway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    payload = {"question": "How many tracks?", "max_distance": 0.35}
+    grade = {"data": {"coverage": 0.5, "candidates": [{"term": "Track"}]}}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=grade)
+
+    def client(settings: Settings) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=settings.upstream_url,
+            transport=httpx.MockTransport(handler),
+            auth=CallerAuth(),
+        )
+
+    monkeypatch.setattr(server, "build_client", client)
+    monkeypatch.setattr(server, "auto_ontology_access_token", lambda: "caller-token")
+    mcp, upstream = build_server(_settings())
+
+    async def run() -> Any:
+        async with upstream, Client(mcp) as session:
+            return await session.call_tool("check_answerable", payload)
+
+    result = asyncio.run(run())
+    (request,) = requests
+    assert request.method == "POST"
+    assert request.url.path == "/api/question-entity-coverage"
+    assert request.headers["authorization"] == "Bearer caller-token"
+    assert json.loads(request.content) == payload
+    assert result.structured_content == grade
 
 
 def test_every_tool_carries_a_description() -> None:
@@ -277,3 +314,23 @@ def test_refuses_to_start_when_a_curated_endpoint_disappeared(tmp_path: Path) ->
 
     with pytest.raises(ConfigError, match="GET /api/terms"):
         load_spec(_settings(trimmed))
+
+
+def test_tool_calls_go_to_the_internal_url_when_one_is_set() -> None:
+    settings = replace(_settings(), internal_api_url="http://frontend:3000")
+
+    client = build_client(settings)
+
+    assert str(client.base_url) == "http://frontend:3000"
+    asyncio.run(client.aclose())
+
+
+def test_sign_in_still_points_at_the_public_url() -> None:
+    settings = replace(_settings(), internal_api_url="http://frontend:3000")
+
+    auth = build_auto_ontology_auth(settings)
+
+    assert [str(u).rstrip("/") for u in auth.authorization_servers] == [
+        "http://auto_ontology.test"
+    ]
+    assert auth.token_verifier.api_url == "http://frontend:3000"

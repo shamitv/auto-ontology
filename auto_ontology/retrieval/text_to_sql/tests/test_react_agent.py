@@ -36,6 +36,35 @@ def _episode(submission: Submission | None, reason: str) -> EpisodeResult:
     return EpisodeResult(submission, reason, 1, trajectory)
 
 
+def test_normalized_lookup_keeps_the_question_and_numeric_result_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    state["numeric_type_alignment"] = True
+    state["path_state"]["normalized_question"] = "active customer revenue"
+    sql = "SELECT SUM(amount) FROM orders"
+
+    def episode(_llm: object, ctx: ToolContext, **kwargs: object) -> EpisodeResult:
+        assert kwargs["question"] == pipeline.get_question_for_processing(state)
+        assert kwargs["question"] == "active customer revenue"
+        assert ctx.question == state["initial_question"]
+        assert ctx.numeric_type_alignment
+        result = QueryResponse(
+            result=['[{"total":160}]'],
+            sliced=False,
+            numeric_kinds=["decimal"],
+            values_digest="digest",
+        )
+        return _episode(Submission(sql, "Total revenue.", "", result), "submitted")
+
+    monkeypatch.setattr(agent_module, "run_episode", episode)
+    monkeypatch.setenv("TEXT_TO_SQL_REACT_ANSWER_SYNTHESIS", "false")
+    path = agent_module.ReactSQLAgent().execute(state)["path_state"]
+    assert path["result_numeric_kinds"] == ["decimal"]
+    assert path["result_numeric_kinds_sql"] == sql
+    assert path["result_values_digest"] == "digest"
+
+
 def test_an_answer_is_handed_to_formatting(monkeypatch: pytest.MonkeyPatch) -> None:
     db_response = QueryResponse(result=['[{"total": 160.0}]'], sliced=False)
     submission = Submission("SELECT 1", "Revenue of active customers.", "", db_response)
@@ -257,6 +286,75 @@ def test_an_information_answer_is_the_final_response(
     assert result["path_state"]["final_response"]["sql_code"] == ""
     assert "sql_code" not in result["path_state"]
     assert pipeline.route_react(result) is None
+
+
+@pytest.mark.parametrize(
+    ("path_state", "chosen"),
+    [
+        ({"target_db": "shop"}, True),
+        ({}, False),
+        ({"target_db": "shop", "target_db_chosen": False}, False),
+        ({"target_db": None, "target_db_chosen": True}, True),
+    ],
+)
+def test_a_database_is_chosen_as_the_request_says_or_when_one_is_named(
+    monkeypatch: pytest.MonkeyPatch, path_state: dict, chosen: bool
+) -> None:
+    contexts = []
+
+    def episode(_llm: object, ctx: object, *a: object, **k: object) -> EpisodeResult:
+        contexts.append(ctx)
+        return _episode(None, "gave_up")
+
+    monkeypatch.setattr(agent_module, "run_episode", episode)
+    state = {**_state(), "path_state": path_state}
+
+    agent_module.ReactSQLAgent().execute(state)
+
+    assert contexts[0].database_chosen is chosen
+
+
+@pytest.mark.parametrize(("chosen", "expected"), [(True, "shop"), (False, None)])
+def test_an_answer_in_words_names_only_a_chosen_database(
+    monkeypatch: pytest.MonkeyPatch, chosen: bool, expected: str | None
+) -> None:
+    monkeypatch.setattr(
+        agent_module,
+        "run_episode",
+        lambda *a, **k: _episode(Submission("", "Recalled.", "", None), "submitted"),
+    )
+    state = _state()
+    state["path_state"]["target_db_chosen"] = chosen
+
+    result = agent_module.ReactSQLAgent().execute(state)
+
+    assert result["path_state"]["target_db"] == expected
+
+
+@pytest.mark.parametrize(
+    ("memory_enabled", "memory_read", "expected"),
+    [(False, False, "shop"), (True, False, "shop"), (True, True, None)],
+)
+def test_only_catalog_evidence_keeps_the_inferred_database(
+    monkeypatch: pytest.MonkeyPatch,
+    memory_enabled: bool,
+    memory_read: bool,
+    expected: str | None,
+) -> None:
+    def episode(_llm: object, ctx: ToolContext, **kwargs: object) -> EpisodeResult:
+        assert ctx.memory_scope is None
+        ctx.information_retrieved = True
+        ctx.conversation_retrieved = memory_read
+        return _episode(Submission("", "The orders table.", "", None), "submitted")
+
+    monkeypatch.setattr(agent_module, "run_episode", episode)
+    state = _state()
+    state["path_state"]["target_db_chosen"] = False
+    state["conversation"] = memory_enabled
+
+    result = agent_module.ReactSQLAgent().execute(state)
+
+    assert result["path_state"]["target_db"] == expected
 
 
 def test_calculation_only_turns_information_answers_off(

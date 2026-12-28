@@ -83,7 +83,7 @@ def test_remote(tmp_path: Path, monkeypatch):
     common = {"host": "db.example.org", "user": "alice", "password": "sensitive"}
     inputs = {
         "postgres": common,
-        "postgresql": common,
+        "postgresql": dict(common, schemas=["public"], table_allow_regex="^artists$"),
         "mysql": common,
         "oracle": common,
         "clickhouse": common,
@@ -101,7 +101,12 @@ def test_remote(tmp_path: Path, monkeypatch):
         ),
         "bigquery": dict(project="demo", datasets=["demo.data"], auth_mode="adc"),
     }
-    assert set(inputs) == registry.CONNECTOR_REGISTRY.keys() - {"sqlite", "duckdb"}
+    # Generic ODBC has no standalone connection form or saved credential policy.
+    assert set(inputs) == registry.CONNECTOR_REGISTRY.keys() - {
+        "sqlite",
+        "duckdb",
+        "odbc",
+    }
     with open_storage(tmp_path), TestClient(create_app()) as client:
         bootstrap(OWNER, PASSWORD)
         login(client)
@@ -121,7 +126,7 @@ def test_remote(tmp_path: Path, monkeypatch):
             driver = registry.CONNECTOR_REGISTRY[kind]
             with (
                 patch.object(registry, "create_connector", create),
-                patch.object(driver, "__init__", return_value=None),
+                patch.object(driver, "__init__", return_value=None) as init,
                 patch.object(driver, "database_name", kind),
                 patch.object(
                     driver,
@@ -137,6 +142,10 @@ def test_remote(tmp_path: Path, monkeypatch):
                 closing(spec.open()) as worker,
             ):
                 assert type(worker) is driver
+                if kind == "postgresql":
+                    init.assert_called_once_with(spec.url, schemas=["public"])
+                    assert worker.table_filter.keep("artists")
+                    assert not worker.table_filter.keep("other")
                 assert worker.get_tables()["table_name"].tolist() == ["artists"]
                 query = "SELECT COUNT(*) AS artists FROM artists"
                 assert worker.execute(query)["artists"].tolist() == [3]
@@ -147,6 +156,12 @@ def test_remote(tmp_path: Path, monkeypatch):
         )
         assert "sensitive" not in client.get(URL).text
         update = dict(common, type="postgresql", database="postgresql", password="")
+        for invalid in ("public", [""], ["PUBLIC"], ["missing"]):
+            result = client.put(
+                URL + "/postgresql", json={"connection": dict(update, schemas=invalid)}
+            )
+            assert result.status_code == 422
+        assert _secrets.read("source:postgresql")[1]["schemas"] == ["public"]
         assert (
             client.put(URL + "/postgresql", json={"connection": update}).status_code
             == 200

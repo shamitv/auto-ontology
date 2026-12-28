@@ -6,21 +6,22 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from auto_ontology.retrieval.interactive import (
+    InteractivePhase,
+    InteractiveSessionState,
+    SubmitSQLAction,
+    TurnType,
+    apply_submit_result,
+    apply_user_answer,
+    create_session,
+    step,
+)
 from auto_ontology.retrieval.interactive.coordinator import (
     _apply_debug_seed,
     _apply_follow_up_seed,
     _format_user_clarifications,
     _run_sql_generation,
-    apply_user_answer,
-    create_session,
-    step,
 )
-from auto_ontology.retrieval.interactive.types import (
-    InteractivePhase,
-    SubmitSQLAction,
-    TurnType,
-)
-from auto_ontology.retrieval.interactive.state import InteractiveSessionState
 
 
 def _make_session(**kwargs):
@@ -29,7 +30,8 @@ def _make_session(**kwargs):
         task_id="t1",
         db_name="alien",
         db_schema="TABLE aliens ...",
-        external_kb="[]",
+        # Grounding reads formatted text. Even "[]" requests a model lookup.
+        external_kb="",
         original_question="test question",
         working_question="test question",
     )
@@ -116,6 +118,7 @@ def test_follow_up_seed_clears_sql_keys():
 def test_step_initial_sets_question():
     sess = _make_session(original_question="", working_question="")
     with (
+        patch("auto_ontology.retrieval.interactive.coordinator._get_llm"),
         patch(
             "auto_ontology.retrieval.interactive.coordinator._run_sql_generation",
             return_value="SELECT 1",
@@ -128,6 +131,17 @@ def test_step_initial_sets_question():
         step(sess, turn_type=TurnType.INITIAL, initial_question="How many aliens?")
     assert sess.working_question == "How many aliens?"
     assert sess.original_question == "How many aliens?"
+
+
+def test_submit_result_keeps_the_sql_that_was_graded():
+    session = _make_session(last_submitted_sql="SELECT 2")
+    session.path_state["sql_code"] = "SELECT 1"
+
+    apply_submit_result(session, {"phase_completed": 1, "message": "Accepted."})
+
+    assert session.prior_round_sql == "SELECT 2"
+    assert session.prior_round_question == session.working_question
+    assert session.latest_feedback == "Accepted."
 
 
 def test_apply_user_answer_merges_question():
@@ -160,9 +174,15 @@ def test_apply_user_answer_no_pending_still_merges():
     sess._pending_question = None
     mock_llm = MagicMock()
     mock_llm.invoke.return_value.content = "test question"
-    with patch(
-        "auto_ontology.retrieval.interactive.coordinator._get_llm",
-        return_value=mock_llm,
+    with (
+        patch(
+            "auto_ontology.retrieval.interactive.coordinator._get_llm",
+            return_value=mock_llm,
+        ),
+        patch(
+            "auto_ontology.retrieval.interactive.coordinator._get_fast_llm",
+            return_value=mock_llm,
+        ),
     ):
         apply_user_answer(sess, "some answer")  # should not raise
 
@@ -243,6 +263,7 @@ def test_sql_generation_passes_shorten_answer_through():
     sess = _make_session(connectors=[], shorten_answer=True)
 
     with (
+        patch("auto_ontology.retrieval.interactive.coordinator._get_fast_llm"),
         patch(
             "auto_ontology.retrieval.interactive.coordinator.generate_evidence",
             return_value="",
@@ -485,7 +506,7 @@ def _new_session(**kwargs):
         task_id="t1",
         db_name="alien",
         db_schema="",
-        external_kb="[]",
+        external_kb="",
         question="q",
         data_retriever=None,
         semantic_retriever=None,

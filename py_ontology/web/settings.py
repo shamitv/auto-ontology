@@ -50,6 +50,10 @@ def save(key: str, value: str) -> None:
 def set_flag(key: str, enabled: bool) -> None:
     if key not in flags.load_registry():
         raise HTTPException(400, "Unknown feature flag")
+    if key == flags.APP_CONVERSATION_ENABLED_KEY and enabled:
+        raise HTTPException(
+            400, "App chat memory requires the server ingestion service"
+        )
     with write_transaction():
         save(key, "true" if enabled else "false")
         if key == "semantic_compilation_enabled":
