@@ -110,6 +110,7 @@ export const ChatInput = ({
 				/>
 				<textarea
 					ref={textareaRef}
+					aria-label="Question"
 					rows={1}
 					placeholder={placeholder}
 					onInput={handleInput}
