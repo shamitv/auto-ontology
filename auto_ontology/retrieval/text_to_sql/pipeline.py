@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, Iterator, Literal
 from auto_ontology.retrieval.text_to_sql.state import (
     AgentRequest,
     AgentState,
+    get_question_for_processing,
 )
 from auto_ontology.retrieval.text_to_sql.agents.response import ResponseAgent
 from auto_ontology.retrieval.text_to_sql.agents.sql_unconstructable import (
@@ -86,6 +87,7 @@ __all__ = [
     "AgentRequest",
     "AgentState",
     "create_steps",
+    "get_question_for_processing",
     "route_react",
     "run_steps",
 ]

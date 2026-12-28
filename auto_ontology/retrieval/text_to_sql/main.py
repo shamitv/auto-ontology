@@ -138,6 +138,7 @@ def _build_state(payload: AgentRequest) -> AgentState:
         "initial_question": submitted_question,
         "user_id": payload.get("user_id"),
         "evidence": payload.get("evidence") or "",
+        "numeric_type_alignment": payload.get("numeric_type_alignment", False),
         "calculation": sources["calculation"],
         "information": sources["information"],
         "conversation": sources["conversation"],

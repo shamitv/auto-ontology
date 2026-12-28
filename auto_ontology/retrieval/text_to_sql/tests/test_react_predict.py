@@ -399,7 +399,9 @@ def test_provenance_reaches_the_final_response(
 
     def episode(_llm: Any, ctx: ToolContext, **_kwargs: Any) -> EpisodeResult:
         ctx.shown_analyses["a1"] = {"id": "a1", "name": "bulk_units", "sql": saved}
-        db = SimpleNamespace(result=[{"sum": 3}])
+        db = SimpleNamespace(
+            result=[{"sum": 3}], numeric_kinds=None, values_digest=None
+        )
         return EpisodeResult(Submission(submitted, "Done.", "", db), "submitted", 1, [])
 
     monkeypatch.setattr(agent_module, "run_episode", episode)

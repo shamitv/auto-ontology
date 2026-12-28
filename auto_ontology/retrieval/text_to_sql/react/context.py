@@ -247,6 +247,7 @@ class ToolContext:
 
     connectors: list[SQLDatabase]
     database_name: str | None = None
+    numeric_type_alignment: bool = False
     database_chosen: bool = True
     memory_owner: str | None = None
     calculation_answers: bool = True

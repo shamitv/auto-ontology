@@ -36,6 +36,35 @@ def _episode(submission: Submission | None, reason: str) -> EpisodeResult:
     return EpisodeResult(submission, reason, 1, trajectory)
 
 
+def test_normalized_lookup_keeps_the_question_and_numeric_result_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    state["numeric_type_alignment"] = True
+    state["path_state"]["normalized_question"] = "active customer revenue"
+    sql = "SELECT SUM(amount) FROM orders"
+
+    def episode(_llm: object, ctx: ToolContext, **kwargs: object) -> EpisodeResult:
+        assert kwargs["question"] == pipeline.get_question_for_processing(state)
+        assert kwargs["question"] == "active customer revenue"
+        assert ctx.question == state["initial_question"]
+        assert ctx.numeric_type_alignment
+        result = QueryResponse(
+            result=['[{"total":160}]'],
+            sliced=False,
+            numeric_kinds=["decimal"],
+            values_digest="digest",
+        )
+        return _episode(Submission(sql, "Total revenue.", "", result), "submitted")
+
+    monkeypatch.setattr(agent_module, "run_episode", episode)
+    monkeypatch.setenv("TEXT_TO_SQL_REACT_ANSWER_SYNTHESIS", "false")
+    path = agent_module.ReactSQLAgent().execute(state)["path_state"]
+    assert path["result_numeric_kinds"] == ["decimal"]
+    assert path["result_numeric_kinds_sql"] == sql
+    assert path["result_values_digest"] == "digest"
+
+
 def test_an_answer_is_handed_to_formatting(monkeypatch: pytest.MonkeyPatch) -> None:
     db_response = QueryResponse(result=['[{"total": 160.0}]'], sliced=False)
     submission = Submission("SELECT 1", "Revenue of active customers.", "", db_response)
