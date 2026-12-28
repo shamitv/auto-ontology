@@ -30,7 +30,8 @@ def _make_session(**kwargs):
         task_id="t1",
         db_name="alien",
         db_schema="TABLE aliens ...",
-        external_kb="[]",
+        # Grounding reads formatted text. Even "[]" requests a model lookup.
+        external_kb="",
         original_question="test question",
         working_question="test question",
     )
@@ -505,7 +506,7 @@ def _new_session(**kwargs):
         task_id="t1",
         db_name="alien",
         db_schema="",
-        external_kb="[]",
+        external_kb="",
         question="q",
         data_retriever=None,
         semantic_retriever=None,
