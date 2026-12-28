@@ -27,6 +27,7 @@ function clearAccountCache() {
 	current = null;
 	try {
 		localStorage.removeItem('auto_ontology.dataTree.openState');
+		localStorage.removeItem('ao-chat-seen');
 		for (const name of Object.keys(sessionStorage)) {
 			if (name.startsWith('profiling.run.')) sessionStorage.removeItem(name);
 		}
