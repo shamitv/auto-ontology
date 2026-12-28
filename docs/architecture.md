@@ -355,20 +355,22 @@ client reaches the ReAct agent through `ask_question`, which calls
 
 ## Check answerability
 
-`POST /api/question-entity-coverage`, exposed over MCP as `check_answerable`,
-grades how well the ontology covers a question without writing SQL
-(`auto_ontology/retrieval/entity_coverage/`):
+`POST /api/question-entity-coverage` and the MCP tool `check_answerable`
+return a grade between 0 and 1 and a ranked list of candidates. Both require
+`chat:use`. An agent can check a question before deciding whether to ask for
+clarification or run `ask_question`.
 
-1. `REASONING` LLM: extract the entities the question names.
-2. `EMBED` + `REASONING` LLM: search pgvector for candidate column
-   attributes, SQL attributes, custom analyses, and the subject term, and keep
-   the ones a model judges relevant (`CandidateRetrievalAgent`).
-3. Deterministic: grade coverage as the share of entities with a candidate
-   within the distance threshold, or that exactly match a stored sample value
-   of a retrieved column (PII columns excluded).
+1. The reasoning model extracts entities from the question.
+2. The pipeline searches the semantic index for column attributes per entity
+   and for SQL attributes and custom analyses using the full question.
+3. The grade is the fraction of entities covered by a column attribute within
+   `max_distance` (default 0.75) or by a matching sample value from a
+   retrieved column. Sample matching normalizes case and whitespace and
+   excludes PII-tagged columns. A distance of zero is an exact vector match.
 
-Chat doesn't call it. An agent calls it first and decides whether to ask the
-user to clarify.
+The check does not execute a generated query. Even full coverage cannot
+guarantee that the data will answer the question. If entity extraction fails,
+the API returns HTTP 422 instead of a grade.
 
 ## Settings
 
