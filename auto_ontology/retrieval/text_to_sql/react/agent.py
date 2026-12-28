@@ -22,7 +22,11 @@ from auto_ontology.retrieval.text_to_sql import governed
 from auto_ontology.retrieval.text_to_sql.react import enforcement, sql_review
 from auto_ontology.dal.sql_attribute_reviews import incompatible_reviewed_sql
 from auto_ontology.retrieval.text_to_sql.base import BaseAgent, record_thought
-from auto_ontology.retrieval.text_to_sql.models import SQLGenerationModel
+from auto_ontology.retrieval.text_to_sql.models import (
+    SQLGenerationModel,
+    is_placeholder_string,
+)
+from auto_ontology.retrieval.text_to_sql.react import evidence_conflict
 from auto_ontology.retrieval.text_to_sql.react.answer_synthesis import (
     local_result_answer,
     synthesize_answer,
@@ -35,7 +39,6 @@ from auto_ontology.retrieval.text_to_sql.react.provenance import custom_analyses
 from auto_ontology.retrieval.text_to_sql.react.run_sql import connector_for
 from auto_ontology.retrieval.text_to_sql.state import (
     AgentState,
-    get_question_for_processing,
     resolve_sources,
     get_standalone_question,
 )
@@ -143,7 +146,10 @@ class ReactSQLAgent(BaseAgent):
             connectors=list(state.get("connectors") or []),
             user_id=state.get("user_id"),
             database_name=path_state.get("target_db"),
-            numeric_type_alignment=bool(state.get("numeric_type_alignment")),
+            database_chosen=path_state.get(
+                "target_db_chosen", bool(path_state.get("target_db"))
+            ),
+            memory_owner=state.get("memory_owner"),
             calculation_answers=sources["calculation"],
             information_answers=sources["information"],
             conversation_answers=sources["conversation"],
@@ -154,7 +160,7 @@ class ReactSQLAgent(BaseAgent):
             incompatible_reviewed_sql=incompatible_reviewed_sql,
         )
         connector = connector_for(ctx)
-        # A connector that charges for queries says so through cost_status.
+        # Respect connector budgets, including for reviewed calculations.
         cost_status = getattr(connector, "cost_status", None)
         if callable(cost_status):
             ctx.cost_status = cost_status
@@ -165,7 +171,7 @@ class ReactSQLAgent(BaseAgent):
         result = run_episode(
             generator,
             ctx,
-            question=get_question_for_processing(state),
+            question=get_standalone_question(state),
             evidence=state.get("evidence"),
             dialect=dialect,
             mode=episode_mode(state.get("prediction_override")),
@@ -238,6 +244,11 @@ class ReactSQLAgent(BaseAgent):
                     "Which tables and columns should I use?"
                 )
                 return {"decision": "unconstructable", "path_state": path_state}
+            # Nothing ran on a database the episode only defaulted to, and the
+            # answer may rest on another one's memory: naming it would file the
+            # answer there.
+            if not ctx.database_chosen:
+                path_state["target_db"] = None
             path_state["formatted_response"] = submission.response
             path_state["final_response"] = {
                 "response": submission.response,
@@ -288,11 +299,22 @@ class ReactSQLAgent(BaseAgent):
             # non-reasoning call fails, ``invoke_with_structured_output`` retries
             # once on the reasoning model before synthesis gives up to the
             # rows-only answer.
+            # A stub draft is no answer at all here either: synthesis can
+            # keep the draft verbatim when the result exceeds its preview,
+            # so normalise it to an empty draft before calling — its
+            # empty-draft fallback then provides the result prose, as the
+            # synthesis-off path already does below.
+            draft = (
+                submission.response
+                if submission.response
+                and not is_placeholder_string(submission.response)
+                else ""
+            )
             answer = synthesize_answer(
                 state["llm"],
                 question=get_standalone_question(state),
                 sql=submission.sql,
-                draft=submission.response,
+                draft=draft,
                 assumptions=submission.assumptions,
                 result=submission.db_response.result,
                 sliced=bool(getattr(submission.db_response, "sliced", False)),
@@ -303,7 +325,16 @@ class ReactSQLAgent(BaseAgent):
             )
         else:
             # Off by default: the answer is what the model wrote at ``submit``.
-            answer = submission.response or "Here is the result of the query."
+            # A stub draft is no answer at all: it falls back to the result
+            # prose, as an empty one does, before any conflict note is
+            # appended — otherwise the note alone would let the ellipsis
+            # through as the answer.
+            answer = (
+                submission.response
+                if submission.response
+                and not is_placeholder_string(submission.response)
+                else "Here is the result of the query."
+            )
         assumptions = (
             "Reported from the query result." if is_local() else submission.assumptions
         )
@@ -311,6 +342,31 @@ class ReactSQLAgent(BaseAgent):
             # Added here rather than asked of synthesis, which can drop it.
             answer = f"{answer}\n\n{_SNAPSHOT}"
             assumptions = f"{assumptions}\n{_SNAPSHOT}".strip()
+        if ctx.evidence_conflicts_applied:
+            # Same reason: an answer that follows evidence the question
+            # contradicts must say so, whoever wrote its words.
+            note = evidence_conflict.answer_note(ctx.evidence_conflicts_applied)
+            answer = f"{answer}\n\n{note}"
+            assumptions = f"{assumptions}\n{note}".strip()
+        if ctx.evidence_conflicts_mixed:
+            # Same reason, neutrally: one ratio follows the evidence's
+            # basis and another follows the question's, so the answer
+            # must not claim it follows either side — but it must say
+            # the two conflict, or the user gets the conflicting
+            # number with no disclosure at all.
+            note = evidence_conflict.mixed_basis_note(ctx.evidence_conflicts_mixed)
+            answer = f"{answer}\n\n{note}"
+            assumptions = f"{assumptions}\n{note}".strip()
+        population_conflicts = evidence_conflict.episode_population_conflicts(ctx)
+        if population_conflicts:
+            # Same reason again, and the note is neutral — both phrases
+            # are grounded in the two texts, so it is true whichever
+            # population the query used and never claims a side was
+            # followed. Without it, an answer under a population conflict
+            # could present its number as if the two inputs agreed.
+            note = evidence_conflict.population_note(population_conflicts)
+            answer = f"{answer}\n\n{note}"
+            assumptions = f"{assumptions}\n{note}".strip()
         path_state["sql_generation_result"] = SQLGenerationModel(
             thought=assumptions or _NO_ASSUMPTIONS,
             sql_code=submission.sql,
@@ -319,8 +375,4 @@ class ReactSQLAgent(BaseAgent):
         path_state["sql_response_from_db"] = submission.db_response.result
         path_state["custom_analyses_used"] = analyses_used
         path_state.setdefault("candidates", [])
-        if ctx.numeric_type_alignment:
-            path_state["result_numeric_kinds"] = submission.db_response.numeric_kinds
-            path_state["result_numeric_kinds_sql"] = submission.sql
-            path_state["result_values_digest"] = submission.db_response.values_digest
         return {"decision": "valid_sql", "path_state": path_state}

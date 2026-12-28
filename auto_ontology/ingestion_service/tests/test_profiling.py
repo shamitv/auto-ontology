@@ -180,6 +180,14 @@ def test_scope_and_partial_results(
     url = (
         get_postgres_connection_string().rsplit("/", 1)[0] + "/" + source.database_name
     )
+    monkeypatch.setenv("CONNECTION_STRINGS", url + "?schemas=public,archive")
+    scoped = worker.submit_profile([quoted], requester="test")
+    assert worker.execute_profile(scoped) == "succeeded"
+    monkeypatch.setenv("CONNECTION_STRINGS", url + "?schemas=archive")
+    assert worker.read_profiles(scoped)[0]["status"] == "withheld"
+    blocked = worker.submit_profile([quoted], requester="test")
+    assert worker.execute_profile(blocked) == "failed"
+    assert worker.read_profiles(blocked)[0]["failure_category"] == "excluded_schema"
     monkeypatch.setenv("CONNECTION_STRINGS", url + "," + url)
     blocked = worker.submit_profile([quoted], requester="test")
     assert worker.execute_profile(blocked) == "failed"

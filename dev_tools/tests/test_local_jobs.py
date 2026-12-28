@@ -257,18 +257,11 @@ def test_failed_reviewer_probe_blocks_chat_but_preserves_ingestion(
         assert pool.call_args.args[0].models.reviewer == config.reviewer
 
 
-def test_metadata_and_chart_clients_use_current_revision(
+def test_chart_client_uses_current_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    from auto_ontology.retrieval.entity_coverage import main
-    from auto_ontology.server.metadata import service
     from auto_ontology.server.chat import router
 
-    monkeypatch.setattr(service, "get_data_objects_retriever", Mock())
-    monkeypatch.setattr(service, "get_semantic_objects_retriever", Mock())
-    monkeypatch.setattr(main, "fetch_custom_analyses", lambda: [])
-    run = Mock(return_value={"path_state": {"final_response": {"coverage": 1}}})
-    monkeypatch.setattr(main, "run", run)
     analyze = Mock(return_value=[])
     monkeypatch.setattr(router, "analyze_and_visualize", analyze)
     monkeypatch.setattr(router, "is_flag_enabled", lambda key: True)
@@ -283,10 +276,6 @@ def test_metadata_and_chart_clients_use_current_revision(
                 _runtime.Models(reasoning=endpoint, non_reasoning=endpoint)
             )
             _runtime.publish_ready({"music"})
-            assert service.entity_coverage("Tracks?") == {"coverage": 1}
-            state = run.call_args.args[0]
-            assert state["llm"].model_name == model
-            assert state["path_state"]["target_db"] == "music"
             router._build_charts_event(
                 slot,
                 {"response": "Tracks", "sql_response_from_db": ['[{"tracks":3503}]']},

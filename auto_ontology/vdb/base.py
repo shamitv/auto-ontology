@@ -34,7 +34,11 @@ class VectorStore(Protocol):
         self, old_rows: dict[str, list[str]], batch_size: int = 1000
     ) -> int: ...
     def delete_by_conversation(
-        self, database_name: str, conversation_id: str
+        self,
+        database_name: str,
+        conversation_id: str,
+        *,
+        keep_ids: list[str] | None = None,
     ) -> int: ...
     def ids_with_content_containing(
         self, node_ids: list[str], fragment: str
@@ -45,6 +49,15 @@ class VectorStore(Protocol):
         top_k: int = 10,
         **kwargs: Any,
     ) -> list[list[dict]]: ...
+    def retrieval_within(
+        self,
+        query: list[float],
+        within: set[tuple[str, str]],
+        *,
+        field: str,
+        label: str,
+        top_k: int,
+    ) -> list[dict]: ...
     def stored_placements(
         self, node_ids: list[str], batch_size: int = 5000
     ) -> set[tuple[str, str]]: ...

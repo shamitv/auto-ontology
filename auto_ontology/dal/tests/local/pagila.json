@@ -3,8 +3,8 @@
   "tables": {
     "columns": ["table_schema", "table_name", "table_type", "created", "description"],
     "data": [
-      ["analytics", "category_rollup", "base table", null, null],
-      ["analytics", "film_performance", "base table", null, null],
+      ["analytics", "category_rollup", "base table", null, "Hierarchical category rollup; parent_rollup_id is self-referencing."],
+      ["analytics", "film_performance", "base table", null, "Per-film rental rollup. Cross-schema FK into public.film."],
       ["analytics", "top_films", "view", null, null],
       ["public", "actor", "base table", null, null],
       ["public", "actor_info", "view", null, null],
@@ -42,7 +42,7 @@
       ["analytics", "film_performance", "film_performance_id", "integer", false, 1, null],
       ["analytics", "film_performance", "film_id", "integer", false, 2, null],
       ["analytics", "film_performance", "rental_count", "integer", false, 3, null],
-      ["analytics", "film_performance", "revenue", "numeric", false, 4, null],
+      ["analytics", "film_performance", "revenue", "numeric", false, 4, "Total payment amount attributed to this film."],
       ["analytics", "film_performance", "last_rented_at", "timestamp with time zone", true, 5, null],
       ["analytics", "top_films", "film_id", "integer", true, 1, null],
       ["analytics", "top_films", "title", "text", true, 2, null],

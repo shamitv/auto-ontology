@@ -64,8 +64,14 @@ def search(
     *,
     where: Any = None,
     user_id: str | None = None,
+    transcripts: set[tuple[str, str]] | None = None,
 ) -> list[list[dict]]:
     predicates = _filters(collection, where, user_id)
+    if transcripts is not None:
+        # An id can belong to different users in different databases.
+        predicates.append(
+            tuple_(g.c.database_name, v.c.conversation_id).in_(transcripts)
+        )
     if top_k <= 0 or not queries:
         return [[] for _ in queries]
     query_vectors = np.stack([normalize(q, profile.dimensions) for q in queries])

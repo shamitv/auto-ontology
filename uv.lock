@@ -1849,7 +1849,7 @@ wheels = [
 
 [[package]]
 name = "py-ontology"
-version = "1.4.0"
+version = "1.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -1902,6 +1902,9 @@ kumo = [
 legacy-postgres = [
     { name = "langchain-postgres" },
 ]
+odbc = [
+    { name = "pyodbc" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1945,6 +1948,7 @@ requires-dist = [
     { name = "pyheavydb", specifier = ">=8.0.1.post1" },
     { name = "pyhive", extras = ["hive-pure-sasl"], specifier = ">=0.7.0" },
     { name = "pyodbc", specifier = ">=5.3.0" },
+    { name = "pyodbc", marker = "extra == 'odbc'", specifier = ">=5.5.0" },
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=312" },
@@ -1960,7 +1964,7 @@ requires-dist = [
     { name = "trino", specifier = ">=0.339.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.4" },
 ]
-provides-extras = ["kumo", "fabric", "legacy-postgres"]
+provides-extras = ["kumo", "fabric", "legacy-postgres", "odbc"]
 
 [package.metadata.requires-dev]
 dev = [

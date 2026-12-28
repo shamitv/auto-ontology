@@ -140,6 +140,36 @@ def test_scope_before_top_k(local: SQLiteVDB) -> None:
             other.run([record("new", [1] * size)])
 
 
+def test_owned_transcripts_and_stale_turn_cleanup(local: SQLiteVDB) -> None:
+    db = SQLiteVDB(COLLECTIONS[2], MODEL)
+    db.run(
+        [
+            record("mine", [0, 1], "shop", conversation_id="a", label="Conversation"),
+            record("stale", [-1, 0], "shop", conversation_id="a", label="Conversation"),
+            record(
+                "theirs", [1, 0], "other", conversation_id="a", label="Conversation"
+            ),
+            record(
+                "unrelated", [1, 0], "shop", conversation_id="b", label="Conversation"
+            ),
+        ]
+    )
+    hits = db.retrieval_within(
+        [1, 0],
+        {("shop", "a"), ("other", "b")},
+        field="conversation_id",
+        label="Conversation",
+        top_k=1,
+    )
+    assert [hit["metadata"]["id"] for hit in hits] == ["mine"]
+    assert db.delete_by_conversation("shop", "a", keep_ids=["mine"]) == 1
+    assert db.stored_placements(["mine", "stale", "theirs", "unrelated"]) == {
+        ("mine", "shop"),
+        ("theirs", "other"),
+        ("unrelated", "shop"),
+    }
+
+
 def test_reset_rolls_back_vectors_with_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

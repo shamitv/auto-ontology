@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from auto_ontology.conversations.ingest import ingest_conversation
 from auto_ontology.conversations.model import Conversation, Turn
+from auto_ontology.dal import conversation_uploads
 from auto_ontology.dal import schema as s
 from auto_ontology.dal import session
 from auto_ontology.utils import embedding
@@ -23,11 +24,24 @@ from py_ontology import ModelEndpoint
 from py_ontology._storage import open_storage
 
 
+def reserve_transcript() -> conversation_uploads.StartedUpload:
+    return conversation_uploads.start_upload(
+        database_name="memory",
+        conversation_id="chat",
+        file_name="chat.txt",
+        size_bytes=12,
+        uploaded_by="reader",
+        replace=False,
+    )
+
+
 def transcript() -> None:
+    started = reserve_transcript()
     ingest_conversation(
         Conversation("chat", (Turn("Who wrote it?", "Ada", 0),), source="chat"),
         database_name="memory",
     )
+    conversation_uploads.finish_ingest(started.upload, turns=1)
     db = session.store().query_read(
         select(s.catalog_database.c.id).where(s.catalog_database.c.name == "memory")
     )[0]["id"]
@@ -148,10 +162,14 @@ def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             rebuild(databases={"missing"})
         assert rebuild(databases={"memory"}) == 4
         assert (
-            search_turns("author", database_name="memory", vector=[1, 0])[0].answer
+            search_turns(
+                "author", owner="reader", database_name="memory", vector=[1, 0]
+            )[0].answer
             == "Ada"
         )
-        assert not search_turns("author", database_name="elsewhere", vector=[1, 0])
+        assert not search_turns(
+            "author", owner="reader", database_name="elsewhere", vector=[1, 0]
+        )
 
         def broken(texts: list[str], *args: Any, **kwargs: Any) -> list[list[float]]:
             raise RuntimeError("secret provider response")
@@ -160,7 +178,9 @@ def test_transcript_rebuild(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         with pytest.raises(RuntimeError, match="Reindex failed") as error:
             rebuild(force=True)
         assert "secret" not in str(error.value)
-        assert search_turns("author", database_name="memory", vector=[1, 0])
+        assert search_turns(
+            "author", owner="reader", database_name="memory", vector=[1, 0]
+        )
         assert {item.state for item in status()} == {"ready", "failed"}
 
 
@@ -211,13 +231,22 @@ def test_live_turns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(embedding, "embed_texts", fake)
     with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
+        started = reserve_transcript()
         chat = Conversation("chat", (Turn("What?", "A report", 0),), source="chat")
         assert run_conversation_ingest(chat, database_name="memory") == 1
+        conversation_uploads.finish_ingest(started.upload, turns=1)
+        assert not search_turns(
+            "what", owner="other", database_name="memory", vector=[1, 0]
+        )
         assert (
-            search_turns("what", database_name="memory", vector=[1, 0])[0].answer
+            search_turns("what", owner="reader", database_name="memory", vector=[1, 0])[
+                0
+            ].answer
             == "A report"
         )
-        assert not search_turns("what", database_name="elsewhere", vector=[1, 0])
+        assert not search_turns(
+            "what", owner="reader", database_name="elsewhere", vector=[1, 0]
+        )
 
 
 def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,7 +257,7 @@ def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with open_storage(tmp_path, ModelEndpoint("https://example.org/v1", "one")):
         transcript()
         args = dict(database_name="memory", conversation_id="chat")
-        nodes = pipeline.semantic_store.fetch_nodes(**args)
+        nodes = pipeline.semantic_store.fetch_nodes(owner="reader", **args)
         assert pipeline._embed(stored=nodes, reset=True, **args) == 2
         assert pipeline._embed_paths(reset=True, **args) == 1
 

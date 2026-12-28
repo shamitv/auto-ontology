@@ -105,6 +105,27 @@ class SQLiteVDB:
 
         return search(self.collection_name, self.profile, queries, top_k, **kwargs)
 
+    def retrieval_within(
+        self,
+        query: list[float],
+        within: set[tuple[str, str]],
+        *,
+        field: str,
+        label: str,
+        top_k: int,
+    ) -> list[dict]:
+        """Rank only transcripts owned by the caller, scoped to their databases."""
+        if not within or top_k <= 0:
+            return []
+        if field != "conversation_id":
+            raise ValueError("Expected a conversation_id scope")
+        return self.retrieval(
+            [query],
+            top_k=top_k,
+            where={"label": label, "database_name": sorted({db for db, _ in within})},
+            transcripts=within,
+        )[0]
+
     def _collection(self) -> Any:
         self._check()
         return g.c.collection == self.collection_name
@@ -315,12 +336,19 @@ class SQLiteVDB:
                 count += self._delete(tuple_(v.c.generation_id, v.c.row_id).in_(ids))
         return count
 
-    def delete_by_conversation(self, database_name: str, conversation_id: str) -> int:
+    def delete_by_conversation(
+        self,
+        database_name: str,
+        conversation_id: str,
+        *,
+        keep_ids: list[str] | None = None,
+    ) -> int:
         with write_transaction():
             self._cancel_build(database_name)
             return self._delete(
                 v.c.generation_id.in_(self._active(g.c.database_name == database_name)),
                 v.c.conversation_id == conversation_id,
+                func.coalesce(v.c.node_id, "").not_in(keep_ids) if keep_ids else True,
             )
 
     def _cancel_build(self, database: str) -> None:

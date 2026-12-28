@@ -85,6 +85,7 @@ def _worker_loop(
         from auto_ontology.retrieval.text_to_sql import governed
 
         from auto_ontology.connectors import get_connectors
+        from auto_ontology.infra import feature_flags
         from auto_ontology.utils.llm_invoke import (
             get_llm_client,
             get_non_reasoning_llm_client,
@@ -195,7 +196,6 @@ def _worker_loop(
 
             agent_payload = {
                 "question": question,
-                "user_id": user_id,
                 "evidence": evidence or "",
                 "processing_question": processing_question,
                 "prediction": prediction,
@@ -207,6 +207,25 @@ def _worker_loop(
             }
             if target_db:
                 agent_payload["target_db"] = target_db
+            # Semantic constraints need the caller even with memory disabled.
+            if user_id is not None:
+                agent_payload["user_id"] = user_id
+            # Scoped to target_db when the agent starts with one, across every
+            # memory when it does not, and to the asking user's transcripts
+            # either way: a question with no user is answered without memory.
+            try:
+                conversation = user_id is not None and feature_flags.is_flag_enabled(
+                    feature_flags.CONVERSATION_ENABLED_KEY
+                )
+            except Exception:  # noqa: BLE001 — answer without memory instead
+                logger.warning(
+                    "Could not read the conversation flag; answering without "
+                    "conversation memory",
+                    exc_info=True,
+                )
+                conversation = False
+            if conversation:
+                agent_payload["conversation"] = True
             for event in stream_agent_response(agent_payload):
                 out_q.put((_TAG_EVENT, event))
         except BaseException as exc:  # noqa: BLE001 — surface to parent
@@ -285,6 +304,8 @@ class PrewarmedWorker:
         ones, so SQL executes under that user's own Databricks grants.
         *evidence* is optional authoritative evidence kept separate from
         the question.
+        *user_id* is who is asking: conversation memory is read from their
+        transcripts alone, and not at all without one.
 
         A worker whose startup failed has no child reading the input pipe, so
         nothing is queued. ``events()`` then reports the startup error.

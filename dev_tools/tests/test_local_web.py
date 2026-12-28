@@ -219,6 +219,13 @@ def test_settings(client: TestClient) -> None:
     )
     assert client.get(base + "feature-flags").json()["flags"]
     assert (
+        client.put(
+            base + "feature-flags",
+            json={"key": "app_conversation_enabled", "enabled": True},
+        ).status_code
+        == 400
+    )
+    assert (
         client.post("/api/custom-prompts", json={"content": "prefer dates"}).status_code
         == 201
     )

@@ -304,6 +304,12 @@ catalog_column = Table(
     # column profiled before the ratio existed), and the flag is then exact.
     Column("is_unique", Boolean, nullable=True),
     Column("distinct_ratio", Float, nullable=True),
+    # Whether `sample_values` holds every value the column has (a category
+    # read in full), so the prompt can tell a full list from examples. A model
+    # that takes examples for the full list concludes a value it never saw
+    # does not exist. NULL means not known: a JSON column's keys, or a column
+    # profiled before this existed.
+    Column("sample_values_complete", Boolean, nullable=True),
     # A real Boolean. It used to hold the *strings* `information_schema`
     # reports, 'YES' and 'NO', which read back as truthy either way -- so
     # `bool(stored)` was True for every column and every export claimed the
@@ -775,6 +781,30 @@ semantic_constraint_scope = Table(
 )
 
 
+# The declared constraints a foreign-key pair belongs to, as the source
+# database names them (unique per source table). The pairs of a composite key
+# share a name, which is the only thing that says they must be joined together.
+# A table of its own, not a column of `column__foreign_key`: two composite keys
+# can share a pair -- (origin_code, region) and (dest_code, region), both onto
+# airports (code, region) -- and a column holds one name, so one key would
+# lose `region`. A pair with no row here has no reported name.
+column__foreign_key_constraint = Table(
+    "column__foreign_key_constraint",
+    METADATA,
+    Column("source_column_id", Text, primary_key=True),
+    Column("target_column_id", Text, primary_key=True),
+    Column("constraint_name", Text, primary_key=True),
+    ForeignKeyConstraint(
+        ["source_column_id", "target_column_id"],
+        [
+            column__foreign_key.c.source_column_id,
+            column__foreign_key.c.target_column_id,
+        ],
+        ondelete="CASCADE",
+    ),
+)
+
+
 # JOIN / UNION: Column <-> Column, carrying the statements that observed them.
 #
 # Distinct from `table__join` below, and both are real. This one is written by
@@ -915,6 +945,17 @@ class ConversationUploadStatus(StrEnum):
     DELETING = "deleting"
 
 
+class ConversationOrigin(StrEnum):
+    """How a transcript came to be in memory.
+
+    ``upload`` is a file someone uploaded. ``app`` is a chat asked in the app,
+    remembered once it went quiet and forgotten when the chat is deleted.
+    """
+
+    UPLOAD = "upload"
+    APP = "app"
+
+
 #: One row per transcript uploaded through the app, beside the turns it wrote.
 #:
 #: The turns themselves live in ``conversation`` and carry no record of how
@@ -964,11 +1005,32 @@ conversation_upload = Table(
     # while it still ran is claimed again with a new one, so the first build
     # can neither keep the second's lease alive nor record its outcome.
     Column("build_claimed_at", DateTime(timezone=True), nullable=True),
+    # An app chat's row is kept in step with the chat by the ingestion
+    # service, so the page can say which rows a person put there.
+    Column(
+        "origin",
+        Text,
+        nullable=False,
+        server_default=text(f"'{ConversationOrigin.UPLOAD.value}'"),
+    ),
+    # How new the source was when the turns were read: for an app chat, its
+    # last answer as seen before the read, so the turns hold at least that
+    # much. Null for an uploaded file, which has no newer version to compare.
+    # Compared, not timed: a write carrying an older version than the row's
+    # is refused, so a pass that read the chat and then stalled cannot replace
+    # the copy a later pass wrote.
+    Column("source_version", DateTime(timezone=True), nullable=True),
     CheckConstraint(
         "status IN ({})".format(
             ", ".join(f"'{status.value}'" for status in ConversationUploadStatus)
         ),
         name="status_value",
+    ),
+    CheckConstraint(
+        "origin IN ({})".format(
+            ", ".join(f"'{origin.value}'" for origin in ConversationOrigin)
+        ),
+        name="origin_value",
     ),
     UniqueConstraint(
         "database_id",

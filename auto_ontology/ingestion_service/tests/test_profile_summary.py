@@ -164,7 +164,7 @@ def test_compiler_falls_back_per_table_and_rechecks_before_writing(
         visit_enter, "extract_term", Mock(return_value=TableTermsResult(terms=[]))
     )
 
-    def compile_table(*, full: bool = False) -> None:
+    def compile_table(*, full: bool = False, description_attempts: int = 2) -> None:
         ctx = fetch_table_context(tid)
         ctx["columns"][0]["sample_values"] = '["normal"]'
         fk.reset_mock()
@@ -177,9 +177,12 @@ def test_compiler_falls_back_per_table_and_rechecks_before_writing(
             probe_key_values=False,
             probe_distinct_values=False,
         )
-        for model in (fk, desc):
-            model.assert_called_once()
-            prompt = model.call_args.args[1][1].content
+        fk.assert_called_once()
+        # Missing descriptions are retried once. Check the disclosure boundary
+        # on both requests, including the retry with only the missing columns.
+        assert desc.call_count == description_attempts
+        for invocation in [fk.call_args, *desc.call_args_list]:
+            prompt = invocation.args[1][1].content
             assert ('"distinct_ratio":0.1' in prompt) is full
             assert ("samples: normal" in prompt) is not full
 
@@ -208,7 +211,7 @@ def test_compiler_falls_back_per_table_and_rechecks_before_writing(
 
     desc.side_effect = expire_snapshot
     with patch.object(deterministic, "store_column_descriptions") as write:
-        compile_table(full=True)
+        compile_table(full=True, description_attempts=1)
         write.assert_not_called()
     desc.side_effect = None
     compile_table()

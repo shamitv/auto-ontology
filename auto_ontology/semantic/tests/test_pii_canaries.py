@@ -29,6 +29,7 @@ from auto_ontology.ingestion_service.profile_summary import (
     ColumnSummary,
     ProfileSummary,
 )
+from auto_ontology.semantic.deterministic import fill_missing_column_descriptions
 from auto_ontology.semantic.models import (
     ColumnDescriptionResult,
     FkAndPkResult,
@@ -44,6 +45,7 @@ STALE_CANARY = "pii-canary-stale-41d2"
 _MODULE = "auto_ontology.semantic.visit_enter"
 _SINKS = (
     "store_column_sample_values",
+    "store_column_sample_values_complete",
     "store_column_distinct_values",
     "store_column_uniqueness",
     "store_column_distinct_ratios",
@@ -310,9 +312,17 @@ def test_real_compiler_prompts_with_and_without_profile_evidence(
             probe_key_values=False,
         )
     assert len(warehouse.statements) == 1
+    fk.assert_called_once()
+    # The first reply covers only status. A retry may describe the other
+    # columns, but must not repeat status or its profile evidence.
+    assert descriptions.call_count == 2
+    retry = descriptions.call_args_list[1].args[1][1].content
+    assert "phone (text)" in retry and "status" not in retry
+    assert "stored-category" not in retry
+    if use_summary:
+        assert "samples:" not in retry
     for model in (fk, descriptions):
-        model.assert_called_once()
-        prompt = model.call_args.args[1][1].content
+        prompt = model.call_args_list[0].args[1][1].content
         if use_summary:
             assert (
                 '"coverage":"full"' in prompt
@@ -333,8 +343,39 @@ def test_real_compiler_prompts_with_and_without_profile_evidence(
                 assert "stored-category" not in prompt
         for canary in [CANARY, STALE_CANARY]:
             assert canary not in repr(
-                (prompt, model.return_value, result, write.call_args, caplog.text)
+                (
+                    model.call_args_list,
+                    model.return_value,
+                    result,
+                    write.call_args,
+                    caplog.text,
+                )
             )
     write.assert_called_once_with(
         TABLE["id"], {"status": "Current state of the account."}
     )
+
+
+def test_description_retry_does_not_resend_a_stale_profile() -> None:
+    module = "auto_ontology.semantic.deterministic"
+    summary = ProfileSummary(
+        "run",
+        TABLE["id"],
+        datetime.now(timezone.utc),
+        {"c-status": ColumnSummary("status", 0.125, 0.25)},
+    )
+    with (
+        patch(f"{module}.read_profile_summary", side_effect=[summary, None]),
+        patch(f"{module}.get_llm_client"),
+        patch(
+            f"{module}.invoke_with_structured_output",
+            return_value=ColumnDescriptionResult(descriptions=[]),
+        ) as invoke,
+        patch(f"{module}.store_column_descriptions") as write,
+    ):
+        assert not fill_missing_column_descriptions(
+            TABLE["id"], _ctx()["columns"], summary=summary
+        )
+    invoke.assert_called_once()
+    assert "Profile evidence" in invoke.call_args.args[1][1].content
+    write.assert_not_called()

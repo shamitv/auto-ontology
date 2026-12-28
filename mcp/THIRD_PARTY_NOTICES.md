@@ -97,6 +97,11 @@ The base installation includes `pyodbc` and `azure-identity` for Microsoft
 Fabric. The latter pulls in `azure-core`, `msal` and `msal-extensions`, all MIT.
 The Microsoft ODBC system driver is installed separately.
 
+The optional `odbc` extra (`uv sync --extra odbc`, or the backend image built
+with `--build-arg WITH_ODBC=true`) installs `pyodbc`, MIT. The image then also
+installs Ubuntu's `unixodbc` package (unixODBC; its libraries are LGPL-2.1),
+used unmodified. Neither is installed by default.
+
 ### Backend development dependencies (not redistributed)
 
 | Component | Version | License | Project URL |
