@@ -2299,13 +2299,6 @@ def process_table(
     generated: list[str] = []
     # Foreign-key columns are described too: two keys to one table
     # (bill_to_id, ship_to_id) differ only in the role their description names.
-    references = {
-        fk["source_column"]: ".".join(
-            part for part in (fk["target_table"], fk.get("target_column")) if part
-        )
-        for fk in declared_fks
-        if fk.get("source_column") and fk.get("target_table")
-    }
     undocumented = sum(1 for col in useful_columns if lacks_description(col))
     if undocumented and not generate_descriptions:
         logger.info(
@@ -2325,7 +2318,6 @@ def process_table(
                 facts=facts,
                 table=table,
                 all_columns=ctx.get("columns", []),
-                references=references,
             )
 
     # Include keys in the review even when no non-key column can own a Term.

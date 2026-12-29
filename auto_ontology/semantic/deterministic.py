@@ -169,6 +169,11 @@ def _describe_column_batch(
     :func:`describe_columns`).
     """
 
+    # Explicit references support callers without a catalog snapshot. Once
+    # available, only the links visible in that snapshot may reach a prompt.
+    if facts is not None:
+        references = facts.column_references
+
     def prompt_for(names: set[str]) -> str | None:
         selected = [col for col in columns if col.get("name") in names]
         # The metadata read also checks table, schema and semantic tags.
@@ -458,7 +463,8 @@ def fill_missing_column_descriptions(
     *all_columns* (the whole table, keys included; *columns* when not given),
     so a column is read alongside its neighbours, not only its batch.
     *references* maps a foreign-key column to the ``table.column`` it points
-    at, so its description can say which role the reference plays.
+    at, so its description can say which role the reference plays. When
+    *facts* is supplied its filtered references take precedence.
     Returns the names of the columns written.
     """
     undocumented = [

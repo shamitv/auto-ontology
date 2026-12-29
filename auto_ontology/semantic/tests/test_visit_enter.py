@@ -1323,7 +1323,11 @@ def test_generated_key_descriptions_reach_review_without_a_term() -> None:
     assert result.generated_columns == {"key": "The shipping customer."}
 
 
-def test_process_table_describes_foreign_key_columns_with_their_reference() -> None:
+@pytest.mark.parametrize("visible", [True, False])
+def test_process_table_describes_foreign_key_columns_with_their_reference(
+    visible: bool,
+) -> None:
+    from auto_ontology.semantic.definition_facts import DefinitionFacts
     from auto_ontology.semantic.models import PotentialFkResult
 
     table = {"id": "t1", "name": "orders", "schema_name": "public"}
@@ -1350,16 +1354,22 @@ def test_process_table_describes_foreign_key_columns_with_their_reference() -> N
             "auto_ontology.semantic.visit_enter.column_attribute_specs", return_value=[]
         ),
         patch(
-            "auto_ontology.semantic.visit_enter.fill_missing_column_descriptions"
-        ) as mock_describe,
+            "auto_ontology.semantic.visit_enter.load_definition_facts",
+            return_value=DefinitionFacts(
+                column_references={"ship_to_id": "customers.id"} if visible else {}
+            ),
+        ),
+        patch(
+            "auto_ontology.semantic.deterministic.describe_columns", return_value={}
+        ) as describe,
     ):
         process_table(table, ctx, domain_summary=None, generate_descriptions=True)
 
-    described = [c["name"] for c in mock_describe.call_args.args[1]]
-    assert described == ["amount", "ship_to_id"]
-    assert mock_describe.call_args.kwargs["references"] == {
-        "ship_to_id": "customers.id"
-    }
+    assert list(describe.call_args.args[2]) == ["amount", "ship_to_id"]
+    retry = describe.call_args.kwargs["reask_prompt"]({"ship_to_id"})
+    for prompt in (describe.call_args.args[1], retry):
+        assert ("references customers.id" in prompt) is visible
+        assert ("customers" in prompt) is visible
 
 
 @pytest.mark.parametrize(

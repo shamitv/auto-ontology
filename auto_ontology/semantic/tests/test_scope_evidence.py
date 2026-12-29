@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from auto_ontology.catalog.table_filter import from_connection
 from auto_ontology.connectors.sqlite import SQLiteDatabase
 from auto_ontology.dal import local_migrations, schema as s
 from auto_ontology.dal.session import local_store, store
@@ -218,13 +219,23 @@ def test_metadata_preserves_schema_and_permitted_declared_links_without_probes(
     }
     metadata = load_definition_facts("orders", ctx, source, pii_columns={"notes"})
     assert metadata.relationships == ('main.orders.mode"Id → main.shipping mode.code',)
+    assert metadata.column_references == {'mode"Id': "shipping mode.code"}
     assert metadata.fields["status"] == {"type": "TEXT", "nullable": False}
     assert "notes" not in metadata.fields
+    assert not load_definition_facts(
+        "orders", ctx, None, pii_columns=set()
+    ).column_references
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            source, "table_filter", from_connection({"table_allow_regex": "^orders$"})
+        )
+        hidden = load_definition_facts("orders", ctx, source, pii_columns=set())
+        assert not hidden.column_references
     write(s.tag.insert().values(id="tag", name="PII"))
     write(s.tag_target.insert().values(id="pii", tag_id="tag", column_id="code"))
-    assert not load_definition_facts(
-        "orders", ctx, source, pii_columns=set()
-    ).relationships
+    restricted = load_definition_facts("orders", ctx, source, pii_columns=set())
+    assert not restricted.relationships
+    assert not restricted.column_references
 
 
 def test_lookup_tag_and_profile_restrictions(

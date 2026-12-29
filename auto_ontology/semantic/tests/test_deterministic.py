@@ -358,7 +358,10 @@ def test_fk_description_retries_preserve_evidence_boundaries() -> None:
     from auto_ontology.semantic.definition_facts import DefinitionFacts
 
     column = {"id": "c", "name": "buyer_id", "data_type": "integer"}
-    facts = DefinitionFacts({"name": "orders", "schema": {"description": "An order."}})
+    facts = DefinitionFacts(
+        {"name": "orders", "schema": {"description": "An order."}},
+        column_references={"buyer_id": "customers.id"},
+    )
     with patch(f"{_MODULE}.describe_columns", return_value={}) as describe:
         fill_missing_column_descriptions(
             "t",
@@ -366,7 +369,7 @@ def test_fk_description_retries_preserve_evidence_boundaries() -> None:
             {"buyer_id": {"sample_values": ["private value"]}},
             table={"name": "orders", "description": "private inferred claim"},
             all_columns=[column, {"name": "total"}],
-            references={"buyer_id": "customers.id"},
+            references={"buyer_id": "private_target.id"},
             facts=facts,
         )
     retry = describe.call_args.kwargs["reask_prompt"]({"buyer_id"})
