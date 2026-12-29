@@ -4,7 +4,7 @@
 
 [project]
 name = "py-ontology"
-version = "1.5.1"
+version = "1.6.0"
 description = "A standalone Python distribution of NVIDIA Auto-Ontology for generating business glossaries, data dictionaries and semantic models from database schemas."
 readme = "docs/plans/py-ontology/pypi.md"
 license = "Apache-2.0"
@@ -73,6 +73,7 @@ dependencies = [
     "azure-identity>=1.27.0",
     "argon2-cffi>=25.1.0",
     "pywin32>=312 ; sys_platform == 'win32'",
+    "slack-sdk>=3.53.0",
 ]
 
 [project.urls]

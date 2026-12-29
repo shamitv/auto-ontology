@@ -154,6 +154,7 @@ def measure(
                 items.append(
                     dict(
                         attribute_id=p["attribute_id"],
+                        column_id=target,
                         schema_name=p["schema_name"],
                         table_name=p["table_name"],
                         column_name=p["column_name"],

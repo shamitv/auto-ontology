@@ -18,7 +18,20 @@ SPEC_DIR = Path(__file__).resolve().parents[1] / "docs" / "openapi"
 OUTPUT = SPEC_DIR / "py-ontology-api.json"
 GRANT = "x-auto-ontology-permissions"
 
+# Slack synchronization is owned by the server ingestion service. The local
+# worker does not run it, so the standalone API has no Slack management routes.
+SLACK_SERVER_ONLY = "Slack synchronization requires the server ingestion service."
 RETIRED = {
+    "GET /api/slack/connections": SLACK_SERVER_ONLY,
+    "POST /api/slack/connections": SLACK_SERVER_ONLY,
+    "DELETE /api/slack/connections/{connection_id}": SLACK_SERVER_ONLY,
+    "POST /api/slack/connections/{connection_id}/test": SLACK_SERVER_ONLY,
+    "GET /api/slack/connections/{connection_id}/channels": SLACK_SERVER_ONLY,
+    "GET /api/slack/channels": SLACK_SERVER_ONLY,
+    "POST /api/slack/channels": SLACK_SERVER_ONLY,
+    "PATCH /api/slack/channels/{channel_sync_id}": SLACK_SERVER_ONLY,
+    "DELETE /api/slack/channels/{channel_sync_id}": SLACK_SERVER_ONLY,
+    "POST /api/slack/sync": SLACK_SERVER_ONLY,
     "GET /api/auth/{all}": "Explicit session and account operations replace the Better Auth wildcard.",
     "POST /api/auth/{all}": "Explicit sign-in and profile operations replace the Better Auth wildcard.",
     "GET /api/sso-providers": "The local installation uses password sign-in.",

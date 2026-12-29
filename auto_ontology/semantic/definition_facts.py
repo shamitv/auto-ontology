@@ -91,6 +91,7 @@ class DefinitionFacts:
     relationships: tuple[str, ...] = ()
     sqlite_affinity: bool = False
     required_references: tuple[str, ...] = ()
+    column_references: dict[str, str] = field(default_factory=dict)
 
     @property
     def table_description(self) -> str:
@@ -289,26 +290,37 @@ def load_definition_facts(
         # target. Keep ambiguous roles, self-links and hidden targets out of
         # the deterministic term check. Inferred links cannot impose a rule.
         requirements: dict[str, list[bool]] = defaultdict(list)
+        references: dict[str, set[str]] = defaultdict(set)
         for link in links:
             if link.get("source_table_id", table_id) != table_id:
                 continue
             targets = catalog.get(link["target_table_id"], ())
-            if not targets or targets[0]["table_name"] == table["name"]:
+            if not targets:
                 continue
             target = targets[0]
             name = link["source_column"]
             source_ref = f"{table['schema_name']}.{table['name']}.{name}"
-            target_ref = f"{target['schema_name']}.{target['table_name']}.{link['target_column']}"
+            role = f"{target['table_name']}.{link['target_column']}"
+            target_ref = f"{target['schema_name']}.{role}"
+            visible = f"{source_ref} → {target_ref}" in relationships
+            # Column writers can describe a visible self-reference too.
+            if visible:
+                references[name].add(role)
+            if target["table_name"] == table["name"]:
+                continue
             requirements[target["table_name"]].append(
                 link.get("method") == "declared"
                 and fields.get(name, {}).get("nullable") is False
-                and f"{source_ref} → {target_ref}" in relationships
+                and visible
             )
         return DefinitionFacts(
             table,
             fields,
             relationships,
             sqlite_affinity=sqlite_affinity,
+            column_references={
+                name: ", ".join(sorted(roles)) for name, roles in references.items()
+            },
             required_references=tuple(
                 sorted(k for k, v in requirements.items() if all(v))
             ),

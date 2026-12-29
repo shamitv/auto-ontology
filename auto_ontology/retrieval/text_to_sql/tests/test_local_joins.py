@@ -97,6 +97,7 @@ def _pending() -> list[dict]:
     items = [
         dict(
             attribute_id=f"{name}.{name}Id",
+            column_id=f"{name}.{name}Id",
             table_name=name,
             column_name=f"{name}Id",
             schema_name="main",

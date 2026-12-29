@@ -3,6 +3,7 @@
 
 """Both the previous and latest SQLite revisions are real immutable migrations."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,47 @@ def test_catalog_upgrade_preserves_uploaded_files(tmp_path: Path) -> None:
         ]
         with pytest.raises(IntegrityError, match="ck_conversation_upload_origin_value"):
             write(upload.update().values(origin="unknown"))
+
+
+def test_slack_upgrade_keeps_existing_memory_and_upload_owners(tmp_path: Path) -> None:
+    with session.local_store(tmp_path / "db") as engine:
+        local_migrations.upgrade(engine, "local_014_repair_reasons")
+        db = session.store()
+        db.query_write(schema.catalog_database.insert().values(id="db", name="music"))
+        upload = schema.conversation_upload
+        for origin in ("upload", "app"):
+            db.query_write(
+                upload.insert().values(
+                    database_id="db",
+                    conversation_id=origin,
+                    file_name="same.json",
+                    uploaded_by=f"owner-{origin}",
+                    status="ready",
+                    size_bytes=50,
+                    turns=3,
+                    origin=origin,
+                    source_version=datetime(2026, 12, 20, tzinfo=UTC)
+                    if origin == "app"
+                    else None,
+                )
+            )
+        query = select(upload).order_by(upload.c.id)
+        before = db.query_read(query)
+        local_migrations.upgrade(engine)
+        assert db.query_read(query) == before
+        db.query_write(
+            upload.insert().values(
+                database_id="db",
+                conversation_id="slack:T1:C1",
+                file_name="channel",
+                size_bytes=0,
+                status="ingesting",
+                origin="slack",
+            )
+        )
+        assert len(db.query_read(query)) == 3
+        db.query_write(schema.catalog_database.delete())
+        assert db.query_read(query) == []
 
 
 @pytest.mark.parametrize("revision", ["local_010_concepts", "local_011_catalog"])

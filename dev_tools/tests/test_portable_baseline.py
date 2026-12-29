@@ -29,10 +29,20 @@ def _operations(spec: str) -> dict[tuple[str, str], dict[str, Any]]:
 def test_gateway_inventory() -> None:
     public = _operations("auto-ontology-api.json")
     backend = _operations("backend.json")
-    assert len(public) == 150
+    standalone = _operations("py-ontology-api.json")
+    slack = {key for key in public if key[1].startswith("/api/slack/")}
+    assert len(public.keys() - slack) == 150
+    assert len(slack) == 10
+    assert slack <= backend.keys()
+    assert slack.isdisjoint(standalone)
+    for key in slack:
+        action = "read" if key[0] == "get" else "manage"
+        assert public[key]["x-auto-ontology-permissions"] == {
+            "slackConnection": [action]
+        }
     coverage = ("post", "/api/question-entity-coverage")
     assert coverage in public.keys() & backend.keys()
-    assert coverage in _operations("py-ontology-api.json")
+    assert coverage in standalone
     assert len(public.keys() - backend.keys()) == 42
     assert backend.keys() - public.keys() == {
         ("get", "/api/sql-attributes"),
@@ -47,7 +57,9 @@ def test_gateway_inventory() -> None:
         ("post", "/api/chat/cancel"),
         ("post", "/api/chat/completions"),
     }
-    assert len(_operations("ingestion.json")) == 7
+    ingestion = _operations("ingestion.json")
+    assert len(ingestion) == 8
+    assert ("post", "/slack/sync") in ingestion
 
 
 def test_public_access_is_explicit() -> None:
@@ -71,6 +83,9 @@ def test_public_access_is_explicit() -> None:
     assert "connection:manage" not in permissions_for_role("viewer")
     assert "connection:manage" in permissions_for_role("admin")
     assert "chat:use" in permissions_for_role("viewer")
+    slack_grants = {"slackConnection:read", "slackConnection:manage"}
+    assert slack_grants <= set(permissions_for_role("admin"))
+    assert slack_grants.isdisjoint(permissions_for_role("viewer"))
 
 
 def test_catalog_baseline_is_available_offline() -> None:

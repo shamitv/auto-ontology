@@ -54,6 +54,8 @@ def set_flag(key: str, enabled: bool) -> None:
         raise HTTPException(
             400, "App chat memory requires the server ingestion service"
         )
+    if key == flags.SLACK_CONVERSATION_ENABLED_KEY and enabled:
+        raise HTTPException(400, "Slack sync requires the server ingestion service")
     with write_transaction():
         save(key, "true" if enabled else "false")
         if key == "semantic_compilation_enabled":

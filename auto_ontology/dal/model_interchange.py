@@ -2873,6 +2873,38 @@ def _import_terms(
             )
 
 
+def _reject_shared_attributes(attribute_ids: set[str]) -> None:
+    """Refuse an import that leaves an attribute on more than one column.
+
+    Compilation builds each ColumnAttribute for one column, and semantic FKs
+    join through whichever column holds their attribute: a second one would
+    be joined although no check ever compared it. Raised inside the import
+    transaction, so nothing of the document is kept.
+    """
+    if not attribute_ids:
+        return
+    link = s.column__has_attribute
+    shared = store().query_read(
+        select(s.column_attribute.c.name, func.count().label("columns"))
+        .select_from(
+            link.join(
+                s.column_attribute, s.column_attribute.c.id == link.c.attribute_id
+            )
+        )
+        .where(matches_ids(link.c.attribute_id, sorted(attribute_ids)))
+        .group_by(s.column_attribute.c.id, s.column_attribute.c.name)
+        .having(func.count() > 1)
+        .order_by(s.column_attribute.c.name)
+    )
+    if shared:
+        raise ModelImportValidationError(
+            "A column attribute belongs to exactly one column, but this import "
+            "would give several to: "
+            + ", ".join(f"{row['name']!r} ({row['columns']})" for row in shared)
+            + ". Give each column its own attribute."
+        )
+
+
 def _import_column_attributes(
     document: AutoOntologyModelDocument,
     id_map: dict[str, str],
@@ -2888,9 +2920,8 @@ def _import_column_attributes(
 ) -> None:
     attr_items: list[tuple[str, dict[str, Any]]] = []
     context: dict[str, dict[str, Any]] = {}
-    # An attribute shared by several columns is exported once per column, so
-    # one attribute id can carry several declarations. Every one of them is a
-    # link to keep; the last alone would drop the others.
+    # A document may repeat an attribute's declaration, but every one must name
+    # the same column: _reject_shared_attributes refuses a second.
     declared_columns: dict[str, list[str]] = {}
     declared_sources: dict[str, set[tuple[str, str]]] = {}
 
@@ -3016,6 +3047,7 @@ def _import_column_attributes(
     # Merge mode also adds bindings. A repaired definition only applies to
     # the sources it was checked against. A no-op import preserves that fact.
     added = _link(s.column__has_attribute, has_attribute_rows, returning="attribute_id")
+    _reject_shared_attributes({row["attribute_id"] for row in has_attribute_rows})
     added |= _link(s.column_attribute__term, property_of_rows, returning="attribute_id")
     rebound = [
         live
