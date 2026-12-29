@@ -25,8 +25,14 @@ from auto_ontology.vdb.records import write_embedded_rows
 logger = logging.getLogger(__name__)
 
 
-def refresh_catalog_embeddings(node_ids: list[str]) -> None:
-    """Delete stale VDB rows, re-embed, and append Table/Column rows."""
+def refresh_catalog_embeddings(
+    node_ids: list[str], *, sample_column_ids: set[str] | None = None
+) -> None:
+    """Refresh catalog vectors, optionally restricting stored samples by column ID.
+
+    A compiler pass supplies its current permissions. An empty set excludes
+    every sample, including values retained from an older profiling pass.
+    """
     unique_ids = set(dict.fromkeys(node_ids))
 
     # CatalogEmbeddingRowsOp builds a column's row only under its table, so a
@@ -46,6 +52,11 @@ def refresh_catalog_embeddings(node_ids: list[str]) -> None:
         )
         return
 
+    if sample_column_ids is not None and not columns_df.empty:
+        columns_df = columns_df.copy()
+        columns_df.loc[~columns_df["id"].isin(sample_column_ids), "sample_values"] = (
+            None
+        )
     embed_df = CatalogEmbeddingRowsOp(database_name=database_name).process(
         (tables_df, columns_df),
     )

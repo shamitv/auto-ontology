@@ -199,7 +199,14 @@ export function patchNodeInTree(
 					if (col.id === nodeId) {
 						found = true;
 						tblDirty = true;
-						return { ...col, ...patch };
+						const updated = { ...col, ...patch };
+						if (
+							patch.description_certified ||
+							updated.description !== col.description
+						) {
+							updated.repair_reason = null;
+						}
+						return updated;
 					}
 					return col;
 				});
@@ -224,7 +231,10 @@ export function catalogStructureFingerprint(databases: Database[]): string {
 					const tablesPart = tables
 						.map((table) => {
 							const colDescs = (table.columns ?? [])
-								.map((c) => `${c.description ?? ''}~${c.sample_values ?? ''}`)
+								.map(
+									(c) =>
+										`${c.description ?? ''}~${c.repair_reason ?? ''}~${c.sample_values ?? ''}`,
+								)
 								.join('/');
 							return `${table.id}:${(table.columns ?? []).length}:${table.description ?? ''}:${colDescs}`;
 						})

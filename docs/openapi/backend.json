@@ -602,6 +602,12 @@
             ],
             "title": "Name"
           },
+          "needs_review": {
+            "description": "Whether a person should review this generated description.",
+            "readOnly": true,
+            "title": "Needs Review",
+            "type": "boolean"
+          },
           "primary_column": {
             "anyOf": [
               {
@@ -625,6 +631,29 @@
               }
             ],
             "title": "Referenced Columns"
+          },
+          "repair_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the compiler revised and rechecked this definition.",
+            "title": "Repair Reason"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
           },
           "review_status": {
             "anyOf": [
@@ -667,6 +696,18 @@
               }
             ],
             "title": "Source Column"
+          },
+          "source_repair_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the compiler revised the source column description.",
+            "title": "Source Repair Reason"
           },
           "table_id": {
             "anyOf": [
@@ -720,7 +761,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "needs_review"
         ],
         "title": "ColumnAttribute",
         "type": "object"
@@ -1303,6 +1345,18 @@
               }
             ],
             "title": "Ordinal Position"
+          },
+          "repair_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the compiler revised and rechecked this column description.",
+            "title": "Repair Reason"
           },
           "sample_values": {
             "anyOf": [
@@ -9452,6 +9506,12 @@
             ],
             "title": "Name Certified"
           },
+          "needs_review": {
+            "description": "Whether a person should review this generated description.",
+            "readOnly": true,
+            "title": "Needs Review",
+            "type": "boolean"
+          },
           "owner_id": {
             "anyOf": [
               {
@@ -9462,6 +9522,29 @@
               }
             ],
             "title": "Owner Id"
+          },
+          "repair_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the compiler revised and rechecked this definition.",
+            "title": "Repair Reason"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
           },
           "synonyms": {
             "anyOf": [
@@ -9493,7 +9576,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "needs_review"
         ],
         "title": "Term",
         "type": "object"
@@ -9627,6 +9711,12 @@
             ],
             "title": "Name Certified"
           },
+          "needs_review": {
+            "description": "Whether a person should review this generated description.",
+            "readOnly": true,
+            "title": "Needs Review",
+            "type": "boolean"
+          },
           "owner_id": {
             "anyOf": [
               {
@@ -9644,6 +9734,29 @@
             },
             "title": "Related Terms",
             "type": "array"
+          },
+          "repair_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the compiler revised and rechecked this definition.",
+            "title": "Repair Reason"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
           },
           "synonyms": {
             "anyOf": [
@@ -9700,7 +9813,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "needs_review"
         ],
         "title": "TermDetail",
         "type": "object"
@@ -9882,6 +9996,12 @@
             ],
             "title": "Name Certified"
           },
+          "needs_review": {
+            "description": "Whether a person should review this generated description.",
+            "readOnly": true,
+            "title": "Needs Review",
+            "type": "boolean"
+          },
           "owner_id": {
             "anyOf": [
               {
@@ -9892,6 +10012,29 @@
               }
             ],
             "title": "Owner Id"
+          },
+          "repair_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the compiler revised and rechecked this definition.",
+            "title": "Repair Reason"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
           },
           "schema_names": {
             "anyOf": [
@@ -9944,7 +10087,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "needs_review"
         ],
         "title": "TermListItem",
         "type": "object"

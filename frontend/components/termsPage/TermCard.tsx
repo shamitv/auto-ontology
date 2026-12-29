@@ -5,6 +5,7 @@
 'use client';
 
 import { CertificationBadge } from '@/common/CertificationBadge';
+import { DefinitionReviewBadge } from '@/common/DefinitionReviewBadge';
 import { CARD_SURFACE, TagsRow } from '@/components/dataPage/CatalogListParts';
 import { Icon, IconName } from '@/common/icons';
 import { OwnerLabel } from '@/common/OwnerLabel';
@@ -63,6 +64,7 @@ export const TermCard = ({ term, owners, stats, onClick }: TermCardProps) => {
 				)}
 			</div>
 
+			<DefinitionReviewBadge review={term} />
 			<TermStats values={stats} />
 		</li>
 	);

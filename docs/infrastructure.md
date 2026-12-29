@@ -25,6 +25,7 @@ the Chinook environment marker it adds at the top.
 | --- | --- |
 | `APP_URL` | Browser origin for auth. The Chinook Compose overlay publishes port 3000 on loopback. The generated value is `http://localhost:3000`. |
 | `REASONING_*`, `NON_REASONING_*`, `EMBED_*` | Set each role's `_ENDPOINT`, `_MODEL`, and `_API_KEY` for the servers on your PC. Where roles share a value, you can set the corresponding `DEFAULT_MODELS_*` variable. |
+| `EMBED_DIMENSIONS` | Set this to the model's output width before the first ingest (1–4,000, default 2,048). The launcher checks both query and passage vectors. Existing vector tables keep their original width. |
 | `WINDOWS_MODEL_HOST` | The launcher refreshes the WSL gateway address. For Windows-hosted models, use the Compose alias `windows-models` in the model endpoints, with the ports and API paths your servers use. |
 | `POSTGRES_*`, `CHINOOK_READER_PASSWORD`, `CONNECTION_STRINGS` | The generated values configure the catalog and Chinook source. `postgres:5432` is the database address on the Compose network. |
 | `AUTO_ONTOLOGY_ADMIN_EMAIL`, `AUTO_ONTOLOGY_ADMIN_PASSWORD`, `AUTH_SECRET` | The generated admin credentials and authentication secret. Sign in with the admin credentials from this file. |

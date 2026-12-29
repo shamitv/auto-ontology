@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from auto_ontology.catalog.table_filter import from_connection
 from auto_ontology.connectors.local_files import require_local_path, source_path
 from auto_ontology.dal import application as app, schema as s
+from auto_ontology.dal.definition_review import preserved_repair
 from auto_ontology.dal.session import is_local, store, write_transaction
 from auto_ontology.dal.tags import PII_TAG_NAME
 from auto_ontology.vdb import DATA_VDB_COLLECTION, SEMANTIC_VDB_COLLECTION
@@ -765,15 +766,16 @@ def _write_content(obj: Row, content: Row, database_name: str) -> None:
         (_table, s.term) if obj["kind"] == "table" else (_column, s.column_attribute)
     )
     write = store().query_write
-    write(
-        actual.update()
-        .where(actual.c.id == obj["id"])
-        .values(description=content["physical"])
-    )
+    values = {"description": content["physical"]}
+    if actual is _column:
+        values["repair_reason"] = preserved_repair(actual, content["physical"])
+    write(actual.update().where(actual.c.id == obj["id"]).values(**values))
     obj["description"] = content["physical"]
     for binding, text in zip(_mapped(obj), content["semantic"], strict=True):
         write(
-            mapped.update().where(mapped.c.id == binding["id"]).values(description=text)
+            mapped.update()
+            .where(mapped.c.id == binding["id"])
+            .values(description=text, repair_reason=preserved_repair(mapped, text))
         )
         binding["description"] = text
     write(

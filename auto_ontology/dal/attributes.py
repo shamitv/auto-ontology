@@ -35,6 +35,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.definition_review import preserved_repair
 
 from auto_ontology.dal.dialect import includes, matches_ids
 from auto_ontology.dal.session import is_local
@@ -90,7 +91,7 @@ def merge_column_attribute(
     below refuse rather than create an attribute that dangles.
 
     ``description`` is coalesced, not assigned: a merge that has nothing to say
-    about the description must not erase a curated one. A certified attribute
+    about the description must not erase a curated one. An edited or certified attribute
     keeps its description outright, so recompiling its table cannot replace
     meaning a person reviewed (#259). ``datatype`` *is* assigned, as before — it
     describes the column, not the human's opinion of it.
@@ -119,6 +120,15 @@ def merge_column_attribute(
         datatype=datatype,
         description=description,
     )
+    incoming = case(
+        (
+            s.column_attribute.c.certified | s.column_attribute.c.modified.is_not(None),
+            s.column_attribute.c.description,
+        ),
+        else_=func.coalesce(
+            statement.excluded.description, s.column_attribute.c.description
+        ),
+    )
     # One transaction: the attribute and its two links are a single fact. Without
     # this each statement autocommits, so a failure on the second leaves a
     # ColumnAttribute with no link to its column and no link to its Term --
@@ -137,16 +147,8 @@ def merge_column_attribute(
                 ],
                 set_={
                     "datatype": statement.excluded.datatype,
-                    "description": case(
-                        (
-                            s.column_attribute.c.certified,
-                            s.column_attribute.c.description,
-                        ),
-                        else_=func.coalesce(
-                            statement.excluded.description,
-                            s.column_attribute.c.description,
-                        ),
-                    ),
+                    "description": incoming,
+                    "repair_reason": preserved_repair(s.column_attribute, incoming),
                 },
             ).returning(s.column_attribute.c.id)
         )
@@ -228,9 +230,15 @@ def update_column_attribute(
         "description": func.coalesce(description, s.column_attribute.c.description),
         "certified": func.coalesce(certified, s.column_attribute.c.certified),
     }
+    if certified:
+        values["repair_reason"] = None
+    elif description is not None:
+        values["repair_reason"] = preserved_repair(s.column_attribute, description)
     if touch:
         values["modified"] = func.now()
         values["modified_by"] = modified_by
+        if certified:
+            values["review_reason"] = None
     updated = store().query_write(
         update(s.column_attribute)
         .where(s.column_attribute.c.id == attr_id, owned)
@@ -247,6 +255,9 @@ def update_column_attribute(
             s.column_attribute.c.id,
             s.column_attribute.c.name,
             s.column_attribute.c.description,
+            s.column_attribute.c.review_reason,
+            s.column_attribute.c.repair_reason,
+            s.catalog_column.c.repair_reason.label("source_repair_reason"),
             s.column_attribute.c.term_name,
             s.column_attribute.c.source_column,
             review_status().label("review_status"),
@@ -976,6 +987,8 @@ def fetch_attributes_to_describe(database_name: str) -> list[dict[str, Any]]:
         .where(
             s.catalog_database.c.name == database_name,
             s.column_attribute.c.source == SEMANTIC_SOURCE,
+            s.column_attribute.c.modified.is_(None),
+            s.column_attribute.c.certified.is_(False),
             blank,
         )
         .order_by(s.catalog_table.c.name, s.catalog_column.c.ordinal_position)
@@ -1046,9 +1059,12 @@ def store_attribute_descriptions(descriptions: dict[str, str]) -> int:
         update(attribute)
         .where(
             attribute.c.id.in_(list(descriptions)),
+            attribute.c.certified.is_(False),
+            attribute.c.modified.is_(None),
             func.trim(func.coalesce(attribute.c.description, "")) == "",
         )
         .values(
+            repair_reason=None,
             description=case(
                 {
                     attr_id: literal(text, attribute.c.description.type)
@@ -1056,7 +1072,7 @@ def store_attribute_descriptions(descriptions: dict[str, str]) -> int:
                 },
                 value=attribute.c.id,
                 else_=attribute.c.description,
-            )
+            ),
         )
         .returning(attribute.c.id)
     )
@@ -1374,6 +1390,7 @@ def fetch_column_attribute_columns_map(
     ids = list(attr_ids)
     primary = store().query_read(
         _column_path_select(s.column__has_attribute)
+        .add_columns(s.catalog_column.c.repair_reason)
         .where(s.column__has_attribute.c.attribute_id.in_(ids))
         .order_by(s.catalog_column.c.id)
     )
@@ -1390,6 +1407,8 @@ def fetch_column_attribute_columns_map(
         entry = result.get(row["attr_id"])
         if entry is not None and entry["primary_column"] is None:
             entry["primary_column"] = _column_path_dict(row)
+            if row["repair_reason"]:
+                entry["source_repair_reason"] = row["repair_reason"]
     for row in referenced:
         entry = result.get(row["attr_id"])
         if entry is not None:

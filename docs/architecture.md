@@ -159,6 +159,7 @@ when that is set lower.
 | Take sample values from column descriptions instead (`Possible values: …`, `Example: …`): the foreign key detection call below names the values and the passages listing them; the values are stored as `sample_values` and the passages removed from the description. No sample, distinct or key values are queried or stored; earlier ones are kept, since a recompile no longer sees removed values | LLM, in the foreign key detection call (`semantic/description_values.py`) | Off | `description_sample_values_enabled` flag (env `DESCRIPTION_SAMPLE_VALUES_ENABLED`); overrides `columns_sample_values_enabled`, `distinct_value_probing_enabled` and the key-value probes of `semantic_fk_validation_enabled` |
 | Infer date formats from samples | Rules (`semantic/date_format.py`) | On | `date_time_format_detection_enabled` flag |
 | Find foreign key candidates; mark junction tables | LLM, merged with declared keys (`semantic/fk_suggester.py`) | On; a table is marked as a junction only when the `junction_tables_enabled` flag is on (on by default; env `JUNCTION_TABLES_ENABLED`) | — |
+| Collect category counts from short text fields and simple key/label lookups, counting only labels used by this table | Bounded SQL (`semantic/scope_evidence.py`) | On | Requires profiling, sample values, distinct probing and semantic FK validation. Skipped for description-derived samples, restricted fields and tables using a profile summary |
 | Write column descriptions | LLM (`semantic/deterministic.py`) | When the `description_generation_enabled` flag is on (on by default; env `DESCRIPTION_GENERATION_ENABLED`). Also gates the descriptions written for unmatched foreign key columns | — |
 | Name terms, with descriptions, synonyms, and display names | LLM (`semantic/term_extractor.py`) | On | — |
 | Embed terms | `EMBED` (`semantic/embed.py`) | On | — |
@@ -176,13 +177,61 @@ when that is set lower.
 | Attach foreign key columns no link was found for to their table's term, or to a new term for a junction table | LLM + `EMBED` | On | `semantic/unmatched_fks.py` (`attach_unmatched_fk_columns`) |
 | Suggest SQL attributes from up to 10 expressions per term in query history. Usage ranking isn't active yet, so these are the first 10 found, not the most used | Parse (rules) + LLM | On | `sql_attributes_from_history_enabled` flag; `semantic/sql_attribute_suggester.py` |
 | Write SQL attributes for bridge tables; the reranker picks the term that owns each | LLM + `RERANK` | On | `semantic/bridge_tables.py` |
-| Describe each column attribute in one sentence from its term, column, samples, format, the foreign keys at either end, and its family | LLM | When the `description_generation_enabled` flag is on | `semantic/attribute_descriptions.py` (`describe_column_attributes`) |
+| Describe each column attribute from its term name, column, permitted samples, declared facts, verified links and table family | LLM | When the `description_generation_enabled` flag is on | `semantic/attribute_descriptions.py` (`describe_column_attributes`) |
+| Check generated definitions against source facts and observed categories | Rules and a separate LLM call per batch of up to 12 drafts | On for new definitions | `semantic/definition_facts.py`, `semantic/definition_review.py` |
+| Remove an unsupported claim when the basic role is clear | One targeted rewrite and a separate check against the same evidence | Only for repairable claims | `semantic/definition_review.py` |
 | Replay tagging rules over the catalog and ontology | Rules | On when rules exist | `ingestion_service/semantic_scheduler.py` |
 
 `RERANK` is used only in the bridge-table step. Answering doesn't call it.
 
+### Evidence and automatic repairs
+
+Writers and reviewers use the same source facts for a table and its fields.
+The compiler keeps schema statements, approved documents and certified descriptions
+separate from model output. Structural evidence can still be used when sampling
+is disabled. Privacy restrictions apply before the compiler builds the prompt.
+The compiler reloads the evidence after resolving relationships.
+Columns that could not be linked and terms created for them use the same
+review step. When a definition changes, the compiler refreshes affected
+search vectors using only samples allowed in the current pass.
+
+For example, a shipment weight may be clear even when its unit is unknown.
+The compiler can remove an invented unit while keeping the weight's meaning.
+It checks the proposed sentence in isolation, without the rejected draft.
+An unavailable check or a disputed unit leaves a neutral definition for review.
+An association alone does not identify who performed an action. For SQLite,
+a declared text width alone does not establish an enforced length limit.
+Review also checks lists of optional relationships for targets reached through
+a required, declared foreign key. A nullable key, a hidden target or a link
+inferred from data cannot establish this requirement.
+If a batch yields no usable decisions, the compiler splits it once and checks the
+two smaller groups separately.
+
+The compiler records a row in `definition_review_event` for each decision.
+The event includes the table and item IDs, kind, stage, reason code, claim
+category, recheck result and outcome. It contains no draft text or sample values.
+The audit and any replacement commit together. If a person edits the draft or
+changes its binding during review, the guarded write skips it.
+
 ### Output and certification
 
+- **Needs review** marks a neutral definition when the proposed wording
+  excludes observed categories, lacks support or could not be checked.
+  The term or column attribute remains available for queries. The glossary
+  shows the reason, and the API and YAML export include `needs_review` and
+  `review_reason`. Certifying the term description or the individual attribute
+  clears its flag. Editing a name or importing older YAML preserves the flag.
+- **Automatically repaired** marks wording that passed a separate check.
+  It does not confer certification or count as an open review. The Glossary,
+  API and YAML export include a short explanation in `repair_reason`.
+  A source column has its own repair record. The attribute API exposes it as
+  `source_repair_reason` and the Glossary labels it separately.
+  Changing the definition or binding retires the marker. YAML imports cannot
+  grant a repair marker or use it to dismiss a review.
+- Category evidence is bounded to four probes per table per pass, up to
+  20,000 source rows and 32 labels (512 characters total per group), with an additional row to detect overflow.
+  Missing matches, nulls and truncated inputs limit what the model can infer.
+  A common value alone cannot establish that all records share a subtype.
 - The ontology lives in Postgres (terms, column attributes, SQL attributes,
   semantic foreign keys) with embeddings in pgvector.
 - Test the draft with real questions in Chat, or with `check_answerable` and

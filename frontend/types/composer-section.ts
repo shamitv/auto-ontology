@@ -4,6 +4,7 @@
 
 import type { IconName } from '@/common/icons';
 import type { CertificationStatus } from '@/enums/certification';
+import type { DefinitionReview } from '@/types/terms';
 import { ComposerColumnType, ComposerSectionKind } from '@/enums/datasources';
 
 /** Certification state attached to a certifiable field (name / description). */
@@ -28,6 +29,7 @@ export type ComposerTextCardSection = {
 	id: string;
 	title: string;
 	body: string;
+	definitionReview?: DefinitionReview;
 	editable?: boolean;
 	suggestable?: boolean;
 	/** When set, renders a certification badge (view) / dropdown (edit) on the card. */
@@ -88,6 +90,11 @@ export type ComposerDataTableColumn =
 				| ComposerColumnType.TAGS
 				| ComposerColumnType.CERTIFICATION
 				| ComposerColumnType.DATA_TYPE;
+	  })
+	| (ComposerDataTableColumnBase & {
+			type: ComposerColumnType.DEFINITION_REVIEW;
+			/** Each cell holds an attribute id, stable across table sorting. */
+			reviews: Record<string, DefinitionReview>;
 	  });
 
 export type ComposerDataTableSection = {

@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { tagsApi } from '@/api/tags';
 import { CertificationBadge } from '@/common/CertificationBadge';
+import { DefinitionReviewBadge } from '@/common/DefinitionReviewBadge';
 import { Icon, IconName } from '@/common/icons';
 import { OwnersSelect } from '@/common/OwnersSelect';
 import { TagPicker } from '@/common/TagPicker';
@@ -149,6 +150,7 @@ export const TermEditCard = ({
 				/>
 			</div>
 
+			<DefinitionReviewBadge review={term} />
 			<TermStats values={stats} />
 		</li>
 	);

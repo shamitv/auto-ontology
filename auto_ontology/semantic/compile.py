@@ -15,9 +15,11 @@ from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.attribute_descriptions import describe_column_attributes
 from auto_ontology.semantic.bridge_tables import build_bridge_tables_sql_attributes
 from auto_ontology.semantic.cancellation import is_cancelled
+from auto_ontology.semantic.definition_review import prepare_reviews, review_definitions
 from auto_ontology.semantic.domain import DomainSummary, load_domain_summary
 from auto_ontology.semantic.embed import build_semantic_embedder
 from auto_ontology.semantic.extension_tables import resolve_extension_tables
+from auto_ontology.semantic.models import ProcessTableResult
 from auto_ontology.semantic.semantic_fk import resolve_semantic_fks
 from auto_ontology.semantic.term_families import resolve_term_families
 from auto_ontology.semantic.unmatched_fks import attach_unmatched_fk_columns
@@ -97,12 +99,14 @@ def _run_semantic_compilation(
     # build on the tables that did compile. The error is re-raised once those
     # stages are done (or skipped by a cancellation). A failed table is retried
     # on the next pass only if it has no Term; see TableCompilationError.
+    drafts: list[tuple[dict, ProcessTableResult]] = []
     table_failure: TableCompilationError | None = None
     try:
         count = compile_semantic_layer(
             database_name,
             domain_summary=summary,
             embedder=embedder,
+            drafts=drafts,
         )
     except TableCompilationError as exc:
         table_failure = exc
@@ -163,6 +167,8 @@ def _run_semantic_compilation(
         )
         logger.info("Semantic FK edges created: %d", fk_count)
 
+        later_stage = "definition evidence"
+        reviews = prepare_reviews(database_name, drafts)
         later_stage = "unmatched FK attachment"
         logger.info("=" * 60)
         logger.info("Attaching unmatched FK columns…")
@@ -172,6 +178,7 @@ def _run_semantic_compilation(
             embedder,
             domain_summary=summary,
             excluded_table_ids=failed_table_ids,
+            reviews=reviews,
         )
         logger.info("Unmatched FK columns attached: %d", unmatched_count)
 
@@ -210,13 +217,16 @@ def _run_semantic_compilation(
             logger.info("=" * 60)
             logger.info("Describing ColumnAttributes…")
             logger.info("=" * 60)
-            described_count = describe_column_attributes(database_name)
+            described_count = describe_column_attributes(database_name, reviews=reviews)
             logger.info("ColumnAttributes described: %d", described_count)
         else:
             logger.info(
                 "Skipping ColumnAttribute descriptions — "
                 "description_generation_enabled is off"
             )
+        later_stage = "definition review"
+        if reviews:
+            review_definitions(reviews, embedder)
     except Exception as later_error:
         if table_failure is not None:
             logger.exception(

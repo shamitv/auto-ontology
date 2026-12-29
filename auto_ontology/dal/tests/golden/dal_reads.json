@@ -3174,6 +3174,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.description>",
           "ordinal_position": 3,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3184,6 +3185,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.film_id>",
           "ordinal_position": 1,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3194,6 +3196,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.fulltext>",
           "ordinal_position": 14,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3204,6 +3207,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.language_id>",
           "ordinal_position": 5,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3214,6 +3218,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.last_update>",
           "ordinal_position": 12,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3224,6 +3229,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.length>",
           "ordinal_position": 9,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3234,6 +3240,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.original_language_id>",
           "ordinal_position": 6,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3244,6 +3251,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.rating>",
           "ordinal_position": 11,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3254,6 +3262,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.release_year>",
           "ordinal_position": 4,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3264,6 +3273,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.rental_duration>",
           "ordinal_position": 7,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3274,6 +3284,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.rental_rate>",
           "ordinal_position": 8,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3284,6 +3295,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.replacement_cost>",
           "ordinal_position": 10,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3294,6 +3306,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.special_features>",
           "ordinal_position": 13,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         },
@@ -3304,6 +3317,7 @@
           "description_certified": false,
           "id": "<col:pagila.public.film.title>",
           "ordinal_position": 2,
+          "repair_reason": null,
           "sample_values": null,
           "tags": []
         }
@@ -7207,6 +7221,8 @@
         "name": "Film",
         "name_certified": true,
         "owner_id": null,
+        "repair_reason": null,
+        "review_reason": null,
         "schema_names": [
           "public"
         ],
@@ -7233,6 +7249,8 @@
         "name": "Customer",
         "name_certified": true,
         "owner_id": null,
+        "repair_reason": null,
+        "review_reason": null,
         "schema_names": [
           "public"
         ],
@@ -7251,6 +7269,8 @@
         "name": "Rental",
         "name_certified": false,
         "owner_id": null,
+        "repair_reason": null,
+        "review_reason": null,
         "schema_names": [
           "public"
         ],
@@ -7269,6 +7289,8 @@
         "name": "Track",
         "name_certified": false,
         "owner_id": null,
+        "repair_reason": null,
+        "review_reason": null,
         "schema_names": [
           "main"
         ],
@@ -7293,6 +7315,8 @@
         "name": "Payment",
         "name_certified": false,
         "owner_id": null,
+        "repair_reason": null,
+        "review_reason": null,
         "schema_names": [
           "public"
         ],
@@ -7313,6 +7337,8 @@
         "name": "Film",
         "name_certified": true,
         "owner_id": null,
+        "repair_reason": null,
+        "review_reason": null,
         "schema_names": [
           "public"
         ],
@@ -7342,6 +7368,8 @@
           "name": "Film",
           "name_certified": true,
           "owner_id": null,
+          "repair_reason": null,
+          "review_reason": null,
           "schema_names": [
             "public"
           ],
@@ -7368,6 +7396,8 @@
           "name": "Customer",
           "name_certified": true,
           "owner_id": null,
+          "repair_reason": null,
+          "review_reason": null,
           "schema_names": [
             "public"
           ],
@@ -7386,6 +7416,8 @@
           "name": "Rental",
           "name_certified": false,
           "owner_id": null,
+          "repair_reason": null,
+          "review_reason": null,
           "schema_names": [
             "public"
           ],
@@ -7404,6 +7436,8 @@
           "name": "Track",
           "name_certified": false,
           "owner_id": null,
+          "repair_reason": null,
+          "review_reason": null,
           "schema_names": [
             "main"
           ],
@@ -7428,6 +7462,8 @@
           "name": "Payment",
           "name_certified": false,
           "owner_id": null,
+          "repair_reason": null,
+          "review_reason": null,
           "schema_names": [
             "public"
           ],
@@ -7583,6 +7619,8 @@
           "name": "Film",
           "name_certified": true,
           "owner_id": null,
+          "repair_reason": null,
+          "review_reason": null,
           "schema_names": [
             "public"
           ],
@@ -7742,6 +7780,8 @@
             "table_name": "inventory"
           }
         ],
+        "repair_reason": null,
+        "review_reason": null,
         "review_status": "pending",
         "sample_values": null,
         "source_column": "film_id",
@@ -7776,6 +7816,8 @@
           "table_name": "film"
         },
         "referenced_columns": [],
+        "repair_reason": null,
+        "review_reason": null,
         "review_status": "pending",
         "sample_values": null,
         "source_column": "rating",
@@ -7810,6 +7852,8 @@
           "table_name": "film"
         },
         "referenced_columns": [],
+        "repair_reason": null,
+        "review_reason": null,
         "review_status": "pending",
         "sample_values": null,
         "source_column": "title",
@@ -8147,6 +8191,8 @@
       "name": "Film",
       "name_certified": true,
       "owner_id": null,
+      "repair_reason": null,
+      "review_reason": null,
       "synonyms": [
         "movie",
         "picture",

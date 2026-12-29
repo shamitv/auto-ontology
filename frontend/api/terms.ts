@@ -6,6 +6,7 @@ import { pageQuery, requests } from './requests';
 import type { CertificationStatus } from '@/enums/certification';
 import type {
 	ColumnAttribute,
+	DefinitionReview,
 	RelatedTermCount,
 	SqlAttribute,
 	Term,
@@ -27,7 +28,7 @@ type SingleResult = { data: TermDetail };
 type SingleResponse = ResponseWithError<SingleResult>;
 
 type TermUpdateResult = {
-	data: {
+	data: DefinitionReview & {
 		id: string;
 		name: string;
 		description: string | null;
@@ -40,7 +41,7 @@ type TermUpdateResult = {
 type TermUpdateResponse = ResponseWithError<TermUpdateResult>;
 
 type ColumnAttributeUpdateResult = {
-	data: {
+	data: DefinitionReview & {
 		id: string;
 		name: string;
 		description: string | null;

@@ -348,6 +348,9 @@ export function buildTreeFocusPageFormat(
 					id: 'description',
 					title: 'Description',
 					body: column.description ?? '',
+					definitionReview: column.repair_reason
+						? { repair_reason: column.repair_reason }
+						: undefined,
 					editable: true,
 					certification: {
 						certified: column.description_certified === true,

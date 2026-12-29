@@ -54,6 +54,7 @@ import type { SortDirection } from '@/types/sortMenu';
 import { CertificationStatus } from '@/enums/certification';
 import { TermSortKey, TermsViewMode } from '@/enums/termsListing';
 import { CERTIFICATION_LABEL } from '@/common/CertificationBadge';
+import { hasDefinitionReview } from '@/common/DefinitionReviewBadge';
 import { EMPTY_TERM_FILTERS, hasActiveFilters } from '@/lib/termsListing';
 import { tagQueries } from '@/lib/queries/tags';
 import type { TermDraft, TermFilters, TermsEditing } from '@/types/termsListing';
@@ -66,7 +67,26 @@ import type { TermFilterOptions } from '@/types/termsListing';
 import { SinglePageView, type SinglePageFormat } from '@/common/SinglePageView';
 import { SqlEditor } from '@/common/SqlBlock';
 import { Toast } from '@/common/Toast';
-import type { ColumnAttribute, SqlAttribute, Term, TermCount, TermDetail } from '@/types/terms';
+import type {
+	ColumnAttribute,
+	DefinitionReview,
+	SqlAttribute,
+	Term,
+	TermCount,
+	TermDetail,
+} from '@/types/terms';
+
+const reviewFields = ({
+	needs_review,
+	review_reason,
+	repair_reason,
+	source_repair_reason,
+}: DefinitionReview) => ({
+	needs_review,
+	review_reason,
+	repair_reason,
+	source_repair_reason,
+});
 
 const termFocusTrail = ({
 	focusId,
@@ -685,6 +705,7 @@ export const TermsView = () => {
 								...attr,
 								name: res.data.name,
 								description: res.data.description,
+								...reviewFields(res.data),
 								sample_values: res.data.sample_values ?? sampleValues,
 							}
 						: attr,
@@ -752,6 +773,7 @@ export const TermsView = () => {
 			patchTerm(focusId, {
 				name: res.data.name,
 				description: res.data.description,
+				...reviewFields(res.data),
 				owner_id: res.data.owner_id,
 			});
 		}
@@ -815,6 +837,7 @@ export const TermsView = () => {
 		patchTerm(focusId, {
 			name_certified: res.data.name_certified,
 			description_certified: res.data.description_certified,
+			...reviewFields(res.data),
 			certification: res.data.certification,
 		});
 		setSqlAttrsEpoch((prev) => prev + 1);
@@ -841,6 +864,7 @@ export const TermsView = () => {
 							...attr,
 							certified: res.data.certified,
 							review_status: res.data.review_status,
+							...reviewFields(res.data),
 						}
 					: attr,
 			),
@@ -895,6 +919,7 @@ export const TermsView = () => {
 								...attr,
 								certified: res.data.certified,
 								review_status: res.data.review_status,
+								...reviewFields(res.data),
 							}
 						: attr,
 				),
@@ -1058,6 +1083,9 @@ export const TermsView = () => {
 						id: 'description',
 						title: 'Description',
 						body: attr.description ?? '',
+						definitionReview: hasDefinitionReview(attr)
+							? reviewFields(attr)
+							: undefined,
 						editable: true,
 						certification: {
 							certified: attr.certified,
@@ -1283,6 +1311,9 @@ export const TermsView = () => {
 						id: 'description',
 						title: 'Description',
 						body: term.description ?? '',
+						definitionReview: hasDefinitionReview(term)
+							? reviewFields(term)
+							: undefined,
 						editable: true,
 						certification: {
 							certified: term.description_certified,
@@ -1346,6 +1377,22 @@ export const TermsView = () => {
 						columns: [
 							{ key: 'name', label: 'Name', width: 'w-1/4' },
 							{ key: 'description', label: 'Description', truncate: true },
+							...(termAttrs.some(hasDefinitionReview)
+								? [
+										{
+											key: 'review',
+											label: 'Review',
+											type: ComposerColumnType.DEFINITION_REVIEW as const,
+											reviews: Object.fromEntries(
+												termAttrs.map((attr) => [
+													attr.id,
+													reviewFields(attr),
+												]),
+											),
+											width: 'w-px',
+										},
+									]
+								: []),
 							{
 								key: 'certification',
 								label: 'Certified',
@@ -1358,6 +1405,7 @@ export const TermsView = () => {
 							id: attr.id,
 							name: attr.name,
 							description: attr.description ?? '',
+							review: attr.id,
 							certification: attributeStatus(attr),
 						})),
 					},
@@ -1538,6 +1586,7 @@ export const TermsView = () => {
 				patchTerm(termId, {
 					name: res.data.name,
 					description: res.data.description,
+					...reviewFields(res.data),
 					owner_id: res.data.owner_id,
 				});
 			}

@@ -8,6 +8,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from auto_ontology.semantic.qualifiers import (
+    subtype_qualifier,
+    mentions as _mentions,
+)
+
 from py_ontology.documentation import roles
 
 Row = dict[str, Any]
@@ -94,28 +99,6 @@ def _lookup_role(table: str, incoming: list[str], facts: Row) -> Row | None:
         text=f"An entry in the {table} lookup that {child} records can reference.",
         link=key,
     )
-
-
-def _mentions(name: str, text: str, *, at_start: bool = False) -> bool:
-    """Match a whole identifier in prose, including humanized compound names."""
-    words = re.findall(r"[^\W_]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name))
-    if not words:
-        return False
-    # Prose typically names one row even when a table name is plural.
-    noun = words.pop().lower()
-    variants = {noun, noun + "s", noun + "es"}
-    if noun.endswith("s") and not noun.endswith(("ss", "us", "is")):
-        variants.add(noun[:-1])
-    if noun.endswith(("ches", "shes", "xes", "sses", "zes")):
-        variants.add(noun[:-2])
-    if noun.endswith("ies"):
-        variants.add(noun[:-3] + "y")
-    elif noun.endswith("y"):
-        variants.add(noun[:-1] + "ies")
-    last = "(?:" + "|".join(map(re.escape, sorted(variants))) + ")"
-    phrase = r"[\W_]*".join([*map(re.escape, words), last])
-    prefix = r"^\s+(?:(?:a|an|the|another|this)\s+)?" if at_start else ""
-    return bool(re.search(rf"{prefix}\b{phrase}\b", text, re.I))
 
 
 _ASSERTS_PRESENT = re.compile(
@@ -293,16 +276,8 @@ def category_problem(slot: str, text: str, facts: Row, refs: set[str]) -> str:
         )
         for k, f in facts.items()
     ):
-        phrase = re.sub(r"^(?:a|an|one|the)\s+", "", text.strip(), flags=re.I)
-        # Neutral record-keeping words do not narrow the observed population.
-        phrase = re.sub(
-            r"^(?:single|individual|catalogu?ed|recorded)\s+", "", phrase, flags=re.I
-        )
-        table = facts["T"]["table"]
-        if not _mentions(table, " " + phrase, at_start=True):
-            qualifier = re.match(r"[\w-]+", phrase)
-            if qualifier and _mentions(table, phrase[qualifier.end() :], at_start=True):
-                return "Drop the qualifier before the record name. The linked groups do not establish that subtype"
+        if subtype_qualifier(facts["T"]["table"], text):
+            return "Drop the qualifier before the record name. The linked groups do not establish that subtype"
     return ""
 
 

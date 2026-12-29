@@ -756,3 +756,19 @@ def test_a_client_error_mentioning_502_is_not_retried(
             client, [HumanMessage(content="q")], _GuidedAnswer
         )
     assert len(payloads) == 1
+
+
+def test_structured_errors_do_not_log_source_data(caplog):
+    class Answer(BaseModel):
+        result: str
+
+    client = MagicMock()
+    client.with_structured_output.return_value.invoke.side_effect = RuntimeError(
+        "provider included untrusted-draft-text"
+    )
+    result = llm_invoke.invoke_with_structured_output(
+        client, [HumanMessage(content="safe")], Answer
+    )
+    assert result is None
+    assert "untrusted-draft-text" not in caplog.text
+    assert "Answer" in caplog.text and "RuntimeError" in caplog.text

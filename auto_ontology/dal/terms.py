@@ -41,6 +41,7 @@ from sqlalchemy import (
     update,
 )
 from auto_ontology.dal.dialect import insert
+from auto_ontology.dal.definition_review import preserved_repair
 
 from auto_ontology.catalog.constants import Edges, Labels
 from auto_ontology.dal.dialect import collect
@@ -517,6 +518,10 @@ def update_term(
             ),
             "owner_id": (literal(owner_id, String) if set_owner else s.term.c.owner_id),
         }
+        if description_certified:
+            values["repair_reason"] = None
+        elif description is not None:
+            values["repair_reason"] = preserved_repair(s.term, description)
         # Only an edit from the app. Compilation calls this without ``touch``
         # and must not look like someone saved the term.
         if touch:
@@ -527,6 +532,8 @@ def update_term(
             if description is not None or description_certified:
                 values["generation_status"] = "generated"
                 values["generation_note"] = None
+            if description_certified:
+                values["review_reason"] = None
         rows = store().query_write(
             update(s.term)
             .where(s.term.c.id == term_id)
@@ -535,6 +542,8 @@ def update_term(
                 s.term.c.id,
                 s.term.c.name,
                 s.term.c.description,
+                s.term.c.review_reason,
+                s.term.c.repair_reason,
                 s.term.c.name_certified,
                 s.term.c.description_certified,
                 s.term.c.owner_id,
@@ -644,19 +653,32 @@ def upsert_table_term(
             }
             if existing and represented_tables == {table_id}:
                 term_id = existing[0]["id"]
+                # Preserve a person's wording and its provenance together.
+                # An unrelated fallback must not label that text a placeholder.
+                protected = s.term.c.description_certified | s.term.c.modified.is_not(
+                    None
+                )
                 store().query_write(
                     update(s.term)
                     .where(s.term.c.id == term_id)
                     .values(
-                        # A certified description is a person's reviewed
-                        # meaning; recompiling the table must not replace it
-                        # (#259). Synonyms carry no certification flag.
                         description=case(
-                            (s.term.c.description_certified, s.term.c.description),
+                            (protected, s.term.c.description),
                             else_=literal(description, String),
                         ),
+                        repair_reason=case(
+                            (protected, s.term.c.repair_reason),
+                            else_=preserved_repair(s.term, description),
+                        ),
+                        generation_status=case(
+                            (protected, s.term.c.generation_status),
+                            else_=generation["generation_status"],
+                        ),
+                        generation_note=case(
+                            (protected, s.term.c.generation_note),
+                            else_=generation["generation_note"],
+                        ),
                         synonyms=synonyms or [],
-                        **generation,
                     )
                 )
                 return term_id, candidate_name
@@ -869,6 +891,8 @@ def fetch_all_terms(
         select(
             s.term.c.name,
             s.term.c.description,
+            s.term.c.review_reason,
+            s.term.c.repair_reason,
             s.term.c.synonyms,
             s.term.c.id,
             schema_names.label("schema_names"),
@@ -992,6 +1016,8 @@ def get_full_term_by_id(
     statement = select(
         s.term.c.name,
         s.term.c.description,
+        s.term.c.review_reason,
+        s.term.c.repair_reason,
         s.term.c.synonyms,
         s.term.c.id,
         s.term.c.name_certified,
@@ -1601,6 +1627,8 @@ def fetch_column_attributes_by_term_id(
             s.column_attribute.c.id,
             s.column_attribute.c.name,
             s.column_attribute.c.description,
+            s.column_attribute.c.review_reason,
+            s.column_attribute.c.repair_reason,
             s.column_attribute.c.term_name,
             s.column_attribute.c.source_column,
             s.column_attribute.c.datatype,

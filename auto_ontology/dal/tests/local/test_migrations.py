@@ -38,6 +38,56 @@ def test_upgrade_from_catalog(tmp_path: Path) -> None:
         ) == [{"version_num": local_migrations.head()}]
 
 
+def test_existing_definitions_start_without_a_review_reason(tmp_path: Path) -> None:
+    with session.local_store(tmp_path / "db") as engine:
+        local_migrations.upgrade(engine, "local_012_named_fks")
+        write = session.store().query_write
+        write(schema.term.insert().values(name="Order", description="kept"))
+        write(
+            schema.column_attribute.insert().values(
+                name="Key",
+                term_name="Order",
+                source_column="id",
+                table_id="orders",
+                description="kept",
+            )
+        )
+        local_migrations.upgrade(engine)
+        for table in (schema.term, schema.column_attribute):
+            assert session.store().query_read(
+                select(
+                    table.c.description, table.c.review_reason, table.c.repair_reason
+                )
+            ) == [{"description": "kept", "review_reason": None, "repair_reason": None}]
+
+
+def test_upgrade_preserves_open_reviews_and_independent_audit(tmp_path: Path) -> None:
+    with session.local_store(tmp_path / "db") as engine:
+        local_migrations.upgrade(engine, "local_013_review_reasons")
+        write = session.store().query_write
+        write(schema.term.insert().values(id="t", name="Order", review_reason="scope"))
+        local_migrations.upgrade(engine)
+        assert session.store().query_read(
+            select(schema.term.c.review_reason, schema.term.c.repair_reason)
+        ) == [{"review_reason": "scope", "repair_reason": None}]
+        events = schema.definition_review_event
+        write(
+            events.insert().values(
+                table_id="orders",
+                item_id="t",
+                kind="term",
+                stage="guard",
+                reason="insufficient",
+                claim="scope",
+                outcome="flagged",
+                recheck="unverified",
+            )
+        )
+        write(schema.term.delete())
+        (event,) = session.store().query_read(select(events))
+        assert event["item_id"] == "t" and event["id"] and event["recorded_at"].tzinfo
+
+
 def test_catalog_upgrade_preserves_uploaded_files(tmp_path: Path) -> None:
     with session.local_store(tmp_path / "db") as engine:
         local_migrations.upgrade(engine, "local_010_concepts")

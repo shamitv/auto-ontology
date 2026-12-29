@@ -52,3 +52,29 @@ def test_a_column_alone_is_refreshed_through_its_table() -> None:
     vdb.delete_by_id.assert_called_once_with("c2")
     (written,) = write.call_args.args[1:]
     assert [row["metadata"]["id"] for row in written] == ["c2"]
+
+
+def test_compiler_refresh_filters_stale_samples_before_embedding() -> None:
+    columns = _COLUMNS.copy()
+    columns["sample_values"] = [["private-canary"], ["permitted-sample"]]
+    with (
+        patch(f"{_MODULE}.fetch_parent_table_id_for_column", return_value="t1"),
+        patch(
+            f"{_MODULE}.fetch_tables_and_columns_by_node_ids",
+            return_value=(_TABLES, columns, "db"),
+        ),
+        patch(f"{_MODULE}.get_embed_params"),
+        patch(
+            f"{_MODULE}.embed_rows", side_effect=lambda rows, *_, **__: rows
+        ) as embed,
+        patch(f"{_MODULE}.get_data_vdb"),
+        patch(f"{_MODULE}.write_embedded_rows"),
+    ):
+        for allowed in (set(), {"c2"}):
+            catalog_reembed.refresh_catalog_embeddings(
+                ["t1", "c1", "c2"], sample_column_ids=allowed
+            )
+            payload = str(embed.call_args.args[0])
+            assert "private-canary" not in payload
+            assert ("permitted-sample" in payload) == bool(allowed)
+    assert columns.iloc[0]["sample_values"] == ["private-canary"]

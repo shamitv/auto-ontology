@@ -273,6 +273,8 @@ catalog_column = Table(
     ),
     Column("name", Text, nullable=False),
     Column("description", Text, nullable=True),
+    # A repair belongs only to the actual text written by the compiler.
+    Column("repair_reason", Text, nullable=True),
     # As on catalog_table: written only by the UI's certification checkbox.
     _certified("description_certified"),
     Column("data_type", Text, nullable=True),
@@ -1433,6 +1435,28 @@ sql_query__column = Table(
 # Semantic tier
 # ---------------------------------------------------------------------------
 
+# Audit decisions outlive the objects they describe. Identifiers deliberately
+# have no cascading foreign keys. Never record a source value or a model draft.
+definition_review_event = Table(
+    "definition_review_event",
+    METADATA,
+    _id(),
+    Column(
+        "recorded_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    ),
+    Column("table_id", Text, nullable=False),
+    Column("item_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("stage", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("claim", Text, nullable=False),
+    Column("outcome", Text, nullable=False),
+    Column("recheck", Text, nullable=False),
+)
+
 term = Table(
     "term",
     METADATA,
@@ -1454,6 +1478,10 @@ term = Table(
         server_default=text("'generated'"),
     ),
     Column("generation_note", Text, nullable=True),
+    # A usable definition whose scope needs review is distinct from a
+    # placeholder and from a description awaiting routine certification.
+    Column("review_reason", Text, nullable=True),
+    Column("repair_reason", Text, nullable=True),
     _owner_id(),
     *_edited(),
     _imported_id(),
@@ -1526,6 +1554,8 @@ column_attribute = Table(
     _id(),
     Column("name", Text, nullable=False),
     Column("description", Text, nullable=True),
+    Column("review_reason", Text, nullable=True),
+    Column("repair_reason", Text, nullable=True),
     Column("datatype", Text, nullable=True),
     Column("source", Text, nullable=False, server_default=text("'semantic'")),
     Column("source_column", Text, nullable=False),

@@ -8,10 +8,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
 from dotenv import dotenv_values
+
+from dev_tools import chinook_preflight
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +73,34 @@ def test_chinook_generates_all_required_compose_settings(tmp_path: Path) -> None
     )
     assert result.returncode == 1 and "model settings" in result.stderr
     generated = dotenv_values(tmp_path / ".env", interpolate=False)
+    assert generated["EMBED_DIMENSIONS"] == ""
     overlay = (ROOT / "docker-compose.chinook.yml").read_text()
     required = set(re.findall(r"\$\{(\w+):\?", COMPOSE + overlay))
     assert not {key for key in required if not generated.get(key)}
+
+
+@pytest.mark.parametrize(("setting", "width"), [("", 2048), ("1024", 1024)])
+def test_chinook_checks_both_embedding_types(
+    monkeypatch: pytest.MonkeyPatch, setting: str, width: int
+) -> None:
+    monkeypatch.setenv("EMBED_DIMENSIONS", setting)
+    embed = Mock(return_value=[[0.0] * width])
+    monkeypatch.setattr(chinook_preflight, "embed_texts", embed)
+
+    chinook_preflight.check_embeddings()
+
+    assert [call.args[2] for call in embed.call_args_list] == ["query", "passage"]
+
+
+@pytest.mark.parametrize("input_type", ["query", "passage"])
+def test_chinook_reports_mismatched_width(
+    monkeypatch: pytest.MonkeyPatch, input_type: str
+) -> None:
+    monkeypatch.setenv("EMBED_DIMENSIONS", "1024")
+    responses = [[[0.0] * 768]]
+    if input_type == "passage":
+        responses.insert(0, [[0.0] * 1024])
+    monkeypatch.setattr(chinook_preflight, "embed_texts", Mock(side_effect=responses))
+
+    with pytest.raises(SystemExit, match=rf"{input_type}.*768.*EMBED_DIMENSIONS.*1024"):
+        chinook_preflight.check_embeddings()

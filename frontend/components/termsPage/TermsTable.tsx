@@ -7,6 +7,7 @@
 import Link from 'next/link';
 
 import { CertificationBadge } from '@/common/CertificationBadge';
+import { DefinitionReviewBadge, hasDefinitionReview } from '@/common/DefinitionReviewBadge';
 import { OwnerLabel } from '@/common/OwnerLabel';
 import { TextInput } from '@/common/Input';
 import { OwnersSelect } from '@/common/OwnersSelect';
@@ -92,6 +93,16 @@ export const TermsTable = ({ terms, owners, counts, edit }: TermsTableProps) => 
 			width: 'w-px',
 			cell: (term) => <CertificationBadge status={term.certification} iconOnly decorative />,
 		},
+		...(terms.some(hasDefinitionReview)
+			? [
+					{
+						key: 'review',
+						header: 'Review',
+						width: 'w-px',
+						cell: (term: Term) => <DefinitionReviewBadge compact review={term} />,
+					},
+				]
+			: []),
 		{
 			key: 'columnAttributes',
 			header: 'Column Attributes',

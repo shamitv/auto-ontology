@@ -51,7 +51,7 @@ _DEFAULT_EMBED_DIMENSIONS = 2048
 _MAX_EMBED_DIMENSIONS = 4000
 
 
-def _embed_dimensions() -> int:
+def get_embed_dimensions() -> int:
     """The ``EMBED_DIMENSIONS`` env var as an int, or the default.
 
     Set it when ``EMBED_MODEL`` emits another size (bge-m3 emits 1024). A
@@ -562,7 +562,7 @@ class PostgresVDB:
         # nothing would dispose.
         self._store_engine: Optional[PGEngine] = None
         self.vector_size: Optional[int] = (
-            kwargs["vector_size"] if "vector_size" in kwargs else _embed_dimensions()
+            kwargs["vector_size"] if "vector_size" in kwargs else get_embed_dimensions()
         )
 
     # ------------------------------------------------------------------

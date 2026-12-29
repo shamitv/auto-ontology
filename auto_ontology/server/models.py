@@ -29,7 +29,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 __all__ = [
     "ApiModel",
@@ -367,6 +367,10 @@ class ColumnSummary(ApiModel):
     column_name: str | None = None
     data_type: str | None = None
     description: str | None = None
+    repair_reason: str | None = Field(
+        default=None,
+        description="Why the compiler revised and rechecked this column description.",
+    )
     description_certified: bool | None = None
     sample_values: list[str] | None = None
     tags: list[TagChip] = Field(default_factory=list)
@@ -640,7 +644,23 @@ class TermSummary(ApiModel):
     description: str | None = None
 
 
-class Term(TermSummary):
+class _DefinitionReview(ApiModel):
+    """Review of generated text, independent of certification and source drift."""
+
+    review_reason: str | None = None
+    repair_reason: str | None = Field(
+        default=None,
+        description="Why the compiler revised and rechecked this definition.",
+    )
+
+    @computed_field
+    @property
+    def needs_review(self) -> bool:
+        """Whether a person should review this generated description."""
+        return self.review_reason is not None
+
+
+class Term(TermSummary, _DefinitionReview):
     """A Term with its certification rollup and resolved zone chips."""
 
     synonyms: list[str] | None = None
@@ -708,7 +728,7 @@ class ColumnRef(ApiModel):
     db_id: str | None = None
 
 
-class ColumnAttribute(ApiModel):
+class ColumnAttribute(_DefinitionReview):
     """A ColumnAttribute of a Term.
 
     ``primary_column`` is the HAS_ATTRIBUTE owner and ``referenced_columns``
@@ -721,6 +741,10 @@ class ColumnAttribute(ApiModel):
     description: str | None = None
     term_name: str | None = None
     source_column: str | None = None
+    source_repair_reason: str | None = Field(
+        default=None,
+        description="Why the compiler revised the source column description.",
+    )
     datatype: str | None = None
     table_id: str | None = None
     sample_values: list[str] | None = None

@@ -39,6 +39,7 @@ from sqlalchemy import values as sa_values
 from auto_ontology.dal.session import is_local
 
 from auto_ontology.dal import schema as s
+from auto_ontology.dal.definition_review import preserved_repair
 from auto_ontology.dal.session import store, write_transaction
 from auto_ontology.dal.sql_fragments import (
     column_attribute_certified_expr,
@@ -646,7 +647,9 @@ def replace_column_descriptions(
                 s.catalog_column.c.name == name,
                 s.catalog_column.c.description == current,
             )
-            .values(description=new)
+            .values(
+                description=new, repair_reason=preserved_repair(s.catalog_column, new)
+            )
             .returning(s.catalog_column.c.name)
         )
         names.extend(row["name"] for row in rows)
@@ -722,6 +725,7 @@ def store_column_descriptions(table_id: str, descriptions: dict[str, str]) -> li
         )
         .values(
             description_certified=False,
+            repair_reason=None,
             description=case(
                 {
                     name: literal(text, s.catalog_column.c.description.type)
@@ -922,6 +926,15 @@ def apply_metadata_batch(
                     description=func.coalesce(
                         incoming.c.description, s.catalog_column.c.description
                     ),
+                    repair_reason=case(
+                        (
+                            incoming.c.description.is_(None),
+                            s.catalog_column.c.repair_reason,
+                        ),
+                        else_=None
+                        if certify
+                        else preserved_repair(s.catalog_column, incoming.c.description),
+                    ),
                     description_certified=_certified_by_metadata(
                         incoming.c.description,
                         s.catalog_column.c.description_certified,
@@ -963,7 +976,16 @@ def patch_catalog_node(
     """
     for label, table in _NODE_TABLES.items():
         columns = {c.name for c in table.columns}
-        values = {k: v for k, v in properties.items() if k in columns and k != "id"}
+        values = {
+            k: v
+            for k, v in properties.items()
+            if k in columns and k not in ("id", "repair_reason")
+        }
+        if table is s.catalog_column:
+            if values.get("description_certified"):
+                values["repair_reason"] = None
+            elif "description" in values:
+                values["repair_reason"] = preserved_repair(table, values["description"])
         if isinstance(values.get("sample_values"), list):
             values["sample_values"] = dump_sample_values(values["sample_values"])
         if "sample_values" in values:
@@ -1209,6 +1231,7 @@ def fetch_columns_for_table(
             s.catalog_column.c.name.label("column_name"),
             s.catalog_column.c.data_type,
             column_description_expr().label("description"),
+            s.catalog_column.c.repair_reason,
             s.catalog_column.c.description_certified,
             s.catalog_column.c.sample_values,
         )
