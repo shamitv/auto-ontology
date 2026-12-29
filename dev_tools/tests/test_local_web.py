@@ -247,13 +247,18 @@ def test_settings(client: TestClient) -> None:
         client.put(base + "sql-query-timeout", json={"seconds": -1}).status_code == 422
     )
     assert client.get(base + "feature-flags").json()["flags"]
-    assert (
-        client.put(
-            base + "feature-flags",
-            json={"key": "app_conversation_enabled", "enabled": True},
-        ).status_code
-        == 400
-    )
+    for key in ("app_conversation_enabled", "slack_conversation_enabled"):
+        response = client.put(
+            base + "feature-flags", json={"key": key, "enabled": True}
+        )
+        assert response.status_code == 400
+        assert "requires the server ingestion service" in response.text
+        assert (
+            client.put(
+                base + "feature-flags", json={"key": key, "enabled": False}
+            ).status_code
+            == 200
+        )
     assert (
         client.post("/api/custom-prompts", json={"content": "prefer dates"}).status_code
         == 201

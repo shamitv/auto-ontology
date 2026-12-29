@@ -4,7 +4,7 @@
 
 """Ingestion service.
 
-Serves a FastAPI app exposing ingest and delete-ingest endpoints, and runs two
+Serves a FastAPI app exposing ingest and delete-ingest endpoints and runs
 background schedulers via the app lifespan:
 
 * :class:`DataScheduler` — data ingestion, triggerable via ``POST /ingest``.
@@ -19,10 +19,13 @@ background schedulers via the app lifespan:
 * :class:`AppChatMemoryScheduler` — remembers the app's quiet chats and
   forgets deleted ones, when ``app_conversation_enabled`` is on. Runs every
   10 minutes and after every :class:`DataScheduler` pass.
+* :class:`SlackSyncScheduler` — reads the Slack channels chosen in Settings and
+  remembers them, when ``slack_conversation_enabled`` is on. Runs every 30
+  minutes, and on demand through ``POST /slack/sync``.
 
-Each runs once at startup, then every 24h measured from the previous run —
-independent of how long each run takes. Connections are reloaded from the
-catalog on every pass so newly added ones are picked up without restarting.
+Data ingestion and enabled semantic compilation run at startup and then
+every 24 hours by default. Each ingestion pass reloads connections from the
+catalog so newly added ones are picked up without restarting.
 The profiling dispatcher independently consumes explicit catalog jobs.
 
 Usage::
@@ -60,6 +63,9 @@ from auto_ontology.infra.gateway_auth import (  # noqa: E402
 )
 from auto_ontology.ingestion_service.router import router  # noqa: E402
 from auto_ontology.ingestion_service.semantic_scheduler import SemanticScheduler  # noqa: E402
+from auto_ontology.ingestion_service.slack_sync_scheduler import (  # noqa: E402
+    SlackSyncScheduler,
+)
 from auto_ontology.version import get_app_version  # noqa: E402
 from auto_ontology.vdb import dispose_engine  # noqa: E402
 
@@ -89,6 +95,11 @@ async def lifespan(app: FastAPI):
     app_chat_memory_scheduler = AppChatMemoryScheduler(
         on_remembered=conversation_graph_scheduler.trigger
     )
+    # Idle while its flag is off, as the one above is, and read on every pass.
+    slack_sync_scheduler = SlackSyncScheduler(
+        on_remembered=conversation_graph_scheduler.trigger
+    )
+    app.state.slack_sync_scheduler = slack_sync_scheduler
     data_scheduler = DataScheduler(on_finished=app_chat_memory_scheduler.trigger)
     # Waits for the ingest scheduler's first pass before compiling (see
     # semantic_scheduler.py) so the two starting at the same moment on boot
@@ -103,6 +114,7 @@ async def lifespan(app: FastAPI):
     conversation_graph_scheduler.start()
     app_chat_memory_scheduler.start()
     dispatcher.start()
+    slack_sync_scheduler.start()
     # Only start semantic compilation if it's enabled in settings. When a user
     # enables it later, the POST /semantic/compile trigger starts the scheduler
     # on demand, so no restart is needed.
@@ -121,6 +133,7 @@ async def lifespan(app: FastAPI):
         await data_scheduler.stop()
         await semantic_scheduler.stop()
         await app_chat_memory_scheduler.stop()
+        await slack_sync_scheduler.stop()
         await conversation_graph_scheduler.stop()
         await asyncio.to_thread(dispose_engine)
         logger.info("ingestion_service: shutting down")

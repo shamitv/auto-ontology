@@ -202,7 +202,10 @@ def discover(database_name: str, excluded: frozenset[str]) -> int:
             if child in active or not items:
                 continue
             selected = _choose(database_name, col, items, retriever)
-            if selected is None:
+            # The edge stores the attribute, but the source check measured
+            # one physical parent. Do not let a reassignment transfer proof.
+            owners = [i["column_id"] for i in items if i["attribute_id"] == selected]
+            if len(owners) != 1:
                 reviews.replace_candidates(database_name, child, items)
                 continue
             created += attributes.merge_semantic_fk(
@@ -214,6 +217,7 @@ def discover(database_name: str, excluded: frozenset[str]) -> int:
                     join_verified=True,
                     rationale="The column meaning agrees and every non-null value joins exactly once.",
                 ),
+                expected_owner=owners[0],
             )
         return created
     except Exception as exc:

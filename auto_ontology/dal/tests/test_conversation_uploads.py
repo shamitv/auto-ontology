@@ -42,6 +42,7 @@ from sqlalchemy import Table, func, select  # noqa: E402
 
 from auto_ontology.dal import conversation_uploads as dal  # noqa: E402
 from auto_ontology.dal import schema as s  # noqa: E402
+from auto_ontology.dal import slack as slack_dal  # noqa: E402
 from auto_ontology.dal.session import store, write_transaction  # noqa: E402
 
 
@@ -838,6 +839,31 @@ def test_a_database_in_a_zone_is_kept(scope: str) -> None:
     assert _count(s.zone_target, scope) == 1
 
 
+def test_a_database_a_slack_channel_is_filed_under_is_kept(scope: str) -> None:
+    upload = _ingested(scope)
+    connection = slack_dal.add_connection(
+        name=scope,
+        team_id=f"T-{scope}",
+        team_name="",
+        bot_user_id="",
+        workspace_url="",
+        created_by=None,
+    )
+    try:
+        channel = slack_dal.add_channel(
+            connection_id=connection["id"],
+            channel_id="C1",
+            channel_name="general",
+            is_private=False,
+            database_id=_database_id(scope),
+            created_by="user-1",
+        )
+        assert not _delete(upload["id"]).scope_removed
+        assert slack_dal.get_channel(channel["id"]) is not None
+    finally:
+        slack_dal.delete_connection(connection["id"])
+
+
 def test_an_upload_still_ingesting_is_not_deleted(scope: str) -> None:
     upload = _start(scope)
     _add_turn(scope, "c1")
@@ -1078,6 +1104,7 @@ def test_the_page_filters_uploaded_files_by_type_and_state(scope: str) -> None:
     )
     dal.fail_upload(_start(scope, "d", file_name=f"{scope}_d.json"), error="bad")
     _start(scope, "app:e", file_name=f"{scope} chat", origin="app")
+    _start(scope, "slack:T1:C1", file_name=f"{scope} channel", origin="slack")
 
     assert sorted(_page(scope)) == sorted(
         [f"{scope}_a.csv", f"{scope}_b.CSV", f".{scope}", f"{scope}_d.json"]

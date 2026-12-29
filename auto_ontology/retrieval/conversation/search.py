@@ -35,8 +35,10 @@ from typing import Any
 
 from auto_ontology.conversations.store import (
     DIRECT,
+    Memory,
     Owner,
     fetch_turns,
+    is_one_memory,
     owned_transcripts,
     transcript_id,
 )
@@ -52,14 +54,16 @@ __all__ = [
 ]
 
 
-def memory_filter(database_name: str | None) -> dict[str, Any]:
-    """The vector ``where`` for conversational rows of one memory, or of all.
+def memory_filter(database_name: Memory) -> dict[str, Any]:
+    """The vector ``where`` for conversational rows of some memories, or of all.
 
     ``label`` is kept either way: it guards against anything else that is
     ever written to these collections matching a conversational query.
     """
     if database_name is None:
         return {"label": "Conversation"}
+    if isinstance(database_name, tuple):
+        return {"database_name": {"$in": list(database_name)}, "label": "Conversation"}
     return {"database_name": database_name, "label": "Conversation"}
 
 
@@ -67,7 +71,7 @@ def nearest_in_memory(
     collection: str,
     vector: list[float],
     *,
-    database_name: str | None,
+    database_name: Memory,
     owned: set[tuple[str, str]] | None,
     top_k: int,
 ) -> list[dict[str, Any]]:
@@ -138,7 +142,7 @@ class TurnHit:
 def search_turns(
     query: str,
     *,
-    database_name: str | None,
+    database_name: Memory,
     owner: Owner = DIRECT,
     top_k: int = 10,
     widen: int = 0,
@@ -155,9 +159,10 @@ def search_turns(
     *vector* is the query's embedding when the caller already has it, so a
     search running several routes embeds the query once.
 
-    *database_name* of ``None`` searches every memory, and names each hit's
-    transcript as :func:`~auto_ontology.conversations.store.transcript_id`
-    writes it. Pass the authenticated user's id as *owner* to search uploads.
+    *database_name* of ``None`` searches every memory, and a tuple those
+    memories; either names each hit's transcript as
+    :func:`~auto_ontology.conversations.store.transcript_id` writes it.
+    Pass the authenticated user's id as *owner* to search accessible transcripts.
     Explicit ``None`` grants no access. Omitting *owner* searches only transcripts
     ingested by scripts without an upload row.
 
@@ -187,7 +192,7 @@ def search_turns(
     )
     matched = _closest_by_turn(
         owned_hits(hits, owned)[:top_k],
-        across_memories=database_name is None,
+        across_memories=not is_one_memory(database_name),
     )
     if not matched:
         return []

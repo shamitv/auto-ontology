@@ -46,6 +46,7 @@ def _seed() -> list[dict]:
         items.append(
             dict(
                 attribute_id=table,
+                column_id=table,
                 schema_name="main",
                 table_name=table,
                 column_name="key",
@@ -172,6 +173,32 @@ def test_recheck_entire_set_and_races(local) -> None:
     with write_transaction():
         profiling.invalidate_scope("shop")
     assert not reviews.list_reviews("shop")
+
+
+@pytest.mark.parametrize("change", ["owner", "declaration"])
+def test_approval_rejects_a_stale_probe(local, change: str) -> None:
+    items = _seed()
+    reviews.replace_candidates("shop", "orders", items)
+    version = _read()["version"]
+    # The source check finished before the catalog changed. Even the same
+    # attribute ID and row counts cannot authorize a different relationship.
+    if change == "owner":
+        links = s.column__has_attribute
+        store().query_write(
+            links.update()
+            .where(links.c.attribute_id == "people")
+            .values(column_id="places")
+        )
+    else:
+        store().query_write(
+            s.column__foreign_key.insert().values(
+                source_column_id="orders", target_column_id="places"
+            )
+        )
+    with pytest.raises(reviews.Conflict, match="no longer eligible"):
+        _decide(items, version)
+    assert not _edges()
+    assert not _read()["history"]
 
 
 def test_preserve_existing_links(local) -> None:

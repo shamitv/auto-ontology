@@ -341,6 +341,17 @@ def test_internal_search_across_local_memories(
         }
         direct = search_turns("who", database_name=None, vector=[1, 0])
         assert [h.conversation_id for h in direct] == ["other/chat"]
+        selected = ("memory", "other")
+        hits = search_turns(
+            "who", database_name=selected, owner=EVERYONE, vector=[1, 0]
+        )
+        assert {h.conversation_id for h in hits} == {"memory/chat", "other/chat"}
+        direct = search_turns("who", database_name=selected, vector=[1, 0])
+        assert [h.conversation_id for h in direct] == ["other/chat"]
+        reader = search_turns(
+            "who", database_name=selected, owner="reader", vector=[1, 0]
+        )
+        assert [h.conversation_id for h in reader] == ["memory/chat"]
 
 
 def test_live_graph(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

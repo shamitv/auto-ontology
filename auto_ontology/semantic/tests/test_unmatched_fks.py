@@ -73,6 +73,11 @@ def _unlinked(table: str, name: str) -> dict:
 @pytest.fixture
 def store() -> Iterator[dict[str, MagicMock]]:
     terms: dict[str, list[dict]] = {"employees": [{"id": "t1", "name": "Employee"}]}
+
+    def create_term(name: str, _description: str, table_id: str, **_: object) -> tuple:
+        terms.setdefault(table_id, []).append({"id": "t2", "name": name})
+        return "t2", name
+
     with (
         patch(f"{_MODULE}.fetch_table_by_id", side_effect=_TABLES.get),
         patch(f"{_MODULE}.fetch_table_context", side_effect=_CONTEXTS.__getitem__),
@@ -88,7 +93,7 @@ def store() -> Iterator[dict[str, MagicMock]]:
         ) as commit_merge,
         patch(
             "auto_ontology.semantic.visit_enter.upsert_table_term",
-            return_value=("t2", "Employee Assignment"),
+            side_effect=create_term,
         ) as upsert,
         patch(f"{_MODULE}.extract_term") as extract,
         patch(f"{_MODULE}.find_unlinked_fk_columns") as unlinked,
@@ -214,6 +219,20 @@ def test_table_without_a_term_gets_one(store) -> None:
     store["merge"].assert_not_called()
 
 
+def test_inconclusive_column_is_left_unlinked(store: dict[str, MagicMock]) -> None:
+    deferred = {**_unlinked("employees", "manager_id"), "id": "deferred"}
+    other = {**_unlinked("employees", "department_id"), "id": "ready"}
+    store["unlinked"].return_value = [deferred, other]
+    with patch(f"{_MODULE}._attach_table", return_value=1) as attach:
+        assert (
+            unmatched_fks.attach_unmatched_fk_columns(
+                "hr", deferred_column_ids=frozenset({"deferred"})
+            )
+            == 1
+        )
+    assert attach.call_args.args[1] == {"department_id"}
+
+
 def test_nothing_unlinked_writes_nothing(store) -> None:
     store["unlinked"].return_value = []
 
@@ -255,7 +274,53 @@ def test_descriptions_follow_the_description_generation_flag(
     assert store["describe"].called is enabled
 
 
-def test_late_column_and_term_use_the_same_review_snapshot(store):
+def test_a_table_whose_columns_all_wait_still_gets_a_term(
+    store: dict[str, MagicMock],
+) -> None:
+    store["unlinked"].return_value = [
+        _unlinked("employee_project", "employee_id"),
+        _unlinked("employee_project", "project_id"),
+        _unlinked("employees", "manager_id"),  # has its Term already
+    ]
+    store["extract"].return_value = TableTermsResult(
+        terms=[
+            TermProposal(
+                name="Employee Assignment",
+                description="Who works on what",
+                attributes=[
+                    TermAttributeAssignment(
+                        source_column="employee_id", display_name="Employee"
+                    )
+                ],
+            )
+        ]
+    )
+    waiting = frozenset(row["id"] for row in store["unlinked"].return_value)
+
+    assert (
+        unmatched_fks.attach_unmatched_fk_columns("hr", deferred_column_ids=waiting)
+        == 0
+    )
+
+    store["extract"].assert_called_once()
+    assert store["upsert"].call_args.args[2] == "employee_project"
+    store["commit_merge"].assert_not_called()
+    store["merge"].assert_not_called()
+
+    # The next compile linked one column and refuted the other: that one joins
+    # the Term made above, and no second Term appears.
+    store["unlinked"].return_value = [_unlinked("employee_project", "project_id")]
+    assert unmatched_fks.attach_unmatched_fk_columns("hr") == 1
+    store["upsert"].assert_called_once()
+    (attached,) = store["merge"].call_args_list
+    assert attached.kwargs["term_name"] == "Employee Assignment"
+    assert attached.kwargs["source_column"] == "project_id"
+
+
+@pytest.mark.parametrize("deferred", [False, True])
+def test_late_column_and_term_use_the_same_review_snapshot(
+    store: dict[str, MagicMock], deferred: bool
+) -> None:
     from auto_ontology.semantic.definition_facts import DefinitionFacts
     from auto_ontology.semantic.definition_review import TableReview
     from auto_ontology.semantic.scope_evidence import ScopeEvidence
@@ -299,9 +364,15 @@ def test_late_column_and_term_use_the_same_review_snapshot(store):
         patch(f"{_MODULE}.pii_column_names", return_value=set()),
         patch(f"{_MODULE}.read_profile_summary", return_value=None),
     ):
-        assert unmatched_fks.attach_unmatched_fk_columns("hr", reviews=reviews) == 1
+        waiting = frozenset({f"{tid}.employee_id"}) if deferred else frozenset()
+        assert unmatched_fks.attach_unmatched_fk_columns(
+            "hr", reviews=reviews, deferred_column_ids=waiting
+        ) == (0 if deferred else 1)
     assert store["extract"].call_args.args[1]["definition_facts"] is facts
-    assert [(d.kind, d.item_id, d.text) for d in reviews[tid].drafts] == [
-        ("column", "c", "Identifier of the employee."),
-        ("term", "t2", "An assignment."),
-    ]
+    expected = [("term", "t2", "An assignment.")]
+    if deferred:
+        store["describe"].assert_not_called()
+        store["commit_merge"].assert_not_called()
+    else:
+        expected.insert(0, ("column", "c", "Identifier of the employee."))
+    assert [(d.kind, d.item_id, d.text) for d in reviews[tid].drafts] == expected

@@ -214,7 +214,9 @@ def _approve(child_id: str, item: Row, version: str) -> None:
         join_verified=True,
         rationale=_marker(version),
     )
-    if not attributes.merge_semantic_fk(child_id, item["attribute_id"], evidence):
+    if not item.get("column_id") or not attributes.merge_semantic_fk(
+        child_id, item["attribute_id"], evidence, expected_owner=item["column_id"]
+    ):
         raise Conflict("The relationship is no longer eligible.")
 
 
@@ -240,7 +242,14 @@ def decide(
             items = row["candidates"]
             selected = next(i for i in items if i["attribute_id"] == attribute_id)
             if action == "approve":
-                _approve(child_id, selected, version)
+                # The live probe carries the checked parent column ID. It is
+                # never taken from the stored queue or the browser.
+                checked = [i for i in current if i["attribute_id"] == attribute_id]
+                if len(checked) != 1:
+                    raise Conflict(
+                        "The parent column is ambiguous. Refresh the review queue."
+                    )
+                _approve(child_id, checked[0], version)
                 for item in items:
                     if item["status"] == "pending":
                         item["status"] = "superseded"

@@ -109,6 +109,11 @@ try {
 		await page.goto(path);
 		await page.waitForLoadState('networkidle');
 		assert.ok(await page.getByLabel('User menu').isVisible(), path);
+		if (path === '/settings/management') {
+			await page.getByLabel('Conversation Memory', { exact: true }).waitFor();
+			assert.equal(await page.getByText('Learn from Slack Channels').count(), 0);
+			assert.equal(await page.getByText('Learn from App Chats').count(), 0);
+		}
 	}
 	await page.goto('/settings/models');
 	const reasoning = page.getByRole('form', { name: 'Reasoning', exact: true });

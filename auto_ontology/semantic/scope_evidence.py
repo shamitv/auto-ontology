@@ -18,6 +18,7 @@ from sqlalchemy import case, func, or_, select
 
 from auto_ontology.catalog.constants import TableTypes
 from auto_ontology.connectors.base import SQLDatabase
+from auto_ontology.connectors.db_errors import is_infrastructure_error
 from auto_ontology.dal import schema as s
 from auto_ontology.dal.attributes import semantic_fk_is_data_backed
 from auto_ontology.dal.session import store
@@ -341,7 +342,7 @@ def _probe(
     connector: SQLDatabase, field: Row, key: Row | None, label: Row
 ) -> CategoryGroup | None:
     """Group capped inputs. Unmatched, NULL or truncated coverage is partial."""
-    from auto_ontology.semantic.visit_enter import execute_capped
+    from auto_ontology.semantic.visit_enter import _sampling_breaker
 
     dialect = connector.dialect
 
@@ -379,8 +380,8 @@ def _probe(
         _MAX_LABELS + 1,
         dialect,
     )
-    rows = execute_capped(connector, sql)
-    if len(rows) > _MAX_LABELS:
+    rows = _sampling_breaker.category_probe(connector, source, field["name"], sql)
+    if rows is None or len(rows) > _MAX_LABELS:
         return None
     counts: Counter[str] = Counter()
     complete = True
@@ -431,13 +432,9 @@ def collect_scope_evidence(
     ):
         return ScopeEvidence()
     try:
-        if (
-            _sampling_breaker.is_open(connector)
-            or _sampling_breaker.distinct_is_open(connector)
-            or (
-                connector.result_row_cap is not None
-                and connector.result_row_cap <= _MAX_LABELS
-            )
+        if _sampling_breaker.is_open(connector) or (
+            connector.result_row_cap is not None
+            and connector.result_row_cap <= _MAX_LABELS
         ):
             return ScopeEvidence()
         table_id = table["id"]
@@ -479,10 +476,9 @@ def collect_scope_evidence(
                 group = _probe(connector, field, key, label)
             except Exception as exc:
                 logger.debug("Category evidence unavailable (%s)", type(exc).__name__)
-                if _sampling_breaker.record_failure(connector, exc, distinct=True):
+                if isinstance(exc, TimeoutError) or is_infrastructure_error(exc):
                     break
                 continue
-            _sampling_breaker.record_distinct_success(connector)
             if group:
                 groups.append(group)
         if (groups or relationships or nullable or required) and _catalog(

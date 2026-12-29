@@ -168,6 +168,37 @@ def test_disabled_and_unavailable_evidence_never_read_values(
     assert not _read(source).prompt
 
 
+def test_category_reads_observe_the_probe_budget_without_caching_values(
+    source: SQLiteDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from auto_ontology.semantic import visit_enter
+
+    breaker = visit_enter._SamplingCircuitBreaker()
+    monkeypatch.setattr(visit_enter, "_sampling_breaker", breaker)
+    monkeypatch.setattr(visit_enter, "_MAX_PROBE_TIMEOUTS", 1)
+    monkeypatch.setattr(visit_enter, "_MAX_PROBE_SECONDS", 0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(source, "execute", lambda *a, **kw: pytest.fail("unexpected SQL"))
+        assert not _read(source).groups
+
+    monkeypatch.setattr(visit_enter, "_MAX_PROBE_SECONDS", 100)
+    assert _read(source).groups
+    assert not breaker._probes
+    calls = 0
+
+    def timeout(*args: Any, **kwargs: Any) -> None:
+        nonlocal calls
+        calls += 1
+        raise TimeoutError("cancelled")
+
+    monkeypatch.setattr(source, "execute", timeout)
+    assert not _read(source).groups
+    assert not _read(source).groups
+    assert calls == 1
+    assert not breaker.is_open(source)
+
+
 def test_metadata_preserves_schema_and_permitted_declared_links_without_probes(
     source: SQLiteDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
