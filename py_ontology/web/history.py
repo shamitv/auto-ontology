@@ -33,6 +33,7 @@ MESSAGE_FIELDS = (
     messages.c.content,
     messages.c.sql_code,
     messages.c.sql_response,
+    messages.c.target_db,
     messages.c.created_at,
 )
 

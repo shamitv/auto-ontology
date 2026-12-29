@@ -543,6 +543,179 @@ def test_fallback_term_provenance_survives_the_round_trip(world) -> None:
         _cleanup(f"{world.prefix}-copy")
 
 
+def test_definition_review_survives_yaml_and_a_fresh_import(world: World) -> None:
+    import yaml
+
+    from auto_ontology.server.model_interchange.service import _dump_yaml
+
+    target = f"{world.prefix}-copy"
+    document = _reid(_document(world), target)
+    document.data_layer.databases[0].schemas[0].database_name = target
+    term = document.semantic_layer.terms[0]
+    term.review_reason = "The scope of the records is uncertain."
+    attr = term.columns_attributes[0]
+    attr.review_reason = "The unit is unknown."
+    payload = yaml.safe_load(_dump_yaml(document))
+    exported = payload["semantic_layer"]["terms"][0]
+    assert exported["needs_review"] is True
+    assert exported["columns_attributes"][0]["needs_review"] is True
+
+    # Editing the derived display flag in YAML cannot dismiss a review.
+    exported["needs_review"] = False
+    try:
+        mi.apply_import_model(
+            AutoOntologyModelDocument.model_validate(payload), replace=False
+        )
+        for table, entity in ((s.term, term), (s.column_attribute, attr)):
+            assert store().query_read(
+                select(table.c.review_reason).where(table.c.imported_id == entity.id)
+            ) == [{"review_reason": entity.review_reason}]
+    finally:
+        _cleanup(target)
+
+
+def test_verified_repairs_are_exported_but_cannot_be_forged(world: World) -> None:
+    import yaml
+
+    from auto_ontology.server.model_interchange.service import _dump_yaml
+
+    items = (
+        (s.term, world.term),
+        (s.column_attribute, world.attribute),
+        (s.catalog_column, world.order_id),
+    )
+    for table, item_id in items:
+        store().query_write(
+            table.update()
+            .where(table.c.id == item_id)
+            .values(repair_reason="removed unsupported unit")
+        )
+    document = _document(world)
+    payload = yaml.safe_load(_dump_yaml(document))
+    term = payload["semantic_layer"]["terms"][0]
+    attr = term["columns_attributes"][0]
+    columns = [
+        c
+        for t in payload["data_layer"]["databases"][0]["schemas"][0]["tables"]
+        for c in t["columns"]
+    ]
+    column = next(c for c in columns if c["id"] == world.order_id)
+    assert not term["needs_review"] and not attr["needs_review"]
+    for entity in (term, attr, column):
+        assert entity["repair_reason"] == "removed unsupported unit"
+        entity["repair_reason"] = "forged"
+    imported = AutoOntologyModelDocument.model_validate(payload)
+    mi.apply_import_model(imported, replace=True)
+    for table, item_id in items:
+        assert store().query_read(
+            select(table.c.repair_reason).where(table.c.id == item_id)
+        ) == [{"repair_reason": "removed unsupported unit"}]
+
+    # A different wording or an unresolved review invalidates a repair.
+    imported.semantic_layer.terms[0].description = "Changed"
+    imported.semantic_layer.terms[0].columns_attributes[0].review_reason = "Uncertain"
+    mi.apply_import_model(imported, replace=True)
+    stored = _document(world).semantic_layer.terms[0]
+    assert stored.repair_reason is None
+    assert stored.columns_attributes[0].repair_reason is None
+    assert stored.columns_attributes[0].needs_review
+
+    target = f"{world.prefix}-copy"
+    copied = _reid(imported, target)
+    copied.data_layer.databases[0].schemas[0].database_name = target
+    try:
+        mi.apply_import_model(copied, replace=False)
+        entry = copied.semantic_layer.terms[0]
+        for table, entity in (
+            (s.term, entry),
+            (s.column_attribute, entry.columns_attributes[0]),
+        ):
+            assert store().query_read(
+                select(table.c.repair_reason).where(table.c.imported_id == entity.id)
+            ) == [{"repair_reason": None}]
+    finally:
+        _cleanup(target)
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["merge", "replace"])
+def test_adding_source_bindings_retires_repairs(world: World, replace: bool) -> None:
+    for table, item_id in ((s.term, world.term), (s.column_attribute, world.attribute)):
+        store().query_write(
+            table.update().where(table.c.id == item_id).values(repair_reason="scope")
+        )
+    document = _document(world)
+    term = document.semantic_layer.terms[0]
+    term.represents.append(world.customers)
+    term.columns_attributes.append(
+        term.columns_attributes[0].model_copy(update={"column_id": world.customer_ref})
+    )
+    mi.apply_import_model(document, replace=replace)
+    stored = _document(world).semantic_layer.terms[0]
+    assert stored.repair_reason is None
+    assert all(attr.repair_reason is None for attr in stored.columns_attributes)
+
+
+def test_only_description_and_attribute_certification_resolve_review(
+    world: World,
+) -> None:
+    from auto_ontology.dal import attributes, terms
+
+    document = _document(world)
+    legacy = document.model_dump()
+    old_term = legacy["semantic_layer"]["terms"][0]
+    for entity in (old_term, old_term["columns_attributes"][0]):
+        assert entity.pop("repair_reason") is None
+        assert entity.pop("review_reason") is None
+        assert entity.pop("needs_review") is False
+
+    term = document.semantic_layer.terms[0]
+    term.review_reason = "Scope unknown."
+    attr = term.columns_attributes[0]
+    attr.review_reason = "Format unknown."
+    mi.apply_import_model(document, replace=True)
+    mi.apply_import_model(
+        AutoOntologyModelDocument.model_validate(legacy), replace=True
+    )
+    edited = terms.update_term(
+        world.term, description="An edited order.", name_certified=True, touch=True
+    )
+    assert edited["review_reason"] == term.review_reason
+    edited_attr = attributes.update_column_attribute(
+        world.attribute, world.term, description="An edited identifier.", touch=True
+    )
+    assert edited_attr["review_reason"] == attr.review_reason
+    # A subsequent compile must keep human edits even before certification.
+    terms.upsert_table_term(
+        term.name, "generated", world.orders, fallback_reason="timeout"
+    )
+    attributes.merge_column_attribute(
+        term_name=term.name,
+        table_id=world.orders,
+        source_column="id",
+        attr_name=attr.name,
+        datatype="integer",
+        description="generated",
+    )
+    stored = _document(world).semantic_layer.terms[0]
+    assert stored.description == edited["description"]
+    assert stored.generation_status == "generated"
+    assert stored.generation_note is None
+    assert stored.review_reason == term.review_reason
+    assert stored.columns_attributes[0].description == edited_attr["description"]
+    assert stored.columns_attributes[0].review_reason == attr.review_reason
+
+    terms.update_term(world.term, description_certified=True, touch=True)
+    assert not _document(world).semantic_layer.terms[0].needs_review
+    assert _document(world).semantic_layer.terms[0].columns_attributes[0].needs_review
+    attributes.update_column_attribute(
+        world.attribute, world.term, certified=True, touch=True
+    )
+    mi.apply_import_model(document, replace=True)
+    certified = _document(world).semantic_layer.terms[0]
+    assert not certified.needs_review
+    assert not certified.columns_attributes[0].needs_review
+
+
 def test_the_round_trip_is_idempotent(world) -> None:
     """Idempotence.
 

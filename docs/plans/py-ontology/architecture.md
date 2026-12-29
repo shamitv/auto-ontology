@@ -40,8 +40,10 @@ a source, review the ingestion scope and save it. A first run needs no model key
 source database, database server, container runtime, Node.js or checkout.
 Ctrl+C stops the instance and preserves its state.
 
-For repeatable runs, accept `py-ontology start --config ontology.toml` with
+For repeatable runs, use `py-ontology start --config ontology.toml` with
 optional `--data-dir`, `--host`, `--port` and `--log-level` overrides.
+The [model flags](local-api.md#command-line-flags) override reasoning and
+embedding settings. The embedding flags also apply to `py-ontology reindex`.
 Use a loopback host. The package targets a single local machine. It does
 not expose an unauthenticated setup page on the network.
 
@@ -94,10 +96,11 @@ if __name__ == "__main__":
 
 ### Configuration
 
-Use the same typed settings for the CLI and Python. Resolve explicit arguments
-first, then environment, TOML, saved UI values and defaults. Treat each model
-endpoint and its credentials as a unit. Never attach a saved key to a changed
-URL. Show which settings are managed outside the UI and mask all secrets.
+The CLI and Python resolve explicit arguments first, then environment,
+TOML, saved UI values and defaults. Each model endpoint and its credentials
+form a unit. A model-only CLI override reuses the active environment or
+TOML endpoint and key. Changing the URL requires a model ID and drops the
+previous key. The UI marks startup settings as managed and masks secrets.
 An externally supplied source list replaces the saved list for that run.
 Use one effective list for connection tests, ingestion, query execution and
 background workers.

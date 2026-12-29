@@ -11,16 +11,18 @@
  * re-reads them.
  */
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import { rulesApi } from '@/api/rules';
+import { useSession } from '@/auth/auth-client';
+import { userCan } from '@/auth/permissions';
 import { useRulesChanged } from '@/hooks/useRulesChanged';
 
 let cache: Set<string> | null = null;
 let inflight: Promise<Set<string>> | null = null;
 // A refresh asked for while a read is under way: that read may predate the change.
 let stale = false;
-const subscribers = new Set<(ids: Set<string>) => void>();
+const subscribers = new Set<() => void>();
 
 const load = (): Promise<Set<string>> => {
 	if (inflight != null) {
@@ -36,7 +38,7 @@ const load = (): Promise<Set<string>> => {
 	})()
 		.then((ids) => {
 			cache = ids;
-			subscribers.forEach((notify) => notify(ids));
+			subscribers.forEach((notify) => notify());
 			return ids;
 		})
 		.catch(() => cache ?? new Set<string>())
@@ -51,22 +53,28 @@ const load = (): Promise<Set<string>> => {
 };
 
 const EMPTY: ReadonlySet<string> = new Set();
+const empty = () => EMPTY;
+const snapshot = () => cache ?? EMPTY;
+const skip = () => () => {};
+const subscribe = (notify: () => void) => {
+	subscribers.add(notify);
+	if (cache == null && !inflight) void load();
+	return () => {
+		subscribers.delete(notify);
+	};
+};
 
 /** Ids of every tag a rule applies; empty until the rules have loaded. */
 export const useRuledTagIds = (): ReadonlySet<string> => {
-	const [ids, setIds] = useState<ReadonlySet<string>>(cache ?? EMPTY);
-
-	useEffect(() => {
-		subscribers.add(setIds);
-		if (cache == null) void load();
-		return () => {
-			subscribers.delete(setIds);
-		};
-	}, []);
+	// Reading the tag vocabulary alone doesn't grant access to the saved rule searches.
+	const { data } = useSession();
+	const allowed =
+		data?.user &&
+		userCan({ id: data.user.id, role: data.user.role ?? null }, { tag: ['manage'] });
 
 	useRulesChanged(() => {
-		void load();
+		if (allowed) void load();
 	});
 
-	return ids;
+	return useSyncExternalStore(allowed ? subscribe : skip, allowed ? snapshot : empty, empty);
 };

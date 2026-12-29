@@ -50,6 +50,8 @@ export enum ComposerColumnType {
 	TEXT = 'text',
 	TAGS = 'tags',
 	CERTIFICATION = 'certification',
+	/** Review or automatic repair of a generated definition. */
+	DEFINITION_REVIEW = 'definition_review',
 	/** The cell is a SQL data type, drawn as its design system icon. */
 	DATA_TYPE = 'data_type',
 }

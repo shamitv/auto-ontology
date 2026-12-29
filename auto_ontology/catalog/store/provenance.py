@@ -47,6 +47,8 @@ class SourceProperties(BaseModel):
         extra="forbid", str_strip_whitespace=True, str_min_length=1
     )
     description: str | None = None
+    # Declared storage notation, distinct from a format inferred by sampling.
+    format: str | None = None
     grain: str | None = None
     unit: str | None = None
     currency: str | None = None

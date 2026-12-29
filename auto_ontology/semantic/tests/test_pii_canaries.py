@@ -30,6 +30,7 @@ from auto_ontology.ingestion_service.profile_summary import (
     ProfileSummary,
 )
 from auto_ontology.semantic.deterministic import fill_missing_column_descriptions
+from auto_ontology.semantic.definition_facts import DefinitionFacts
 from auto_ontology.semantic.models import (
     ColumnDescriptionResult,
     FkAndPkResult,
@@ -269,6 +270,17 @@ def test_real_compiler_prompts_with_and_without_profile_evidence(
         stack.enter_context(
             patch(f"{_MODULE}.read_profile_summary", return_value=summary)
         )
+        # This fixture has a warehouse but no catalog. Supply only the two
+        # fields whose schema and semantic tags also allow profiling.
+        stack.enter_context(
+            patch(
+                f"{_MODULE}.load_definition_facts",
+                return_value=DefinitionFacts(
+                    table={"name": "users"},
+                    fields={"id": {"type": "integer"}, "status": {"type": "text"}},
+                ),
+            )
+        )
         stack.enter_context(
             patch(
                 "auto_ontology.semantic.deterministic.read_profile_summary",
@@ -317,7 +329,8 @@ def test_real_compiler_prompts_with_and_without_profile_evidence(
     # columns, but must not repeat status or its profile evidence.
     assert descriptions.call_count == 2
     retry = descriptions.call_args_list[1].args[1][1].content
-    assert "phone (text)" in retry and "status" not in retry
+    # Sibling names can still occur in the separate source schema block.
+    assert "phone (text)" in retry and "status" not in retry.split("Source facts")[0]
     assert "stored-category" not in retry
     if use_summary:
         assert "samples:" not in retry

@@ -281,6 +281,12 @@ def test_chat_isolation(client: TestClient) -> None:
     cid = created["id"]
     path = "/api/conversations/" + cid
     message = {"content": "hello", "role": "user"}
+    assert (
+        client.post(
+            path + "/messages", json={**message, "target_db": "forged"}
+        ).status_code
+        == 422
+    )
     assert client.post(path + "/messages", json=message).status_code == 201
     assert client.get(path).json()["messages"][0]["content"] == "hello"
     assert "[DONE]" in client.get("/api/chat/watch?conversation_id=" + cid).text
@@ -314,7 +320,7 @@ def test_chat_events(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
     worker.events.return_value = iter(
         [
             {"type": "sql", "sql": "SELECT 1"},
-            {"type": "result", "answer": {"response": "one"}},
+            {"type": "result", "answer": {"response": "one"}, "target_db": "music"},
         ]
     )
     cid = str(uuid4())
@@ -332,6 +338,7 @@ def test_chat_events(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
     )
     history = client.get("/api/conversations/" + cid).json()["messages"]
     assert [m["content"] for m in history] == ["count", "one"]
+    assert [m["target_db"] for m in history] == [None, "music"]
     event = client.get("/api/analytics").json()["data"][0]
     assert event["source"] == "app" and event["user"]["email"] == OWNER
     assert worker.submit.call_args.kwargs["subject_token"] is None

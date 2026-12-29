@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 
 class ModelFormat(str, Enum):
@@ -70,7 +70,13 @@ class ModelImportConflictResponse(BaseModel):
     detail: ModelImportConflictDetail
 
 
-class ModelColumn(BaseModel):
+class _RepairableDefinition(BaseModel):
+    """Export a compiler repair as information only. Imports cannot assert one."""
+
+    repair_reason: str | None = None
+
+
+class ModelColumn(_RepairableDefinition):
     id: str
     name: str = ""
     description: str = ""
@@ -124,14 +130,25 @@ class ModelDataLayer(BaseModel):
     joins: list[ModelJoin] = Field(default_factory=list)
 
 
-class ModelColumnAttribute(BaseModel):
+class _ReviewableDefinition(_RepairableDefinition):
+    """The reason is authoritative, even when importing an edited export."""
+
+    review_reason: str | None = Field(default=None, min_length=1, pattern=r"\S")
+
+    @computed_field
+    @property
+    def needs_review(self) -> bool:
+        return self.review_reason is not None
+
+
+class ModelColumnAttribute(_ReviewableDefinition):
     id: str
     name: str = ""
     description: str = ""
     column_id: str = ""
 
 
-class ModelTerm(BaseModel):
+class ModelTerm(_ReviewableDefinition):
     id: str
     name: str = ""
     description: str = ""

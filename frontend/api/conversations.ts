@@ -19,6 +19,7 @@ export type ConversationDetail = ConversationSummary & {
 		role: 'user' | 'assistant';
 		content: string;
 		sql_code: string | null;
+		target_db?: string | null;
 		sql_response: string | null;
 		created_at: string;
 	}>;
@@ -90,6 +91,7 @@ export function toMessage(msg: ConversationDetail['messages'][number]): ChatMess
 		role: msg.role,
 		content: msg.content,
 		sql: msg.sql_code ?? undefined,
+		targetDb: msg.target_db ?? undefined,
 		sqlResponse: msg.sql_response ?? undefined,
 		timestamp: new Date(msg.created_at).getTime(),
 	};

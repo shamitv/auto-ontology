@@ -177,6 +177,7 @@ def compile_semantic_layer(
     *,
     domain_summary: DomainSummary | None = None,
     embedder: SemanticEmbedder | None = None,
+    drafts: list[tuple[dict, ProcessTableResult]] | None = None,
 ) -> int:
     """Run full taxonomy compilation over every table in the store.
 
@@ -325,6 +326,10 @@ def compile_semantic_layer(
                 failed_tables[failed_table["id"]] = _qualified_name(failed_table)
             elif result is not None:
                 count += 1
+                if drafts is not None and (
+                    result.generated_terms or result.generated_columns
+                ):
+                    drafts.append((futures[future], result))
                 logger.debug(
                     "  terms=%s attrs=%s sql_attrs=%s",
                     result.term_names,

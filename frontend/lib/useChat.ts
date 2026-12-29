@@ -101,14 +101,19 @@ export const useChat = () => {
 	// stays correct even if this component unmounts mid-stream), so there is
 	// no DB write to do here.
 	const appendAssistantMessage = useCallback(
-		(content: string, extras?: { sql?: string; sqlResponse?: string; thoughts?: string }) => {
+		(
+			content: string,
+			extras?: Pick<ChatMessage, 'sql' | 'targetDb' | 'sqlResponse' | 'thoughts' | 'failed'>,
+		) => {
 			const assistantMsg: ChatMessage = {
 				id: uid(),
 				role: 'assistant',
 				content,
 				sql: extras?.sql,
+				targetDb: extras?.targetDb,
 				sqlResponse: extras?.sqlResponse,
 				thoughts: extras?.thoughts,
+				failed: extras?.failed,
 				timestamp: Date.now(),
 			};
 			setMessages((prev) => [...prev, assistantMsg]);
@@ -120,9 +125,14 @@ export const useChat = () => {
 	// FastAPI persists the same response + SQL fields, so a reloaded
 	// conversation matches what the user watched arrive.
 	const appendSqlAnswerMessage = useCallback(
-		(answer: ResultEvent['answer']) => {
+		({ answer, target_db }: ResultEvent) => {
 			const msg = buildSqlAnswerMessage(answer);
-			if (msg) appendAssistantMessage(msg.content, { sql: msg.sql, thoughts: msg.thoughts });
+			if (msg)
+				appendAssistantMessage(msg.content, {
+					sql: msg.sql,
+					targetDb: target_db ?? undefined,
+					thoughts: msg.thoughts,
+				});
 		},
 		[appendAssistantMessage],
 	);
@@ -266,7 +276,7 @@ export const useChat = () => {
 						while (cut > 0 && prev[cut - 1].role === 'assistant') cut -= 1;
 						return cut === prev.length ? prev : prev.slice(0, cut);
 					});
-					appendSqlAnswerMessage(event.answer);
+					appendSqlAnswerMessage(event);
 					// The answer bubble carries the SQL from here on; leaving the
 					// live copy up would show it twice through the chart step.
 					updateLiveSql(null);
@@ -320,7 +330,10 @@ export const useChat = () => {
 					// Keep the query that failed attached to the error bubble —
 					// the backend persists it the same way, so a reload shows the
 					// same thing.
-					appendAssistantMessage(message, { sql: liveSqlRef.current ?? undefined });
+					appendAssistantMessage(message, {
+						sql: liveSqlRef.current ?? undefined,
+						failed: true,
+					});
 					updateLiveSql(null);
 					setSteps((prev) => prev.map((s) => ({ ...s, status: 'completed' as const })));
 					setIsLoading(false);
@@ -432,7 +445,7 @@ export const useChat = () => {
 					},
 
 					onResult(event) {
-						appendSqlAnswerMessage(event.answer);
+						appendSqlAnswerMessage(event);
 						// The answer bubble owns the SQL from here on.
 						updateLiveSql(null);
 
@@ -489,6 +502,7 @@ export const useChat = () => {
 						// the backend persists it the same way, so a reload matches.
 						appendAssistantMessage(message, {
 							sql: liveSqlRef.current ?? undefined,
+							failed: true,
 						});
 						updateLiveSql(null);
 						settle(true);

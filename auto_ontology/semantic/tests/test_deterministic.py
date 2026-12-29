@@ -128,7 +128,7 @@ def test_fill_stores_only_undocumented_columns_and_refreshes_them() -> None:
     assert written == ["amount"]
     assert columns[1]["description"] == "Total paid."
     assert columns[2]["description"] == "note"
-    refresh.assert_called_once_with(["c2", "t1"])
+    refresh.assert_called_once_with(["c2", "t1"], sample_column_ids=set())
 
 
 def test_fill_without_undocumented_columns_calls_nothing() -> None:

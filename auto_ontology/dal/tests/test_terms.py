@@ -28,10 +28,11 @@ import pytest
 
 pytest.importorskip("sqlalchemy")
 
-from sqlalchemy import select  # noqa: E402
+from sqlalchemy import func, select  # noqa: E402
 
 from auto_ontology.dal import schema as s  # noqa: E402
 from auto_ontology.dal import terms as t  # noqa: E402
+from auto_ontology.dal.definition_review import replace_draft  # noqa: E402
 from auto_ontology.dal.session import store  # noqa: E402
 from auto_ontology.semantic.constants import SEMANTIC_SOURCE  # noqa: E402
 
@@ -421,6 +422,201 @@ def test_an_edit_from_the_app_records_who_and_when(world) -> None:
     again = t.get_full_term_by_id(term)
     assert again["modified"] == stamped
     assert again["modified_by"] == "user-1"
+
+
+@pytest.fixture
+def draft_items(world: World):
+    world.table("orders")
+    world.table("payments")
+    items = {
+        "term": (s.term, world.term("Order", represents=("orders",))),
+        "attribute": (
+            s.column_attribute,
+            world.column_attribute("Key", "Order", table="orders", column="id"),
+        ),
+        "column": (s.catalog_column, world.columns["orders.id"]),
+    }
+    for table, item_id in items.values():
+        store().query_write(
+            table.update().where(table.c.id == item_id).values(description="draft")
+        )
+    return items
+
+
+@pytest.mark.parametrize("certify", [False, True])
+def test_verified_repair_follows_only_the_rewritten_definition(
+    world, draft_items, certify: bool
+) -> None:
+    from auto_ontology.dal import attributes, datasources
+
+    table_id = world.tables["orders"]
+    for kind, (_, item_id) in draft_items.items():
+        assert not replace_draft(table_id, kind, item_id, "draft", "new", None)
+        assert not replace_draft(
+            table_id, kind, item_id, "draft", "new", "review", repair_reason="repair"
+        )
+        assert not replace_draft(
+            table_id, kind, item_id, "draft", "draft", None, repair_reason="repair"
+        )
+        assert replace_draft(
+            table_id,
+            kind,
+            item_id,
+            "draft",
+            "verified",
+            None,
+            repair_reason=f"{kind} repair",
+        )
+    _, term = draft_items["term"]
+    _, attr = draft_items["attribute"]
+    _, column = draft_items["column"]
+    assert _mine(t.fetch_all_terms(), world)[0]["repair_reason"] == "term repair"
+    item = t.get_full_term_by_id(term)
+    assert item["repair_reason"] == "term repair"
+    assert item["review_reason"] is None and not item["description_certified"]
+    row = t.fetch_column_attributes_by_term_id(term)[0]
+    assert row["repair_reason"] == "attribute repair"
+    assert row["source_repair_reason"] == "column repair"
+    catalog = datasources.fetch_columns_for_table(table_id)
+    assert catalog["columns"][0]["repair_reason"] == "column repair"
+    assert row["review_reason"] is None and not row["certified"]
+
+    # No-op text and unrelated edits preserve the compiler's explanation.
+    assert (
+        t.update_term(term, description="verified", name_certified=True)[
+            "repair_reason"
+        ]
+        == "term repair"
+    )
+    patched = attributes.update_column_attribute(attr, term, description="verified")
+    assert patched["repair_reason"] == "attribute repair"
+    assert patched["source_repair_reason"] == "column repair"
+    physical = datasources.patch_catalog_node(
+        column, {"sample_values": ["a"], "repair_reason": "forged"}
+    )
+    assert physical["props"]["repair_reason"] == "column repair"
+
+    changes = {"description_certified": True} if certify else {"description": "edited"}
+    assert t.update_term(term, **changes)["repair_reason"] is None
+    assert (
+        datasources.patch_catalog_node(column, changes)["props"]["repair_reason"]
+        is None
+    )
+    attr_changes = {"certified": True} if certify else changes
+    updated = attributes.update_column_attribute(attr, term, **attr_changes)
+    assert updated["repair_reason"] is None
+    assert updated["source_repair_reason"] is None
+
+
+def test_unresolved_review_replaces_prior_repair(world, draft_items) -> None:
+    tid = world.tables["orders"]
+    for kind, (table, item_id) in draft_items.items():
+        assert replace_draft(
+            tid, kind, item_id, "draft", "revised", None, repair_reason="changed"
+        )
+        assert replace_draft(tid, kind, item_id, "revised", "neutral", "unclear")
+        row = store().query_read(select(table).where(table.c.id == item_id))[0]
+        assert row["repair_reason"] is None
+        if kind != "column":
+            assert row["review_reason"] == "unclear"
+
+
+def test_empty_generated_definition_can_be_flagged(world, draft_items) -> None:
+    table, item_id = draft_items["term"]
+    store().query_write(
+        table.update().where(table.c.id == item_id).values(description="")
+    )
+    assert replace_draft(
+        world.tables["orders"], "term", item_id, "", "One order.", "unknown"
+    )
+    assert t.get_full_term_by_id(item_id)["review_reason"] == "unknown"
+
+
+def test_replace_only_the_exact_draft_in_the_current_table(world, draft_items) -> None:
+    table_id = world.tables["orders"]
+    for kind, (table, item_id) in draft_items.items():
+        assert not replace_draft(
+            world.tables["payments"], kind, item_id, "draft", "neutral", "unknown"
+        )
+        assert not replace_draft(table_id, kind, item_id, "old", "neutral", "unknown")
+        assert replace_draft(table_id, kind, item_id, "draft", "neutral", "unknown")
+        assert not replace_draft(table_id, kind, item_id, "draft", "late", "new")
+        row = store().query_read(select(table).where(table.c.id == item_id))[0]
+        assert row["description"] == "neutral"
+        if kind != "column":
+            assert row["review_reason"] == "unknown"
+            assert row["modified"] is None
+    term_id = world.terms["Order"]
+    assert _mine(t.fetch_all_terms(), world)[0]["review_reason"] == "unknown"
+    assert t.get_full_term_by_id(term_id)["review_reason"] == "unknown"
+    assert (
+        t.fetch_column_attributes_by_term_id(term_id)[0]["review_reason"] == "unknown"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [
+        ("term", {"generation_status": "fallback"}),
+        ("term", {"description_certified": True}),
+        ("term", {"modified": func.now()}),
+        ("column", {"description_certified": True}),
+        ("attribute", {"certified": True}),
+        ("attribute", {"modified": func.now()}),
+    ],
+)
+def test_draft_changed_during_review_is_protected(world, draft_items, kind, change):
+    table, item_id = draft_items[kind]
+    store().query_write(table.update().where(table.c.id == item_id).values(**change))
+    assert not replace_draft(
+        world.tables["orders"], kind, item_id, "draft", "neutral", "unknown"
+    )
+    row = store().query_read(select(table).where(table.c.id == item_id))[0]
+    assert row["description"] == "draft"
+    assert row.get("review_reason") is None
+
+
+def test_attribute_review_cannot_follow_a_changed_or_shared_binding(world, draft_items):
+    table_id = world.tables["orders"]
+    other = _add(s.catalog_column, table_id=table_id, name="other", ordinal_position=2)
+    _, item_id = draft_items["attribute"]
+    assert not replace_draft(
+        table_id,
+        "attribute",
+        item_id,
+        "draft",
+        "verified",
+        None,
+        repair_reason="repair",
+        column_id=other,
+    )
+    _link(s.column__has_attribute, column_id=other, attribute_id=item_id)
+    assert not replace_draft(
+        table_id,
+        "attribute",
+        item_id,
+        "draft",
+        "verified",
+        None,
+        repair_reason="repair",
+        column_id=world.columns["orders.id"],
+    )
+
+
+def test_draft_cannot_be_replaced_for_another_table_too(world, draft_items):
+    _link(
+        s.table__term, table_id=world.tables["payments"], term_id=world.terms["Order"]
+    )
+    _link(
+        s.column__has_attribute,
+        column_id=world.columns["payments.id"],
+        attribute_id=world.attributes["Key"],
+    )
+    for kind in ("term", "attribute"):
+        _, item_id = draft_items[kind]
+        assert not replace_draft(
+            world.tables["orders"], kind, item_id, "draft", "neutral", "unknown"
+        )
 
 
 def test_upsert_table_term_is_idempotent_for_one_table(world) -> None:

@@ -44,6 +44,7 @@ from auto_ontology.dal.session import write_transaction
 from auto_ontology.semantic.cancellation import is_cancelled
 from auto_ontology.semantic.constants import SQL_ATTR_SOURCE_TABLE
 from auto_ontology.semantic.date_format import infer_date_format, is_date_type
+from auto_ontology.semantic.definition_facts import load_definition_facts
 from auto_ontology.dal.terms import (
     fetch_terms_and_attributes_for_table,
     upsert_table_term,
@@ -62,6 +63,7 @@ from auto_ontology.semantic.fk_suggester import (
 )
 from auto_ontology.semantic.models import ColumnAttributeSpec, ProcessTableResult
 from auto_ontology.semantic.sql_attribute_extractor import extract_sql_attributes
+from auto_ontology.semantic.scope_evidence import collect_scope_evidence
 from auto_ontology.semantic.term_extractor import (
     apply_display_names_to_specs,
     extract_term,
@@ -1932,6 +1934,19 @@ def process_table(
     non_fk_columns = [
         col for col in useful_columns if col.get("name") not in all_fk_names
     ]
+    # The keys are context for meaning, even though they do not own attributes.
+    scope = collect_scope_evidence(
+        table,
+        ctx,
+        connector,
+        capture_sample_values=capture_sample_values and summary is None,
+        probe_distinct_values=probe_distinct_values,
+        probe_key_values=probe_key_values,
+        profile_uniqueness=profile_uniqueness,
+        pii_columns=pii_columns,
+    )
+    facts = load_definition_facts(table_id, ctx, connector, pii_columns=pii_columns)
+    generated: list[str] = []
     undocumented = sum(1 for col in non_fk_columns if lacks_description(col))
     if undocumented and not generate_descriptions:
         logger.info(
@@ -1942,8 +1957,13 @@ def process_table(
         )
     elif undocumented:
         with _step(table_name, f"Describing {undocumented} undocumented column(s)"):
-            fill_missing_column_descriptions(
-                table_id, non_fk_columns, columns_profiling_samples, summary=summary
+            generated = fill_missing_column_descriptions(
+                table_id,
+                non_fk_columns,
+                columns_profiling_samples,
+                summary=summary,
+                scope_prompt=f"Source table: {table_name}\n{scope.prompt}",
+                facts=facts,
             )
 
     # --- Build attribute specs for non-FK columns ---
@@ -1958,7 +1978,14 @@ def process_table(
 
     # --- LLM: propose Term(s) and display names ---
     with _step(table_name, f"Generating terms ({len(specs)} columns)"):
-        term_result = extract_term(table, ctx, specs, domain_summary=domain_summary)
+        for spec in specs:
+            spec.generated_description = spec.source_column in generated
+        term_result = extract_term(
+            table,
+            dict(ctx, scope_prompt=scope.prompt, definition_facts=facts),
+            specs,
+            domain_summary=domain_summary,
+        )
     apply_display_names_to_specs(term_result, specs)
     fallback_reason = term_result.fallback_reason
     spec_by_column = {spec.source_column: spec for spec in specs}
@@ -1981,7 +2008,7 @@ def process_table(
     commit_context = commit_slot if commit_slot is not None else term_commit_lock
     with commit_context:
         with _step(table_name, f"Writing {len(persisted_terms)} term(s) to the graph"):
-            commit_terms(
+            generated_terms = commit_terms(
                 persisted_terms,
                 spec_by_column,
                 table_id,
@@ -2057,6 +2084,12 @@ def process_table(
         attr_names=result_attr_names,
         sql_attr_names=result_sql_attr_names,
         sql_attr_failed_terms=sql_attr_failed_terms,
+        generated_columns={
+            col["id"]: col["own_description"]
+            for col in non_fk_columns
+            if col["name"] in generated
+        },
+        generated_terms=generated_terms,
     )
 
 
@@ -2067,18 +2100,18 @@ def commit_terms(
     result_term_names: list[str],
     result_attr_names: list[str],
     fallback_reason: str | None = None,
-) -> None:
-    """Write a table's Terms and required ColumnAttributes in one transaction.
+) -> dict[str, str]:
+    """Write Terms and ColumnAttributes atomically and return new draft texts.
 
     *fallback_reason* stores the Terms as placeholders; see
     :func:`auto_ontology.dal.terms.upsert_table_term`.
     """
     if not persisted_terms:
-        return
+        return {}
 
     for attempt in range(2):
         try:
-            term_names, attr_names = _write_table_terms(
+            term_names, attr_names, generated_terms = _write_table_terms(
                 persisted_terms, spec_by_column, table_id, fallback_reason
             )
         except DBAPIError as exc:
@@ -2090,7 +2123,7 @@ def commit_terms(
         else:
             result_term_names.extend(term_names)
             result_attr_names.extend(attr_names)
-            return
+            return generated_terms
 
 
 def _write_table_terms(
@@ -2098,7 +2131,8 @@ def _write_table_terms(
     spec_by_column: dict[str, ColumnAttributeSpec],
     table_id: str,
     fallback_reason: str | None,
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], dict[str, str]]:
+    generated_terms = {}
     term_names: list[str] = []
     attr_names: list[str] = []
     with write_transaction():
@@ -2112,7 +2146,9 @@ def _write_table_terms(
             )
             if persisted is None:
                 continue
-            _, term_name = persisted
+            term_id, term_name = persisted
+            if not fallback_reason:
+                generated_terms[term_id] = term.description
             if term_name != term.name:
                 logger.info(
                     "Qualified colliding Term name %r as %r for table %s",
@@ -2137,7 +2173,7 @@ def _write_table_terms(
                     )
                 attr_names.append(spec.display_name)
 
-    return term_names, attr_names
+    return term_names, attr_names, generated_terms
 
 
 def _extract_sql_attributes_for_table(

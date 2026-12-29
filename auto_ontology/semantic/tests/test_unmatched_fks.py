@@ -253,3 +253,55 @@ def test_descriptions_follow_the_description_generation_flag(
 
     store["flag"].assert_called_once_with("description_generation_enabled")
     assert store["describe"].called is enabled
+
+
+def test_late_column_and_term_use_the_same_review_snapshot(store):
+    from auto_ontology.semantic.definition_facts import DefinitionFacts
+    from auto_ontology.semantic.definition_review import TableReview
+    from auto_ontology.semantic.scope_evidence import ScopeEvidence
+
+    tid = "employee_project"
+    store["unlinked"].return_value = [_unlinked(tid, "employee_id")]
+    facts = DefinitionFacts({"name": tid}, {"employee_id": {"type": "integer"}})
+    item = TableReview(
+        tid, tid, {"employee_id": "integer"}, ScopeEvidence(), set(), facts=facts
+    )
+    column = dict(
+        id="c", name="employee_id", data_type="integer", sample_values='["private"]'
+    )
+    store["extract"].return_value = TableTermsResult(
+        terms=[
+            TermProposal(
+                name="Assignment",
+                description="An assignment.",
+                attributes=[
+                    TermAttributeAssignment(
+                        source_column="employee_id", display_name="Employee"
+                    )
+                ],
+            )
+        ]
+    )
+
+    def describe(table_id, columns, profiling, **kw):
+        assert kw["facts"] is facts and profiling == {}
+        columns[0]["own_description"] = "Identifier of the employee."
+        return ["employee_id"]
+
+    store["describe"].side_effect = describe
+    reviews = {}
+    with (
+        patch(f"{_MODULE}.prepare_reviews", return_value={tid: item}),
+        patch(
+            f"{_MODULE}.fetch_table_context",
+            return_value={"columns": [column], "fks": []},
+        ),
+        patch(f"{_MODULE}.pii_column_names", return_value=set()),
+        patch(f"{_MODULE}.read_profile_summary", return_value=None),
+    ):
+        assert unmatched_fks.attach_unmatched_fk_columns("hr", reviews=reviews) == 1
+    assert store["extract"].call_args.args[1]["definition_facts"] is facts
+    assert [(d.kind, d.item_id, d.text) for d in reviews[tid].drafts] == [
+        ("column", "c", "Identifier of the employee."),
+        ("term", "t2", "An assignment."),
+    ]

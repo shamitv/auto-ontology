@@ -487,10 +487,10 @@ def _log_non_reasoning_fallback(exc: Exception, schema_name: str | None = None) 
         )
         return
     logger.warning(
-        "Non-reasoning LLM exhausted %d retries for %s (%s: %s) — falling back to reasoning LLM",
+        "Non-reasoning LLM exhausted %d retries for %s (%s) — falling back to reasoning LLM",
         RETRY_MAX_ATTEMPTS,
         schema_name,
-        *detail,
+        type(exc).__name__,
     )
 
 
@@ -833,10 +833,14 @@ def safe_invoke_with_structured_output(
                 )
                 time.sleep(wait)
                 continue
+            # Provider and parser errors may include a full prompt or rejected
+            # draft. Keep the stage and error class, never the payload.
             logger.error(
-                f"Unexpected error on attempt {attempt + 1}/{RETRY_MAX_ATTEMPTS} for {schema_name}: "
-                f"{type(e).__name__}: {e}",
-                exc_info=True,
+                "Unexpected error on attempt %d/%d for %s (%s)",
+                attempt + 1,
+                RETRY_MAX_ATTEMPTS,
+                schema_name,
+                type(e).__name__,
             )
             raise
 
@@ -877,16 +881,16 @@ def invoke_with_structured_output(
                 return safe_invoke_with_structured_output(fallback, messages, schema)
             except Exception as e2:
                 logger.error(
-                    "Reasoning LLM also failed for %s: %s: %s",
+                    "Reasoning LLM also failed for %s (%s)",
                     schema_name,
                     type(e2).__name__,
-                    str(e2)[:120],
                 )
                 return None
         logger.error(
-            f"invoke_with_structured_output failed for {schema_name} after {RETRY_MAX_ATTEMPTS} attempts: "
-            f"{type(e).__name__}: {e}",
-            exc_info=True,
+            "invoke_with_structured_output failed for %s after %d attempts (%s)",
+            schema_name,
+            RETRY_MAX_ATTEMPTS,
+            type(e).__name__,
         )
         return None
 
@@ -923,10 +927,9 @@ def safe_invoke_structured_nr(
             client = _get_reasoning_fallback_client()
         except Exception as fallback_exc:
             logger.error(
-                "Reasoning LLM also failed for %s: %s: %s",
+                "Reasoning LLM also failed for %s (%s)",
                 schema_name,
                 type(fallback_exc).__name__,
-                str(fallback_exc)[:120],
             )
             return None
     return invoke_with_structured_output(client, messages, schema)

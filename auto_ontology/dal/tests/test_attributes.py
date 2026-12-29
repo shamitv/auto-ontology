@@ -1907,6 +1907,23 @@ def test_attributes_to_describe_skip_described_ones(describable) -> None:
     assert row["family_prefix"] == "NEW_"
 
 
+def test_generation_skips_blank_edited_or_certified_attributes(describable) -> None:
+    ids = describable.attributes
+    for key, change in (
+        ("name", {"modified": func.now()}),
+        ("customer-id", {"certified": True}),
+    ):
+        store().query_write(
+            s.column_attribute.update()
+            .where(s.column_attribute.c.id == ids[key])
+            .values(**change)
+        )
+    assert not a.fetch_attributes_to_describe(f"{describable.prefix}-shopdb")
+    assert (
+        a.store_attribute_descriptions({key: "generated" for key in ids.values()}) == 0
+    )
+
+
 def test_semantic_fk_ends_name_the_owning_column(describable) -> None:
     (end,) = a.fetch_semantic_fk_ends(f"{describable.prefix}-shopdb")
 

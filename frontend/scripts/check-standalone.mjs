@@ -139,15 +139,61 @@ try {
 	await page.goto('/settings/users');
 	await page.waitForURL('**/chat');
 	assert.equal((await page.request.get('/api/users')).status(), 403);
-	const question = page.getByPlaceholder('Ask a Question…');
+	const question = page.getByRole('textbox', { name: 'Question', exact: true });
 	await question.waitFor({ timeout: 120000 });
 	await question.fill('How many tracks are there?');
 	await button('Send message').click();
 	// Local chat displays the executed row. The provider's pre-execution
 	// draft must not replace it, even when the draft predicts the right count.
-	await page.getByText('`tracks = 3503`', { exact: true }).waitFor({ timeout: 60000 });
+	const answer = page.getByText('tracks = 3503', { exact: true });
+	await answer.waitFor({ timeout: 60000 });
 	assert.equal(await page.getByText(/There are 3503 tracks/).count(), 0);
+	await button('Send message').waitFor();
+	await page.getByRole('heading', { name: 'Answer Details' }).waitFor();
+	await page.getByText('artists » main', { exact: true }).waitFor();
 	console.log('Automatic ingestion and live viewer chat passed');
+	// A compiled catalog can temporarily lose its worker. Existing answers
+	// remain readable, but neither a follow-up nor a retry can start a query.
+	await page.waitForURL(/focus=/);
+	const statusRoute = '**/api/semantic-compilation/status';
+	await page.route(statusRoute, async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({
+			response,
+			json: { ...(await response.json()), calculated: true, queryable: false },
+		});
+	});
+	await question.waitFor({ state: 'hidden' });
+	await answer.waitFor();
+	// Give the reloaded transcript a final turn which would normally offer Retry.
+	const conversation = new URL(page.url()).searchParams.get('focus');
+	const viewer = await (await page.request.get('/api/auth/session')).json();
+	const failed = "I couldn't finish that request";
+	for (const turn of [
+		{ role: 'user', content: 'Another question' },
+		{ role: 'assistant', content: failed },
+	]) {
+		const saved = await page.request.post(`/api/conversations/${conversation}/messages`, {
+			headers: { 'X-CSRF-Token': viewer.csrf_token },
+			data: turn,
+		});
+		assert.equal(saved.status(), 201);
+	}
+	await page.reload();
+	await answer.waitFor();
+	await page.getByText(failed, { exact: true }).waitFor();
+	assert.equal(await question.count(), 0);
+	assert.equal(await button('Send message').count(), 0);
+	assert.equal(await button('Retry').count(), 0);
+	await page.unroute(statusRoute);
+	await question.waitFor();
+	await button('Retry').waitFor();
+	await answer.waitFor();
+	await page.getByText('artists » main', { exact: true }).waitFor();
+	await button('Open Track in Data').click();
+	await page.waitForURL('**/data?focus=*');
+	assert.equal(new URL(page.url()).searchParams.get('focus').split('|').length, 3);
+	console.log('Saved history and recovery after query readiness changes passed');
 	assert.equal(await page.locator('nav a[href="/settings"]').count(), 0);
 	assert.equal(await page.getByText('Settings', { exact: true }).count(), 0);
 	console.log('Sign-out, invitation redemption and viewer restrictions passed');

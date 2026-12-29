@@ -102,6 +102,106 @@ def test_shared_credentials_stay_with_their_provider() -> None:
     assert settings.embedding.api_key is None
 
 
+def test_cli_model_ids_override_only_the_selected_roles(tmp_path: Path) -> None:
+    config = tmp_path / "settings.toml"
+    config.write_text("""
+    [reasoning]
+    endpoint = "https://api.deepseek.com"
+    model = "old-chat"
+    api_key = "chat-secret"
+    thinking = "disabled"
+    [embedding]
+    endpoint = "https://file.invalid"
+    model = "old-embed"
+    api_key = "file-secret"
+    [reviewer]
+    endpoint = "https://review.invalid"
+    model = "review"
+    """)
+    env = {"EMBED_ENDPOINT": "https://env.invalid", "EMBED_API_KEY": "env-secret"}
+    settings = load_settings(
+        config=config,
+        environ=env,
+        _cli_models={"reasoning": {"model": "chat"}, "embedding": {"model": "vec"}},
+    )
+    assert settings.reasoning == ModelEndpoint(
+        "https://api.deepseek.com", "chat", "chat-secret", "disabled"
+    )
+    assert settings.non_reasoning == settings.reasoning
+    assert settings.embedding == ModelEndpoint(
+        "https://env.invalid", "vec", "env-secret"
+    )
+    assert settings.reviewer == ModelEndpoint("https://review.invalid", "review")
+    assert settings.managed == ("embedding", "reasoning", "reviewer")
+    assert "secret" not in repr(settings)
+    # The next launch still sees the file. A lone environment key can't fill it in.
+    assert load_settings(config=config, environ={}).reasoning.model == "old-chat"
+    with pytest.raises(ValueError, match="Invalid reasoning"):
+        load_settings(config=config, environ={"REASONING_API_KEY": "new-secret"})
+
+
+def test_cli_provider_switch_drops_keys_and_thinking(tmp_path: Path) -> None:
+    config = tmp_path / "settings.toml"
+    config.write_text("""
+    [embedding]
+    endpoint = "https://embedding.invalid/v1"
+    model = "old-embed"
+    api_key = "file-secret"
+    """)
+    env = {
+        "DEFAULT_MODELS_ENDPOINT": "https://api.deepseek.com",
+        "DEFAULT_MODELS_MODEL": "chat",
+        "DEFAULT_MODELS_API_KEY": "shared-secret",
+        "REASONING_THINKING": "enabled",
+    }
+    target = "https://other.invalid/v1"
+    new = {"endpoint": target, "model": "new"}
+    settings = load_settings(
+        config=config, environ=env, _cli_models={"reasoning": new, "embedding": new}
+    )
+    assert settings.reasoning == settings.embedding == ModelEndpoint(target, "new")
+    # Matching must include the URL path, even if the hostname stays the same.
+    old = {"REASONING_ENDPOINT": target, "REASONING_API_KEY": "role-secret"}
+    for url, expected in ((target, "role-secret"), (target + "/other", None)):
+        actual = load_settings(
+            environ=old, _cli_models={"reasoning": {"endpoint": url, "model": "new"}}
+        )
+        assert actual.reasoning == ModelEndpoint(url, "new", expected)
+
+
+def test_cli_uses_an_unbound_role_key_but_never_an_unbound_shared_key() -> None:
+    flags = {"endpoint": "https://example.invalid", "model": "new"}
+    settings = load_settings(
+        environ={
+            "REASONING_API_KEY": "role-secret",
+            "DEFAULT_MODELS_API_KEY": "secret",
+        },
+        _cli_models={"reasoning": flags, "embedding": flags},
+    )
+    assert settings.reasoning == ModelEndpoint(**flags, api_key="role-secret")
+    assert settings.embedding == ModelEndpoint(**flags)
+
+
+def test_cli_embedding_id_can_complete_shared_settings(tmp_path: Path) -> None:
+    env = {
+        "DEFAULT_MODELS_ENDPOINT": "https://shared.invalid",
+        "DEFAULT_MODELS_MODEL": "chat",
+        "DEFAULT_MODELS_API_KEY": "shared-secret",
+    }
+    flags = {"embedding": {"model": "vector"}}
+    assert load_settings(environ=env).embedding is None
+    assert load_settings(environ=env, _cli_models=flags).embedding == ModelEndpoint(
+        "https://shared.invalid", "vector", "shared-secret"
+    )
+    config = tmp_path / "settings.toml"
+    config.write_text(
+        '[embedding]\nendpoint = "https://embed.invalid"\nmodel = "old"\n'
+    )
+    assert load_settings(
+        config=config, environ=env, _cli_models=flags
+    ).embedding == ModelEndpoint("https://embed.invalid", "vector")
+
+
 @pytest.mark.parametrize(
     "option",
     [

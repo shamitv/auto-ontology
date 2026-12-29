@@ -15,6 +15,7 @@ export type Column = {
 	table_name: string;
 	ordinal_position: number;
 	description?: string;
+	repair_reason?: string | null;
 	sample_values?: string[];
 	description_certified?: boolean;
 	/** Absent until the table's columns have been read. */

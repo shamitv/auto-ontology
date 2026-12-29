@@ -22,7 +22,15 @@ export type TermZone = {
 	enabled: boolean;
 };
 
-export type Term = {
+export type DefinitionReview = {
+	needs_review?: boolean;
+	review_reason?: string | null;
+	repair_reason?: string | null;
+	/** Attributes can also report a separate repair of their owning column. */
+	source_repair_reason?: string | null;
+};
+
+export type Term = DefinitionReview & {
 	id: string;
 	name: string;
 	description: string | null;
@@ -74,7 +82,7 @@ export type AttributeColumnRef = {
 	db_id: string;
 };
 
-export type ColumnAttribute = {
+export type ColumnAttribute = DefinitionReview & {
 	id: string;
 	name: string;
 	description: string | null;

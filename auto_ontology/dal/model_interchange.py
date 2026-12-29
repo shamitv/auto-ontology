@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from sqlalchemy import Table, and_, case, func, literal, select, tuple_, update
@@ -222,6 +222,7 @@ def _export_catalog(database_ids: list[str]) -> list[dict[str, Any]]:
                 s.catalog_column.c.id.label("column_live_id"),
                 s.catalog_column.c.name.label("column_name"),
                 s.catalog_column.c.description.label("column_description"),
+                s.catalog_column.c.repair_reason.label("column_repair_reason"),
                 s.catalog_column.c.data_type.label("column_type"),
                 s.catalog_column.c.sample_values,
                 s.catalog_column.c.is_unique,
@@ -344,6 +345,8 @@ def _export_terms(database_ids: list[str]) -> list[dict[str, Any]]:
             s.term.c.description,
             s.term.c.generation_status,
             s.term.c.generation_note,
+            s.term.c.review_reason,
+            s.term.c.repair_reason,
         )
         .where(s.term.c.id.in_(in_scope), s.term.c.source == SEMANTIC_SOURCE)
         .order_by(s.term.c.name)
@@ -367,6 +370,8 @@ def _export_terms(database_ids: list[str]) -> list[dict[str, Any]]:
             s.column_attribute.c.id,
             s.column_attribute.c.name,
             s.column_attribute.c.description,
+            s.column_attribute.c.review_reason,
+            s.column_attribute.c.repair_reason,
             s.column__has_attribute.c.column_id,
         )
         .select_from(
@@ -387,6 +392,8 @@ def _export_terms(database_ids: list[str]) -> list[dict[str, Any]]:
                 "id": row["id"],
                 "name": row["name"],
                 "description": row["description"] or "",
+                "review_reason": row["review_reason"],
+                "repair_reason": row["repair_reason"],
                 "column_id": row["column_id"],
             }
         )
@@ -398,6 +405,8 @@ def _export_terms(database_ids: list[str]) -> list[dict[str, Any]]:
             "description": row["description"] or "",
             "generation_status": row["generation_status"],
             "generation_note": row["generation_note"],
+            "review_reason": row["review_reason"],
+            "repair_reason": row["repair_reason"],
             "represents": represents.get(row["id"], []),
             "columns_attributes": attributes.get(row["id"], []),
         }
@@ -583,12 +592,16 @@ def assemble_export_document(
             description=row.get("description") or "",
             generation_status=row.get("generation_status") or "generated",
             generation_note=row.get("generation_note"),
+            review_reason=row.get("review_reason"),
+            repair_reason=row.get("repair_reason"),
             represents=_scoped_ids(row.get("represents") or [], table_ids),
             columns_attributes=[
                 ModelColumnAttribute(
                     id=str(attr["id"]),
                     name=attr.get("name") or "",
                     description=attr.get("description") or "",
+                    review_reason=attr.get("review_reason"),
+                    repair_reason=attr.get("repair_reason"),
                     column_id=str(attr.get("column_id") or ""),
                 )
                 for attr in (row.get("columns_attributes") or [])
@@ -729,6 +742,7 @@ def _assemble_databases(
                     id=str(row["column_id"]),
                     name=row.get("column_name") or "",
                     description=row.get("column_description") or "",
+                    repair_reason=row.get("column_repair_reason"),
                     type=row.get("column_type") or "",
                     # Decoded, not rendered: the exported document is
                     # re-importable, so an integer column has to leave as
@@ -1317,12 +1331,19 @@ def _resolve_entities_batch(
     return result
 
 
-def _link(table, rows: list[dict[str, Any]]) -> None:
-    """Idempotent link-table insert; ``[]`` is a no-op, not an empty INSERT."""
-    if not rows:
-        return
+def _link(
+    table: Table, rows: list[dict[str, Any]], *, returning: str | None = None
+) -> set[str]:
+    """Insert missing links and optionally report the affected identifiers."""
+    added: set[str] = set()
     for batch in session.batches(rows):
-        store().query_write(insert(table).values(batch).on_conflict_do_nothing())
+        statement = insert(table).values(batch).on_conflict_do_nothing()
+        if returning is None:
+            store().query_write(statement)
+        else:
+            result = store().query_write(statement.returning(table.c[returning]))
+            added.update(row[returning] for row in result)
+    return added
 
 
 def _payload_identity(table):
@@ -2067,6 +2088,27 @@ def _conflict(
         )
 
 
+def _restore_review_reason(
+    table: Table, row: Mapping[str, Any], reason: str | None
+) -> bool:
+    """An import can raise a concern but cannot dismiss one or undo certification.
+
+    Keep review metadata separate from wording changes so importing a reason
+    alone never schedules a re-embed. Older files have no reason.
+    """
+    if not reason or reason == row["review_reason"]:
+        return False
+    certified = table.c.description_certified if table is s.term else table.c.certified
+    return bool(
+        store().query_write(
+            update(table)
+            .where(table.c.id == row["id"], certified.is_(False))
+            .values(review_reason=reason, repair_reason=None)
+            .returning(table.c.id)
+        )
+    )
+
+
 def _update_matched_terms(
     terms: list,
     matched: dict[str, str],
@@ -2096,6 +2138,7 @@ def _update_matched_terms(
                 s.term.c.id,
                 s.term.c.name,
                 s.term.c.description,
+                s.term.c.review_reason,
                 s.term.c.name_certified,
                 s.term.c.description_certified,
             ).where(s.term.c.id.in_(list(matched.values())))
@@ -2155,6 +2198,8 @@ def _update_matched_terms(
                 )
             else:
                 changes["description"] = term.description
+        if _restore_review_reason(s.term, row, term.review_reason):
+            changed.add(live_id)
         if not changes:
             continue
         # update_term also rewrites the denormalised term_name on the Term's
@@ -2210,6 +2255,7 @@ def _update_matched_attributes(
                 s.column_attribute.c.id,
                 s.column_attribute.c.name,
                 s.column_attribute.c.description,
+                s.column_attribute.c.review_reason,
                 s.column_attribute.c.certified,
                 *(s.column_attribute.c[f] for f in _ATTRIBUTE_STRUCTURE),
             ).where(s.column_attribute.c.id.in_([live for live, _ in matched.values()]))
@@ -2264,6 +2310,8 @@ def _update_matched_attributes(
                 )
                 continue
             changes[field] = value
+        if _restore_review_reason(s.column_attribute, row, props["review_reason"]):
+            changed.add(live_id)
         declared = set((declared_columns or {}).get(yaml_id) or ())
         linked = stored_links.get(live_id, set())
         obsolete = (linked & (scope_columns or set())) - declared if declared else set()
@@ -2285,6 +2333,8 @@ def _update_matched_attributes(
         term_renamed = context[yaml_id]["live_term_id"] in (renamed_terms or set())
         if not changes and not term_renamed and not obsolete and not restored:
             continue
+        if obsolete or changes.keys() & {"description", *_ATTRIBUTE_STRUCTURE}:
+            changes["repair_reason"] = None
         if changes:
             store().query_write(
                 update(s.column_attribute)
@@ -2712,6 +2762,7 @@ def _import_terms(
                     "source": SEMANTIC_SOURCE,
                     "generation_status": term.generation_status,
                     "generation_note": term.generation_note,
+                    "review_reason": term.review_reason,
                 },
             )
             for term in terms
@@ -2735,7 +2786,7 @@ def _import_terms(
     matched_ids = [
         live for live, was_created in term_results.values() if not was_created
     ]
-    links_before = _term_tables(matched_ids) if replace else {}
+    links_before = _term_tables(matched_ids)
     placed_before = _term_database_names(matched_ids) if replace else {}
 
     represents_rows: list[dict[str, Any]] = []
@@ -2779,8 +2830,17 @@ def _import_terms(
                 continue
             represents_rows.append({"term_id": live_term_id, "table_id": live_table_id})
     _link(s.table__term, represents_rows)
+    links_after = _term_tables(matched_ids)
+    rebound = [
+        tid for tid in matched_ids if links_before.get(tid) != links_after.get(tid)
+    ]
+    if rebound:
+        store().query_write(
+            update(s.term)
+            .where(matches_ids(s.term.c.id, rebound))
+            .values(repair_reason=None)
+        )
     if replace:
-        links_after = _term_tables(matched_ids)
         for live in matched_ids:
             if live in changed or links_before.get(live) == links_after.get(live):
                 continue
@@ -2868,6 +2928,7 @@ def _import_column_attributes(
                     {
                         "name": attr.name,
                         "description": attr.description,
+                        "review_reason": attr.review_reason,
                         "source": SEMANTIC_SOURCE,
                         "term_name": term_name,
                         "source_column": col_ctx.name if col_ctx else "",
@@ -2952,8 +3013,21 @@ def _import_column_attributes(
                 ),
             )
 
-    _link(s.column__has_attribute, has_attribute_rows)
-    _link(s.column_attribute__term, property_of_rows)
+    # Merge mode also adds bindings. A repaired definition only applies to
+    # the sources it was checked against. A no-op import preserves that fact.
+    added = _link(s.column__has_attribute, has_attribute_rows, returning="attribute_id")
+    added |= _link(s.column_attribute__term, property_of_rows, returning="attribute_id")
+    rebound = [
+        live
+        for live, created_now in attr_results.values()
+        if not created_now and live in added
+    ]
+    if rebound:
+        store().query_write(
+            update(s.column_attribute)
+            .where(matches_ids(s.column_attribute.c.id, rebound))
+            .values(repair_reason=None)
+        )
     # A refresh would not reach a relinked attribute: its catalog is unchanged.
     mark_column_reviews_of_attributes(changed)
 

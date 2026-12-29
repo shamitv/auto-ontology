@@ -29,13 +29,14 @@ from auto_ontology.dal.terms import fetch_terms_and_attributes_for_table
 from auto_ontology.ingestion_service.profile_summary import read_profile_summary
 from auto_ontology.infra.feature_flags import is_flag_enabled
 from auto_ontology.semantic.cancellation import is_cancelled
+from auto_ontology.semantic.definition_review import Draft, TableReview, prepare_reviews
 from auto_ontology.semantic.deterministic import (
     column_attribute_specs,
     fill_missing_column_descriptions,
 )
 from auto_ontology.semantic.domain import DomainSummary
 from auto_ontology.semantic.embed import SemanticEmbedder
-from auto_ontology.semantic.models import ColumnAttributeSpec
+from auto_ontology.semantic.models import ColumnAttributeSpec, ProcessTableResult
 from auto_ontology.semantic.term_extractor import (
     apply_display_names_to_specs,
     extract_term,
@@ -58,6 +59,7 @@ def attach_unmatched_fk_columns(
     *,
     domain_summary: DomainSummary | None = None,
     excluded_table_ids: frozenset[str] = frozenset(),
+    reviews: dict[str, TableReview] | None = None,
 ) -> int:
     """Attach every unlinked suspected FK column of *database_name*.
 
@@ -94,6 +96,8 @@ def attach_unmatched_fk_columns(
                 embedder,
                 domain_summary=domain_summary,
                 generate_descriptions=generate_descriptions,
+                reviews=reviews,
+                database_name=database_name,
             )
         except Exception:
             logger.exception(
@@ -109,12 +113,30 @@ def _attach_table(
     *,
     domain_summary: DomainSummary | None,
     generate_descriptions: bool,
+    reviews: dict[str, TableReview] | None,
+    database_name: str,
 ) -> int:
     table = fetch_table_by_id(table_id)
     if table is None:
         return 0
     ctx = fetch_table_context(table_id)
     columns = [col for col in ctx["columns"] if col.get("name") in column_names]
+    # Tables made entirely of suspected keys may have had no first-pass
+    # definition. Give late drafts the same source context and review.
+    review = None
+    if reviews is not None:
+        if table_id not in reviews:
+            reviews.update(
+                prepare_reviews(database_name, [(table, ProcessTableResult())])
+            )
+        review = reviews.get(table_id)
+        if review is None:
+            return 0
+        ctx = {
+            **ctx,
+            "definition_facts": review.facts,
+            "scope_prompt": review.scope.prompt,
+        }
     if generate_descriptions:
         # This pass runs after FK resolution. A tag may have changed since the
         # per-table sample, including on an already compiled table.
@@ -128,9 +150,23 @@ def _attach_table(
             }
             for col in columns
             if col["name"] not in withheld
+            and (review is None or col["name"] in (review.sample_columns or ()))
         }
         summary = read_profile_summary(table_id) if column_names - withheld else None
-        fill_missing_column_descriptions(table_id, columns, profiling, summary=summary)
+        generated = fill_missing_column_descriptions(
+            table_id,
+            columns,
+            profiling,
+            summary=summary,
+            facts=review.facts if review else None,
+            scope_prompt=review.scope.prompt if review else "",
+        )
+        if review:
+            review.drafts.extend(
+                Draft("column", col["id"], col["name"], col["own_description"])
+                for col in columns
+                if col["name"] in generated
+            )
     specs = column_attribute_specs(columns, [])
     if not specs:
         return 0
@@ -140,9 +176,9 @@ def _attach_table(
         if terms:
             written = _attach_to_term(table, terms, specs)
         else:
-            written = _attach_to_new_term(table, ctx, specs, domain_summary)
+            written = _attach_to_new_term(table, ctx, specs, domain_summary, review)
         if written and embedder is not None:
-            _embed_table_terms(table, embedder)
+            _embed_table_terms(table, embedder, review)
     return written
 
 
@@ -183,6 +219,7 @@ def _attach_to_new_term(
     ctx: dict[str, Any],
     specs: list[ColumnAttributeSpec],
     domain_summary: DomainSummary | None,
+    review: TableReview | None,
 ) -> int:
     term_result = extract_term(table, ctx, specs, domain_summary=domain_summary)
     apply_display_names_to_specs(term_result, specs)
@@ -190,7 +227,7 @@ def _attach_to_new_term(
     spec_by_column = {spec.source_column: spec for spec in specs}
     term_names: list[str] = []
     attr_names: list[str] = []
-    commit_terms(
+    generated = commit_terms(
         terms_with_assignments(term_result, spec_by_column),
         spec_by_column,
         table["id"],
@@ -198,6 +235,10 @@ def _attach_to_new_term(
         attr_names,
         fallback_reason=fallback_reason,
     )
+    if review:
+        review.drafts.extend(
+            Draft("term", key, table["name"], text) for key, text in generated.items()
+        )
     logger.info(
         "[%s] had no Term; unmatched FK column(s) %s → Terms %s%s",
         table["name"],
@@ -208,11 +249,17 @@ def _attach_to_new_term(
     return len(attr_names)
 
 
-def _embed_table_terms(table: dict[str, Any], embedder: SemanticEmbedder) -> None:
+def _embed_table_terms(
+    table: dict[str, Any], embedder: SemanticEmbedder, review: TableReview | None = None
+) -> None:
     try:
         terms, attrs = fetch_terms_and_attributes_for_table(table["id"])
         attrs_by_term: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for attr in attrs:
+            if review and attr.get("source_column") not in (
+                review.sample_columns or ()
+            ):
+                attr["sample_values"] = None
             if attr.get("term_name"):
                 attrs_by_term[attr["term_name"]].append(attr)
         rows = [

@@ -98,7 +98,9 @@ def test_generated_descriptions_bind_both_writers(
         deterministic, "invoke_with_structured_output", lambda *_: result
     )
     monkeypatch.setattr(deterministic, "store_column_descriptions", catalog_store)
-    monkeypatch.setattr(deterministic, "refresh_catalog_embeddings", lambda *_: None)
+    monkeypatch.setattr(
+        deterministic, "refresh_catalog_embeddings", lambda *_, **kw: None
+    )
     monkeypatch.setattr(
         attribute_descriptions, "store_attribute_descriptions", attr_store
     )

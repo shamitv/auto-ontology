@@ -37,6 +37,7 @@ import {
 import { CertificationStatus } from '@/enums/certification';
 import { fieldStatus } from '@/lib/certification';
 import { CertificationBadge } from '@/common/CertificationBadge';
+import { DefinitionReviewBadge } from '@/common/DefinitionReviewBadge';
 import { CertificationSelect } from '@/common/CertificationSelect';
 import { EmptyState } from '@/common/EmptyState';
 import { Icon, IconName } from '@/common/icons';
@@ -1218,6 +1219,13 @@ function renderComposerSection(
 							maxWidthClass: textColumn?.maxWidthClass,
 							cell: (row: Record<string, string | string[]>) => {
 								const value = row[col.key];
+								if (col.type === ComposerColumnType.DEFINITION_REVIEW) {
+									const review =
+										typeof value === 'string' ? col.reviews[value] : null;
+									return review ? (
+										<DefinitionReviewBadge compact review={review} />
+									) : null;
+								}
 								if (col.type === ComposerColumnType.TAGS) {
 									const tagValues = Array.isArray(value)
 										? value.filter((v) => v.trim() !== '')
@@ -2109,6 +2117,14 @@ export const SinglePageComposer = forwardRef<HTMLDivElement, SinglePageComposerP
 										section.editable === true;
 									return (
 										<div key={section.id}>
+											{section.type === ComposerSectionKind.TEXT_CARD &&
+											section.definitionReview ? (
+												<div className="mb-2">
+													<DefinitionReviewBadge
+														review={section.definitionReview}
+													/>
+												</div>
+											) : null}
 											{isEditableTextCard ? (
 												<div
 													className={

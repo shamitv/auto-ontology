@@ -79,6 +79,7 @@ class Turn(BaseModel):
     content: str
     sql_code: str | None
     sql_response: str | None
+    target_db: str | None = None
     created_at: datetime
 
 
