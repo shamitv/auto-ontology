@@ -101,7 +101,7 @@ To use an existing wheel, start here in the directory containing
 `dist/`. The virtual environment needs only Python and pip for installation.
 
 ```bash
-wheel="$(realpath dist/py_ontology-1.5.1-py3-none-any.whl)"
+wheel="$(realpath dist/py_ontology-1.6.0-py3-none-any.whl)"
 cd "$(mktemp -d)"
 python3.12 -m venv .venv
 source .venv/bin/activate
@@ -113,7 +113,7 @@ py-ontology start --data-dir ./data --port 0
 In Windows PowerShell, use the same wheel directly.
 
 ```powershell
-$wheel = (Resolve-Path .\dist\py_ontology-1.5.1-py3-none-any.whl).Path
+$wheel = (Resolve-Path .\dist\py_ontology-1.6.0-py3-none-any.whl).Path
 $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP (New-Guid))
 Set-Location $work.FullName
 py -3.12 -m venv .venv
@@ -460,7 +460,7 @@ node scripts/check-standalone.mjs /absolute/path/to/.venv/bin/python
 ```
 
 The comparison rebuilds from the same inputs using the populated pnpm
-cache. For a separate rebuild, unpack `py_ontology/sources/frontend-1.5.1.tar.gz`
+cache. For a separate rebuild, unpack `py_ontology/sources/frontend-1.6.0.tar.gz`
 and follow [the included instructions](../../../frontend/standalone/REBUILD.md).
 The adjacent `manifest.json` records the build revision, tool versions and
 SHA-256 hashes. FastAPI serves assets and known browser routes only.
