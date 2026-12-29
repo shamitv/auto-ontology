@@ -88,6 +88,32 @@ def _env_model(env: Mapping[str, str], role: str) -> dict[str, str]:
     return {key: env[name] for key in keys if env.get(name := f"{role}_{key.upper()}")}
 
 
+def _cli_model(
+    prefix: str,
+    current: Any,
+    flags: Mapping[str, str],
+    role_env: dict[str, str],
+) -> dict[str, str]:
+    """Override one startup role without looking up saved browser credentials."""
+    if not isinstance(current, dict):
+        raise ValueError(f"Invalid {prefix} configuration")
+    previous = current.get("endpoint")
+    endpoint = flags.get("endpoint", previous)
+    if not endpoint:
+        raise ValueError(
+            f"Supply --{prefix}-endpoint or configure it in the environment or TOML"
+        )
+    if endpoint != previous:
+        if "model" not in flags:
+            raise ValueError(f"A new --{prefix}-endpoint requires --{prefix}-model")
+        # A role key supplied alone in the environment can accompany a CLI pair.
+        # Never transfer a key or provider settings from an existing URL.
+        current = role_env if previous is None else {}
+    if not flags.get("model", current.get("model")):
+        raise ValueError(f"Supply --{prefix}-model")
+    return {**current, **flags}
+
+
 def _model(role: str, raw: Any) -> ModelEndpoint | None:
     if raw is None:
         return raw
@@ -138,6 +164,7 @@ class ServiceOptions(TypedDict, total=False):
 def load_settings(
     *,
     environ: Mapping[str, str] | None = None,
+    _cli_models: Mapping[str, Mapping[str, str]] | None = None,
     **overrides: Unpack[ServiceOptions],
 ) -> Settings:
     if overrides.keys() - ServiceOptions.__annotations__.keys():
@@ -189,7 +216,10 @@ def load_settings(
         ("rerank", "RERANK"),
     ):
         spec = _env_model(env, prefix)
-        if spec or (shared and key == "reasoning"):
+        flags = (_cli_models or {}).get(key)
+        # A CLI embedding model can use the shared endpoint if this role
+        # doesn't already have its own settings in the environment or TOML.
+        if spec or (shared and (key == "reasoning" or (flags and key not in values))):
             defaults = shared.copy()
             if key in ("embedding", "rerank"):
                 defaults.pop("model", None)
@@ -199,6 +229,8 @@ def load_settings(
             ):
                 defaults.pop("api_key", None)
             values[key] = defaults | spec
+        if flags:
+            values[key] = _cli_model(prefix.lower(), values.get(key, {}), flags, spec)
 
     values.update({name: val for name, val in overrides.items() if val is not None})
 

@@ -141,28 +141,32 @@ def _check_reindex(directory: Path) -> None:
         "memory",
     ]
     with HTTPServer(("127.0.0.1", 0), _Endpoint) as server:
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
         config.write_text(
-            f'data_dir = "."\n[embedding]\nmodel = "wheel-fixture"\nendpoint = "http://127.0.0.1:{server.server_port}/v1"\n',
+            f'data_dir = "."\n[embedding]\nmodel = "original"\nendpoint = "{endpoint}"\n',
             encoding="utf-8",
         )
+        # Change only the model, then resume with both CLI flags. Both runs
+        # must select the same index without rewriting the configured model.
+        override = [*command, "--embed-model", "wheel-fixture"]
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             try:
-                _interrupt_reindex(command)
+                _interrupt_reindex(override)
             finally:
                 _Endpoint.proceed.set()
             assert "32/33  interrupted" in subprocess.check_output(
-                command + ["--status"], text=True, timeout=40
+                override + ["--status"], text=True, timeout=40
             )
-            resumed = subprocess.check_output(command, text=True, timeout=40)
+            resumed = subprocess.check_output(
+                [*override, "--embed-endpoint", endpoint], text=True, timeout=40
+            )
             assert "32/33  building" in resumed.splitlines()[0]
             assert "Published 33 vectors" in resumed
             with open_storage(
                 directory,
-                py_ontology.ModelEndpoint(
-                    f"http://127.0.0.1:{server.server_port}/v1", "wheel-fixture"
-                ),
+                py_ontology.ModelEndpoint(endpoint, "wheel-fixture"),
             ):
                 assert not search_turns("author", database_name="memory", owner="other")
                 hits = search_turns("author", database_name="memory", owner="reader")
@@ -171,6 +175,9 @@ def _check_reindex(directory: Path) -> None:
             server.shutdown()
             thread.join()
     assert "33/33  ready" in subprocess.check_output(
+        override + ["--status"], text=True, timeout=40
+    )
+    assert "33/33  stale" in subprocess.check_output(
         command + ["--status"], text=True, timeout=40
     )
 

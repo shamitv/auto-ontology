@@ -39,7 +39,12 @@ def _environment() -> dict[str, str]:
 
 
 def test_cli_information():
-    for option in (["--help"], ["start", "--help"], ["--version"]):
+    for option in (
+        ["--help"],
+        ["start", "--help"],
+        ["reindex", "--help"],
+        ["--version"],
+    ):
         output = subprocess.check_output([*COMMAND, *option], text=True)
         assert "py-ontology" in output
         if option == ["--version"]:
@@ -47,8 +52,61 @@ def test_cli_information():
         elif option[0] == "start":
             for flag in ("--config", "--data-dir", "--host", "--port", "--log-level"):
                 assert flag in output
+            assert "--reasoning-model" in output and "--reasoning-endpoint" in output
+        elif option[0] == "reindex":
+            assert "--reasoning" not in output
         else:
             assert "start" in output
+        if option[0] in ("start", "reindex"):
+            assert "--embed-model" in output and "--embed-endpoint" in output
+            assert "api-key" not in output
+
+
+@pytest.mark.parametrize(
+    ("args", "code", "message"),
+    [
+        (["start", "--reasoning-model", "chat"], 1, "--reasoning-endpoint"),
+        (["reindex", "--embed-model", "vec"], 1, "--embed-endpoint"),
+        (["start", "--embed-endpoint", "https://other.invalid"], 1, "--embed-model"),
+        (["start", "--reasoning-api-key", "secret"], 2, "unrecognized"),
+        (["reindex", "--embed-api-key=secret"], 2, "unrecognized"),
+        (["--reasoning-api-key", "secret", "start"], 2, "unrecognized"),
+        (["--embed-api-key", "secret", "reindex"], 2, "unrecognized"),
+        (["reindex", "--reasoning-model", "chat"], 2, "unrecognized"),
+        (
+            [
+                "start",
+                "--embed-endpoint",
+                "https://user:secret@host",
+                "--embed-model",
+                "vec",
+            ],
+            1,
+            "Invalid embedding",
+        ),
+    ],
+)
+def test_invalid_model_flags_omit_values(
+    args: list[str], code: int, message: str, tmp_path: Path
+) -> None:
+    env = _environment()
+    if "--embed-endpoint" in args:
+        env.update(
+            EMBED_ENDPOINT="https://current.invalid",
+            EMBED_MODEL="old",
+            EMBED_API_KEY="secret",
+        )
+    result = subprocess.run(
+        [*COMMAND, *args, "--data-dir", str(tmp_path / "unused")],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=10,
+    )
+    assert result.returncode == code
+    assert message in result.stderr
+    assert "secret" not in result.stdout + result.stderr
+    assert not (tmp_path / "unused").exists()
 
 
 @pytest.mark.parametrize("signum", INTERRUPTS)
@@ -142,6 +200,11 @@ def test_reindex_ownership_and_configuration(tmp_path: Path) -> None:
     with instance_lock(directory), open_storage(directory):
         assert "Another instance" in run("--status").stderr
     assert "No vector generations" in run("--status").stdout
+    status = run(
+        "--status", "--embed-endpoint", "http://127.0.0.1:1", "--embed-model", "vec"
+    )
+    assert status.returncode == 0
+    assert "No vector generations" in status.stdout
     assert "EMBED_ENDPOINT" in run().stderr
     assert run("--status", "--force").returncode == 2
     assert "Unknown catalog" in run("--status", "--database", "other").stderr
@@ -150,12 +213,22 @@ def test_reindex_ownership_and_configuration(tmp_path: Path) -> None:
 def test_prompt_only_on_first_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from py_ontology import cli, OntologyService
+    from py_ontology import cli, ModelEndpoint, OntologyService
     from unittest.mock import Mock
 
     for key in ("AUTO_ONTOLOGY_ADMIN_EMAIL", "AUTO_ONTOLOGY_ADMIN_PASSWORD"):
         monkeypatch.delenv(key, raising=False)
     args = ["start", "--data-dir", str(tmp_path / "instance"), "--port", "0"]
+    monkeypatch.setenv("REASONING_ENDPOINT", "https://chat.invalid")
+    monkeypatch.setenv("REASONING_API_KEY", "private-key")
+    args += [
+        "--reasoning-model",
+        "chat",
+        "--embed-endpoint",
+        "https://embed.invalid",
+        "--embed-model",
+        "vec",
+    ]
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     assert cli.main(args) == 1
     assert "AUTO_ONTOLOGY_ADMIN_EMAIL" in capsys.readouterr().err
@@ -164,10 +237,20 @@ def test_prompt_only_on_first_launch(
     password = Mock(return_value="a private password")
     monkeypatch.setattr("builtins.input", prompt)
     monkeypatch.setattr(cli, "getpass", password)
-    monkeypatch.setattr(OntologyService, "wait", lambda self: None)
+
+    def check_models(service: OntologyService) -> None:
+        assert service.settings.reasoning == ModelEndpoint(
+            "https://chat.invalid", "chat", "private-key"
+        )
+        assert service.settings.embedding == ModelEndpoint(
+            "https://embed.invalid", "vec"
+        )
+
+    monkeypatch.setattr(OntologyService, "wait", check_models)
     assert cli.main(args) == 0
     assert cli.main(args) == 0
     prompt.assert_called_once()
     assert password.call_count == 2
     captured = capsys.readouterr()
     assert "a private password" not in captured.out + captured.err
+    assert "private-key" not in captured.out + captured.err

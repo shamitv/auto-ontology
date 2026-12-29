@@ -30,7 +30,8 @@ def run(
     with instance_lock(directory), open_storage(directory, settings.embedding):
         if not status_only and not runtime.configured():
             raise ValueError(
-                "Configure the embedding endpoint and model in Settings, with --config or EMBED_ENDPOINT and EMBED_MODEL"
+                "Configure embeddings in Settings, with --config, --embed-endpoint "
+                "and --embed-model, or EMBED_ENDPOINT and EMBED_MODEL"
             )
         if database is not None and database not in reindex.sources():
             raise ValueError("Unknown catalog database")
