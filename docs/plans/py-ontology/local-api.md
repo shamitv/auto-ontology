@@ -3,11 +3,13 @@ SPDX-FileCopyrightText: Copyright (c) 2026, Shamit Verma
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Sign in to the standalone UI and API
+# Py-Ontology usage guide
 
-Install the [development wheel](implementation-plan.md#try-the-development-wheel)
-in a virtual environment. Run `py-ontology start --data-dir ./data` from a
-terminal. On a new instance, enter your administrator email and a password
+Install `py-ontology` from [PyPI](https://pypi.org/project/py-ontology/) or
+use the [development wheel](implementation-plan.md#try-the-development-wheel)
+in a Python 3.12 or 3.13 virtual environment. Run
+`py-ontology start --data-dir ./ontology-data` from a terminal.
+On a new instance, enter your administrator email and a password
 of 12 to 1,024 characters. The terminal asks for the password twice and
 hides what you type. Use the exact loopback URL printed by the service.
 
@@ -17,9 +19,179 @@ the corresponding [settings](architecture.md#configuration). Remove the
 initial password from the environment after setup. Startup ignores these
 values once accounts exist. There is no public sign-up or setup endpoint.
 
+## Configure models at startup
+
+Choose one method below, or [save your settings in the browser](#configure-an-instance-in-the-browser).
+The examples use two local servers that need no credentials. Replace the
+URLs and model IDs with those of your providers. Stop the service with
+Ctrl+C before starting it again in the same directory.
+
+The **reasoning model** must support structured output and tool calls.
+The **embedding model** indexes the catalog and matches questions to it.
+Its OpenAI-compatible embeddings API must accept `input_type` (`query` and
+`passage`), `modality` and `truncate`. You can use the same server for
+both roles if it serves both models. Always select the embedding model
+explicitly. Choose trusted servers because ingestion and chat can send
+schema details, sample values, prompts and results to them.
+
+### Environment variables
+
+The standalone package reads the process environment. It does not search
+for a `.env` file or infer a provider from an API key. In a POSIX shell,
+export the settings before running the CLI or your Python program.
+
+```sh
+export REASONING_ENDPOINT=http://127.0.0.1:8080/v1
+export REASONING_MODEL=chat-model
+export EMBED_ENDPOINT=http://127.0.0.1:8081/v1
+export EMBED_MODEL=embedding-model
+py-ontology start --data-dir ./ontology-data
+```
+
+In PowerShell, set each variable with `$env:REASONING_MODEL = "chat-model"`
+and the corresponding names above. If authentication is required, supply
+`REASONING_API_KEY` and `EMBED_API_KEY` through the process environment.
+Keep keys out of command arguments, shell history and version control.
+
+If the roles share a server, you can set `DEFAULT_MODELS_ENDPOINT`,
+`DEFAULT_MODELS_MODEL` and optionally `DEFAULT_MODELS_API_KEY`. The default
+model supplies reasoning. Set `EMBED_MODEL` separately. An explicit
+`EMBED_ENDPOINT` pointing to another URL needs its own credentials.
+
+### Command-line flags
+
+Since 1.5.1, `py-ontology start` accepts four model flags. Check your
+installation with `py-ontology --version` and `py-ontology start --help`.
+
+```sh
+py-ontology start --data-dir ./ontology-data \
+  --reasoning-endpoint http://127.0.0.1:8080/v1 --reasoning-model chat-model \
+  --embed-endpoint http://127.0.0.1:8081/v1 --embed-model embedding-model
+```
+
+With the environment above, try another reasoning model at the same
+endpoint for one session. This keeps its API key and leaves embeddings
+unchanged.
+
+```sh
+py-ontology start --data-dir ./ontology-data --reasoning-model chat-b
+```
+
+If you change an endpoint URL, also pass its model flag. The old key
+will not follow the model to another URL. For a provider requiring
+authentication, set its endpoint and key together in the environment
+and pass the model ID on the CLI. There are no API key flags.
+
+### TOML file
+
+Save this as `ontology.toml`. Use a shell without model environment
+variables to try the file on its own.
+
+```toml
+data_dir = "./ontology-data"
+
+[reasoning]
+endpoint = "http://127.0.0.1:8080/v1"
+model = "chat-model"
+
+[embedding]
+endpoint = "http://127.0.0.1:8081/v1"
+model = "embedding-model"
+```
+
+Run `py-ontology start --config ontology.toml`. To switch the reasoning
+model for one launch, use `py-ontology start --config ontology.toml --reasoning-model chat-b`.
+Relative paths in the file use the file's directory. If you include an
+`api_key` in a role's section, keep the file private.
+
+### Python
+
+To reopen the instance you initialized above, run this script from the
+same working directory with the environment variables from the first
+example. Set the model IDs in code and read each URL with its matching
+key from the environment.
+
+```python
+import os
+
+from py_ontology import ModelEndpoint, OntologyService
+
+with OntologyService(
+    data_dir="./ontology-data",
+    reasoning=ModelEndpoint(
+        endpoint=os.environ["REASONING_ENDPOINT"],
+        model="chat-model",
+        api_key=os.getenv("REASONING_API_KEY"),
+    ),
+    embedding=ModelEndpoint(
+        endpoint=os.environ["EMBED_ENDPOINT"],
+        model="embedding-model",
+        api_key=os.getenv("EMBED_API_KEY"),
+    ),
+) as service:
+    print(service.url, flush=True)
+    service.wait()
+```
+
+Only pass keys intended for the URLs in your script. You can also pass
+`OntologyService(config="ontology.toml")` or use `OntologyService()` with
+environment variables. For a fresh instance, see the
+[Python example with administrator and source settings](architecture.md#python-service).
+
+### Which settings take priority?
+
+For each role, explicit CLI flags or Python arguments take priority over
+the process environment, then TOML, then saved browser settings, then
+defaults. Startup settings make that role read-only in **Settings → Models**
+until you restart without the override. The saved values stay intact.
+
+- A model flag alone uses the endpoint from the environment or TOML.
+  If you only saved the endpoint in the browser, pass both flags.
+- Environment variables for a role replace its TOML section as a unit.
+  Setting only `REASONING_API_KEY` cannot complete a TOML section. Supply
+  the matching endpoint and model in the environment too. Alternatively,
+  pass both flags and supply the role's key only to that command in a
+  clean environment.
+- An explicit Python `ModelEndpoint` supplies the entire role. Pass its
+  key explicitly when needed.
+
+### Optional models
+
+The CLI flags cover reasoning and embeddings. Use browser settings,
+environment variables, TOML or Python for the remaining roles.
+
+| Role | Environment prefix | TOML section or Python keyword | Default |
+| --- | --- | --- | --- |
+| Non-reasoning chat | `NON_REASONING_` | `non_reasoning` | Uses the reasoning model. |
+| [SQL reviewer](#choose-an-sql-reviewer) | `REVIEWER_` | `reviewer` | Uses the model that generated the SQL. |
+| Reranking | `RERANK_` | `rerank` | Off. Configure a model and set `RERANK_ENABLED=true` or `rerank_enabled=True` in Python. |
+
+Append `ENDPOINT`, `MODEL` and, if needed, `API_KEY` to each prefix.
+See [DeepSeek thinking](#use-deepseek-flash-for-chat) for chat-specific settings.
+
+### Change the embedding model
+
+Changing the embedding model or endpoint can make the current index
+incompatible even if the vectors have the same length. If **Setup status**
+shows **Reindex required**, choose **Reindex** in the browser. Alternatively,
+stop the service and use the same embedding settings for the rebuild and
+the next launch. With the TOML file above, these commands switch to
+`embed-b` at the configured embedding endpoint.
+
+```sh
+py-ontology reindex --config ontology.toml --embed-model embed-b
+py-ontology start --config ontology.toml --embed-model embed-b
+```
+
+`reindex` also accepts `--embed-endpoint` with `--embed-model`. Rebuilding
+sends catalog and indexed document text to the selected service. The new
+index persists after the command exits, so update your usual configuration
+to match. Switching back can require another rebuild. Rotating a key alone
+does not change the index. See [rebuild options and recovery](implementation-plan.md#rebuild-local-vectors).
+
 ## Configure an instance in the browser
 
-**Upgrading from Phase 5** automatically starts ingestion for existing
+The service starts ingestion automatically for existing
 connections once the required models are available. Check which services
 you trust before starting a configured instance. Models may receive schema
 details, sample values, questions and query results. A saved compilation

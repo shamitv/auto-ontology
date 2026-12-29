@@ -343,7 +343,8 @@ URL schemes, scoping, and credential storage.
 
 ### Models
 
-Auto Ontology uses four model roles. With an `nvapi-` key, each defaults to an
+For the standalone Python package, see [Configure Py-Ontology models](#configure-py-ontology-models).
+The server deployment uses four model roles. With an `nvapi-` key, each defaults to an
 NVIDIA NIM on [build.nvidia.com](https://build.nvidia.com):
 
 | Role            | Default model                           | What it does                                                                                                             |
@@ -377,22 +378,78 @@ sends, and complete your organization's data review, before you enable it.
 
 ## Quickstart
 
-For the standalone Python package under development, see the
-[development wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-development-wheel).
-One wheel targets Linux, macOS and native Windows with CPython 3.12 or 3.13.
-It serves a compiled React UI and FastAPI on loopback and stores
-instance data in SQLite. It includes the matching UI source archive.
-First launch prompts for an administrator account. You can
-[sign in and configure models and sources](docs/plans/py-ontology/local-api.md)
-and [rebuild vector indexes](docs/plans/py-ontology/implementation-plan.md#rebuild-local-vectors)
-without containers or Node.js. With a reasoning model, embeddings and a
-source configured, the instance ingests the catalog and compiles the
-semantic layer automatically. Open Chat when a source shows **Ready**.
-You can also [start an instance from Python](docs/plans/py-ontology/architecture.md#python-service)
-and wait for it to accept questions. Maintainers can
-[build and verify the wheel and source distribution](docs/plans/py-ontology/release-candidate.md).
-See [platform coverage](docs/plans/py-ontology/release-candidate.md#platform-coverage)
-for the required Linux checks and advisory macOS and Windows runs. WSL 2 is optional.
+### Standalone Python package
+
+[Py-Ontology](https://pypi.org/project/py-ontology/) runs the browser UI,
+FastAPI and background workers on your machine with a private SQLite store.
+Use a CPython 3.12 or 3.13 virtual environment on Linux, macOS or Windows.
+You can run it without containers or Node.js.
+
+```sh
+python -m pip install py-ontology
+py-ontology --version
+py-ontology start --data-dir ./ontology-data --port 0
+```
+
+Create the administrator account at the first prompt and open the printed
+URL. Choose **Settings → Models** to save your models in the browser, or
+use the startup options below. Under **Settings → Connections**, add a
+source. The service ingests and compiles it automatically. Open **Chat**
+when the source shows **Ready**.
+
+See the [changelog and upgrade notes](CHANGELOG.md), the
+[development wheel quickstart](docs/plans/py-ontology/implementation-plan.md#try-the-development-wheel)
+and the [release checks by platform](docs/plans/py-ontology/release-candidate.md#platform-coverage).
+
+#### Configure Py-Ontology models
+
+Use a reasoning model with structured output and tool calling, plus an
+embedding model for indexing and retrieval. Replace the example URLs and
+model IDs with your own. Stop the running instance with Ctrl+C before
+trying another launch method.
+
+**Environment variables.** The standalone package reads the process
+environment. It does not load `.env` automatically. If your providers
+require keys, supply `REASONING_API_KEY` and `EMBED_API_KEY` securely in
+that environment.
+
+```sh
+export REASONING_ENDPOINT=http://127.0.0.1:8080/v1
+export REASONING_MODEL=chat-model
+export EMBED_ENDPOINT=http://127.0.0.1:8081/v1
+export EMBED_MODEL=embedding-model
+py-ontology start --data-dir ./ontology-data
+```
+
+**Command line (requires 1.5.1 or later).** Set both roles directly, or switch just the
+reasoning model with `--reasoning-model chat-b` when the environment or
+an explicit `--config ontology.toml` supplies its endpoint.
+
+```sh
+py-ontology start --data-dir ./ontology-data \
+  --reasoning-endpoint http://127.0.0.1:8080/v1 --reasoning-model chat-model \
+  --embed-endpoint http://127.0.0.1:8081/v1 --embed-model embedding-model
+```
+
+**Python.** To reopen the instance initialized above, pass a
+`ModelEndpoint` for each role. The following local servers need no keys.
+
+```python
+from py_ontology import ModelEndpoint, OntologyService
+
+with OntologyService(
+    data_dir="./ontology-data",
+    reasoning=ModelEndpoint("http://127.0.0.1:8080/v1", "chat-model"),
+    embedding=ModelEndpoint("http://127.0.0.1:8081/v1", "embedding-model"),
+) as service:
+    print(service.url, flush=True)
+    service.wait()
+```
+
+The [model configuration guide](docs/plans/py-ontology/local-api.md#configure-models-at-startup)
+covers TOML, API keys, optional models, override priority and rebuilding
+indexes after an embedding change. For unattended setup, see
+[starting a new instance from Python](docs/plans/py-ontology/architecture.md#python-service).
 
 ### Docker Compose quickstart
 

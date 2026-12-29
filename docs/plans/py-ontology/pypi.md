@@ -10,6 +10,9 @@ Py-Ontology is a standalone Python distribution of the
 It packages the application, browser UI and background workers into a single
 pip-installable package with embedded SQLite storage.
 
+See the [changelog and upgrade notes](https://github.com/shamitv/auto-ontology/blob/main/CHANGELOG.md)
+before opening an existing instance with a new release.
+
 **Turn your database into business context you can reuse across AI and analytics tools.**
 
 Connect a SQLite database and Py-Ontology drafts a data dictionary and
@@ -104,7 +107,8 @@ Open the local URL printed in the terminal and sign in.
 
 1. Under **Settings → Models**, configure a reasoning model with structured
    output and tool calling, plus an embedding model. Enter the OpenAI-compatible
-   endpoint URLs, model IDs and any required API keys.
+   endpoint URLs, model IDs and any required API keys. You can also supply
+   these settings at startup as shown below.
 2. In **Settings → Connections**, test and save a SQLite connection. Enter
    the absolute path to an existing file outside `./ontology-data`, such
    as `C:\Data\sales.sqlite` or `/home/me/data/sales.sqlite`.
@@ -114,6 +118,55 @@ Open the local URL printed in the terminal and sign in.
 4. In **Chat**, ask a question you know the answer to. Inspect the generated
    SQL and results to see which fields and joins the model used.
 
+## Configure models at startup
+
+Stop the service with Ctrl+C before trying another launch method. Replace
+the example local addresses and model IDs with your own. The embedding
+service must accept query and passage requests.
+
+### Environment variables
+
+Py-Ontology reads the process environment. It does not load a `.env` file
+automatically. In a POSIX shell, set the following variables before launch.
+If your servers require keys, supply `REASONING_API_KEY` and `EMBED_API_KEY`
+through a secret manager or the process environment.
+
+```sh
+export REASONING_ENDPOINT=http://127.0.0.1:8080/v1
+export REASONING_MODEL=chat-model
+export EMBED_ENDPOINT=http://127.0.0.1:8081/v1
+export EMBED_MODEL=embedding-model
+py-ontology start --data-dir ./ontology-data --port 0
+```
+
+### Command line
+
+With the environment above, change only the reasoning model for this run.
+The endpoint and its key stay the same.
+
+```sh
+py-ontology start --data-dir ./ontology-data --reasoning-model chat-b
+```
+
+You can also supply both endpoints and models directly.
+
+```sh
+py-ontology start --data-dir ./ontology-data \
+  --reasoning-endpoint http://127.0.0.1:8080/v1 --reasoning-model chat-model \
+  --embed-endpoint http://127.0.0.1:8081/v1 --embed-model embedding-model
+```
+
+A new endpoint requires a model ID. The previous endpoint's key stays
+with that URL. Changing the embedding model or endpoint may require
+reindexing. Use the same embedding settings on `py-ontology reindex`
+and `py-ontology start`.
+
+For a reusable TOML file, run `py-ontology start --config ontology.toml`.
+CLI options take priority over the environment, then TOML, then saved
+browser settings. Startup overrides last for one run. See the
+[usage guide](https://github.com/shamitv/auto-ontology/blob/main/docs/plans/py-ontology/local-api.md)
+for examples and optional models.
+
 ## Model access and privacy
 
 Choose trusted model providers. Ingestion and chat may send schema details,
@@ -121,7 +174,8 @@ sample values, questions and results to them. Sharing eligible example values
 for documentation is a separate opt-in. Documentation exports omit pending
 drafts and sample arrays. Check the text itself for examples before sharing.
 
-Chat makes an extra model call to review eligible SQL, which may incur API
+Reviewing generated definitions can add calls to the reasoning model.
+Chat makes an extra model call to review eligible SQL. Both can incur API
 charges. By default the generating model reviews its own SQL. To choose
 another model with structured JSON output, open **Settings → Models → SQL
 reviewer → Use separate reviewer**. The reviewer receives the question,
@@ -129,16 +183,37 @@ SQL, query purpose and permitted catalog, relationship and column profiles.
 
 ## Run from Python
 
-Stop the CLI with Ctrl+C, then reuse the configured instance from Python.
+Stop the CLI with Ctrl+C, then reopen the same instance from Python.
+Use the environment variables above to construct each `ModelEndpoint`,
+or pass model IDs and URLs from your application.
 
 ```python
-from py_ontology import OntologyService
+import os
 
-with OntologyService(data_dir="./ontology-data", port=0) as service:
+from py_ontology import ModelEndpoint, OntologyService
+
+with OntologyService(
+    data_dir="./ontology-data",
+    port=0,
+    reasoning=ModelEndpoint(
+        endpoint=os.environ["REASONING_ENDPOINT"],
+        model=os.environ["REASONING_MODEL"],
+        api_key=os.getenv("REASONING_API_KEY"),
+    ),
+    embedding=ModelEndpoint(
+        endpoint=os.environ["EMBED_ENDPOINT"],
+        model=os.environ["EMBED_MODEL"],
+        api_key=os.getenv("EMBED_API_KEY"),
+    ),
+) as service:
     print(service.url, flush=True)
-    service.wait_until_queryable(timeout=1800)
     service.wait()
 ```
+
+If you already saved both models in the browser, omit `reasoning` and
+`embedding` and clear any model environment variables to reuse those
+settings. To wait for a configured source before sending a question,
+call `service.wait_until_queryable(timeout=1800)` before `service.wait()`.
 
 Keep the instance directory and its credential encryption key private.
 Stop the service before backing up the directory.
